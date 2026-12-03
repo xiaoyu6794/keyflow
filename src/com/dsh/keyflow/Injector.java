@@ -131,8 +131,9 @@ public class Injector {
         LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
         next.remove(id);
         if (next.isEmpty()) {
-            held.clear();
-            h.removeCallbacks(renew);
+            // 只剩这一根手指：不能直接清表，否则手指会一直留在屏幕上。
+            Diag.add("松开续接失败，改为全部松开");
+            releaseAll();
             return;
         }
         apply(next, "松一键(重建)");
@@ -230,20 +231,39 @@ public class Injector {
         next.put(id, new Press(id, xs[xs.length - 1], ys[ys.length - 1]));
         apply(next, "转向(重建)");
     }
+    /** 收尾没生效时重建一条不含这根手指的手势，保证它一定抬起。 */
+    public synchronized void forceRelease(int id) {
+        if (!held.containsKey(id)) return;
+        LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
+        next.remove(id);
+        if (next.isEmpty()) {
+            releaseAll();
+            return;
+        }
+        held.clear();
+        apply(next, "强制松开 " + id);
+    }
+
     public synchronized void releaseAll() {
         if (held.isEmpty()) return;
         GestureDescription.Builder b = new GestureDescription.Builder();
+        boolean ok = false;
         try {
             for (Press p : held.values()) {
                 b.addStroke(p.stroke.continueStroke(path(p.x, p.y), 0, 1, false));
             }
-            dispatch(b.build(), "松开全部");
+            ok = dispatch(b.build(), "松开全部");
         } catch (Throwable t) {
             Diag.add("全部松开失败 " + t);
             Diag.lastError = "全部松开失败";
         }
-        held.clear();
-        h.removeCallbacks(renew);
+        if (ok) {
+            held.clear();
+            h.removeCallbacks(renew);
+        } else {
+            // 没发出去就保留状态，交给守卫重试，避免手指卡在屏幕上。
+            Diag.add("全部松开未提交，保留状态等待重试");
+        }
     }
 
     public synchronized void tap(int x, int y, int ms) {
@@ -377,6 +397,10 @@ public class Injector {
     }
 
     public int dispatched() { return dispatched; }
+
+    public synchronized List<Integer> heldIds() {
+        return new ArrayList<>(held.keySet());
+    }
 
     public synchronized List<String> ids() {
         ArrayList<String> out = new ArrayList<>();

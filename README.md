@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-1.8-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-1.9-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,12 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v1.9 修复
+
+- **多键操作后偶发「松开了还一直按着」**：松开最后一根手指时如果续接失败，旧代码只清了状态、没真的抬手；现在改成整条手势收尾。
+- 松开全部失败时保留状态重试，不再假装成功。
+- 新增 150ms 的**残留触点守卫**：屏幕上还按着、但按键已经抬起的触点会自动补一次松开，补不掉就重建手势强制收手。
 
 ## v1.8 新增
 

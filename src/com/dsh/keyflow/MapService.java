@@ -50,6 +50,51 @@ public class MapService extends AccessibilityService {
         }
     };
 
+    private int lastGhostId = Integer.MIN_VALUE;
+    private long lastGhostAt = 0;
+    private long lastGhostLogAt = 0;
+
+    /** 守卫：屏幕上还按着、但按键早就抬起的触点，每 250ms 补一次松开。 */
+    private final Runnable sweeper = new Runnable() {
+        @Override public void run() {
+            sweepGhosts();
+            h.postDelayed(this, 150);
+        }
+    };
+
+    private void sweepGhosts() {
+        Injector in = inj;
+        if (in == null) return;
+        List<Integer> ids = in.heldIds();
+        if (ids.isEmpty()) return;
+        for (int id : ids) {
+            if (id == JOY_ID) {
+                if (!joyDown) { in.release(id); Diag.add("守卫：补松残留摇杆"); }
+                continue;
+            }
+            if (id == JOY_TOUCH_ID) {
+                if (!joyTouching) in.release(id);
+                continue;
+            }
+            if (id < -2) continue;   // 诊断用的临时手指
+            boolean alive = false;
+            for (MapItem m : down.values()) {
+                if (m.id == id) { alive = true; break; }
+            }
+            if (alive) continue;
+            long now = SystemClock.uptimeMillis();
+            boolean stubborn = id == lastGhostId && now - lastGhostAt < 500;
+            if (stubborn) in.forceRelease(id);
+            else in.release(id);
+            if (id != lastGhostId || now - lastGhostLogAt > 3000) {
+                Diag.add("守卫：" + (stubborn ? "强制重建松手 " : "补松残留按键 ") + id);
+                lastGhostLogAt = now;
+            }
+            lastGhostId = id;
+            lastGhostAt = now;
+        }
+    }
+
     private final Runnable watchdog = new Runnable() {
         @Override public void run() {
             if (!down.isEmpty()) {
@@ -77,6 +122,8 @@ public class MapService extends AccessibilityService {
         } catch (Throwable ignored) {}
         h.removeCallbacks(watchdog);
         h.postDelayed(watchdog, 5000);
+        h.removeCallbacks(sweeper);
+        h.postDelayed(sweeper, 800);
         Notif.ensureChannels(this);
     }
 
@@ -92,6 +139,7 @@ public class MapService extends AccessibilityService {
         releaseAll();
         if (inj != null) inj.shutdown();
         h.removeCallbacks(watchdog);
+        h.removeCallbacks(sweeper);
         if (registered) {
             try { unregisterReceiver(screenOff); } catch (Throwable ignored) {}
             registered = false;
