@@ -221,6 +221,20 @@ public class MapService extends AccessibilityService {
     }
 
     /** 方向键共用一根手指：单方向点按，两个方向滑到两点中间，形成斜向。 */
+    private int[] wheelCenter() {
+        String fg = lastPkg;
+        if (fg == null || fg.length() == 0) {
+            try { fg = foreground(); } catch (Throwable ignored) {}
+        }
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
+        for (MapItem m : items) {
+            if (m.kind != MapItem.KIND_WHEEL || !m.enabled || !m.positioned()) continue;
+            if (!m.matches(fg)) continue;
+            return new int[]{m.x + Cfg.offsetX(this) + m.ox, m.y + Cfg.offsetY(this) + m.oy};
+        }
+        return null;
+    }
+
     private int dirCenterX(MapItem up, MapItem dn, MapItem left, MapItem right) {
         if (left != null && right != null) return (px(left) + px(right)) / 2;
         if (left != null) return px(left);
@@ -258,22 +272,30 @@ public class MapService extends AccessibilityService {
             return;
         }
 
-        int cx = dirCenterX(up, dn, left, right);
-        int cy = dirCenterY(up, dn, left, right);
-        float rsum = 0;
-        int rn = 0;
-        for (MapItem m : new MapItem[]{up, dn, left, right}) {
-            if (m == null) continue;
-            rsum += (float) Math.hypot(px(m) - cx, py(m) - cy);
-            rn++;
+        int[] wc = wheelCenter();
+        int cx, cy;
+        if (wc != null) {
+            cx = wc[0];
+            cy = wc[1];
+        } else {
+            cx = dirCenterX(up, dn, left, right);
+            cy = dirCenterY(up, dn, left, right);
         }
-        float r = rn > 0 ? rsum / rn : 120f;
-        if (r < 30f) r = 30f;
 
         int tx, ty;
         if (dx != 0 && dy != 0) {
-            tx = cx + Math.round(dx * r * 0.7071f);
-            ty = cy + Math.round(dy * r * 0.7071f);
+            MapItem h = dx < 0 ? left : right;
+            MapItem v = dy < 0 ? up : dn;
+            float ax = (px(h) + px(v)) / 2f;
+            float ay = (py(h) + py(v)) / 2f;
+            float vx = ax - cx;
+            float vy = ay - cy;
+            float vl = (float) Math.hypot(vx, vy);
+            if (vl < 1f) vl = 1f;
+            float rr = ((float) Math.hypot(px(h) - cx, py(h) - cy)
+                    + (float) Math.hypot(px(v) - cx, py(v) - cy)) / 2f;
+            tx = cx + Math.round(vx / vl * rr);
+            ty = cy + Math.round(vy / vl * rr);
         } else if (dx != 0) {
             MapItem h = dx < 0 ? left : right;
             tx = px(h);
@@ -285,7 +307,16 @@ public class MapService extends AccessibilityService {
         }
 
         if (!joyDown) {
-            if (inj.hold(JOY_ID, tx, ty)) {
+            if (wc != null) {
+                if (inj.hold(JOY_ID, cx, cy)) {
+                    joyDown = true;
+                    lastJoyX = cx;
+                    lastJoyY = cy;
+                    inj.movePath(JOY_ID, new int[]{tx}, new int[]{ty}, 55);
+                    lastJoyX = tx;
+                    lastJoyY = ty;
+                }
+            } else if (inj.hold(JOY_ID, tx, ty)) {
                 joyDown = true;
                 lastJoyX = tx;
                 lastJoyY = ty;
@@ -306,8 +337,7 @@ public class MapService extends AccessibilityService {
         while (d > Math.PI) d -= Math.PI * 2;
         while (d < -Math.PI) d += Math.PI * 2;
 
-        // 大角度反向直接滑过去，避免绕大半圈；小角度沿圆环走，保持满幅度。
-        if (Math.abs(d) < 0.03 || Math.abs(d) > Math.toRadians(140) || r < 20f) {
+        if (Math.abs(d) < 0.03 || Math.abs(d) > Math.toRadians(140)) {
             inj.move(JOY_ID, tx, ty, Math.abs(d) > Math.toRadians(140) ? 70 : 30);
             lastJoyX = tx;
             lastJoyY = ty;
@@ -334,6 +364,7 @@ public class MapService extends AccessibilityService {
         lastJoyX = tx;
         lastJoyY = ty;
     }
+
     /** 加按新键后，摇杆会被重建；先向内再回位，给游戏一个 MOVE，避免角色停住。 */
     private void nudgeJoy() {
         if (!joyDown || inj == null || lastJoyX == Integer.MIN_VALUE) return;
@@ -341,8 +372,9 @@ public class MapService extends AccessibilityService {
         MapItem dn = usable(dirItems[2]);
         MapItem left = usable(dirItems[3]);
         MapItem right = usable(dirItems[4]);
-        int cx = dirCenterX(up, dn, left, right);
-        int cy = dirCenterY(up, dn, left, right);
+        int[] wc = wheelCenter();
+        int cx = wc != null ? wc[0] : dirCenterX(up, dn, left, right);
+        int cy = wc != null ? wc[1] : dirCenterY(up, dn, left, right);
         float dx = lastJoyX - cx;
         float dy = lastJoyY - cy;
         float len = (float) Math.hypot(dx, dy);

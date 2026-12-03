@@ -44,6 +44,7 @@ public class EditActivity extends Activity {
     private Switch dirSwitch;
     private LinearLayout dirChipsRow;
     private final TextView[] dirChips = new TextView[4];
+    private final TextView[] dirStatus = new TextView[5];
     private android.widget.CompoundButton.OnCheckedChangeListener dirListener;
 
     @Override protected void onCreate(Bundle b) {
@@ -67,6 +68,9 @@ public class EditActivity extends Activity {
                 item.keyCode = -1;
                 item.radius = 120;
                 item.padR = 90;
+                item.mode = MapItem.MODE_HOLD;
+            } else if (item.kind == MapItem.KIND_WHEEL) {
+                item.keyCode = -1;
                 item.mode = MapItem.MODE_HOLD;
             }
         }
@@ -101,7 +105,9 @@ public class EditActivity extends Activity {
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        if (kind == MapItem.KIND_JOY) {
+        if (kind == MapItem.KIND_WHEEL) {
+            content.addView(wheelCard());
+        } else if (kind == MapItem.KIND_JOY) {
             content.addView(joyCard());
         } else {
             content.addView(keyCard());
@@ -140,9 +146,10 @@ public class EditActivity extends Activity {
             @Override public void onClick(View v) { finish(); }
         });
         bar.addView(back);
-        String head = kind == MapItem.KIND_JOY
-                ? (isNew ? "添加摇杆" : "编辑摇杆")
-                : (isNew ? "添加键位" : "编辑键位");
+        String head;
+        if (kind == MapItem.KIND_WHEEL) head = isNew ? "添加中心轮盘" : "编辑中心轮盘";
+        else if (kind == MapItem.KIND_JOY) head = isNew ? "添加摇杆" : "编辑摇杆";
+        else head = isNew ? "添加键位" : "编辑键位";
         TextView t = Ui.text(this, head, 20, Ui.INK, true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
         tlp.leftMargin = Ui.dp(this, 4);
@@ -286,6 +293,102 @@ public class EditActivity extends Activity {
         }
     }
 
+    private View wheelCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, "中心轮盘", 17, Ui.INK, true));
+        TextView s = Ui.text(this, "第一次按方向键时，触点从圆心滑到按键；之后两个键取夹角，松开先按的键就回到后按的键。", 10.5f, Ui.FAINT, false);
+        s.setLineSpacing(Ui.dp(this, 3), 1f);
+        s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
+        card.addView(s);
+
+        for (int d = 1; d <= 4; d++) {
+            LinearLayout row = Ui.row(this);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+            TextView name = Ui.text(this, dirName(d), 13, Ui.INK, true);
+            row.addView(name, new LinearLayout.LayoutParams(Ui.dp(this, 40), -2));
+            dirStatus[d] = Ui.text(this, "", 12, Ui.ACCENT, true);
+            row.addView(dirStatus[d], new LinearLayout.LayoutParams(0, -2, 1));
+            card.addView(row);
+        }
+
+        TextView auto = Ui.button(this, "自动识别 W/A/S/D", false, 44);
+        auto.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { autoTagDirs(); }
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
+        alp.topMargin = Ui.dp(this, 10);
+        card.addView(auto, alp);
+
+        TextView hint = Ui.text(this, "四个方向就是键位列表里 W/A/S/D 的「摇杆方向」；没有的话先去键位页添加。", 10, Ui.FAINT, false);
+        hint.setPadding(0, Ui.dp(this, 6), 0, 0);
+        card.addView(hint);
+        return card;
+    }
+
+    private void refreshDirStatus() {
+        for (int d = 1; d <= 4; d++) {
+            TextView t = dirStatus[d];
+            if (t == null) continue;
+            MapItem m = dirKey(d);
+            t.setText(m == null ? "未设置" : m.title());
+            t.setTextColor(m == null ? Ui.AMBER : Ui.ACCENT);
+        }
+    }
+
+    private MapItem dirKey(int d) {
+        String p = item.pkgs == null ? "" : item.pkgs.trim();
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind != MapItem.KIND_KEY || m.dir != d) continue;
+            if (p.length() == 0) {
+                if (m.pkgs == null || m.pkgs.trim().length() == 0) return m;
+            } else if (m.matches(p)) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    private String dirName(int d) {
+        switch (d) {
+            case 1: return "上";
+            case 2: return "下";
+            case 3: return "左";
+            case 4: return "右";
+            default: return "";
+        }
+    }
+
+    private int dirForKey(int code) {
+        if (code == KeyEvent.KEYCODE_W || code == KeyEvent.KEYCODE_DPAD_UP) return 1;
+        if (code == KeyEvent.KEYCODE_S || code == KeyEvent.KEYCODE_DPAD_DOWN) return 2;
+        if (code == KeyEvent.KEYCODE_A || code == KeyEvent.KEYCODE_DPAD_LEFT) return 3;
+        if (code == KeyEvent.KEYCODE_D || code == KeyEvent.KEYCODE_DPAD_RIGHT) return 4;
+        return 0;
+    }
+
+    private void autoTagDirs() {
+        List<MapItem> all = Cfg.items(this);
+        int n = 0;
+        for (MapItem m : all) {
+            if (m.kind != MapItem.KIND_KEY) continue;
+            int d = dirForKey(m.keyCode);
+            if (d > 0) {
+                m.dir = d;
+                m.mode = MapItem.MODE_HOLD;
+                n++;
+            }
+        }
+        if (n == 0) {
+            Notif.toast(this, "没有找到 W/A/S/D 或方向键");
+            return;
+        }
+        Cfg.saveItems(this, all);
+        if (MapService.I != null) MapService.I.reload();
+        Notif.toast(this, "已标记 " + n + " 个方向键");
+        refreshDirStatus();
+    }
+
     private View joyCard() {
         LinearLayout card = Ui.card(this);
         card.addView(Ui.text(this, "滑动摇杆", 17, Ui.INK, true));
@@ -386,7 +489,9 @@ public class EditActivity extends Activity {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
-        col.addView(Ui.text(this, kind == MapItem.KIND_JOY ? "圆心位置" : "屏幕位置", 13, Ui.INK, true));
+        String posTitle = kind == MapItem.KIND_WHEEL ? "轮盘中心"
+                : (kind == MapItem.KIND_JOY ? "圆心位置" : "屏幕位置");
+        col.addView(Ui.text(this, posTitle, 13, Ui.INK, true));
         posText = Ui.text(this, "", 10.5f, Ui.SUB, false);
         posText.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(posText);
@@ -475,6 +580,7 @@ public class EditActivity extends Activity {
         updateTarget();
         updatePos();
         updateFine();
+        refreshDirStatus();
     }
 
     private void updateKey() {
@@ -597,7 +703,11 @@ public class EditActivity extends Activity {
     private void persist() {
         item.kind = kind;
         item.radius = radius;
-        if (kind == MapItem.KIND_JOY) {
+        if (kind == MapItem.KIND_WHEEL) {
+            item.keyCode = -1;
+            item.dir = 0;
+            item.mode = MapItem.MODE_HOLD;
+        } else if (kind == MapItem.KIND_JOY) {
             item.keyCode = -1;
             item.dir = 0;
             item.mode = MapItem.MODE_HOLD;

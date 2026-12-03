@@ -106,12 +106,13 @@ public class AppKeysActivity extends Activity {
         listCol.removeAllViews();
         List<MapItem> items = new ArrayList<>();
         for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_JOY) continue;
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
             if (targets(m)) items.add(m);
         }
         if (countView != null) {
             countView.setText(items.size() + " 个键位 · " + (pkg.length() == 0 ? "所有应用" : "只在这个应用"));
         }
+        listCol.addView(wheelCard());
         listCol.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
         if (items.isEmpty()) {
             LinearLayout empty = Ui.card(this);
@@ -183,6 +184,122 @@ public class AppKeysActivity extends Activity {
             case 4: return "右";
             default: return "";
         }
+    }
+
+    private View wheelCard() {
+        final MapItem w = wheelFor();
+        LinearLayout card = Ui.card(this);
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.keyBadge(this, "轮", Ui.ACCENT, 42, 14));
+        LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
+        TextView t = Ui.text(this, "中心轮盘", 15, Ui.INK, true);
+        String where = w != null && w.positioned() ? (w.x + ", " + w.y) : "未设置中心";
+        TextView s = Ui.text(this, where, 10, w != null && w.positioned() ? Ui.SUB : Ui.AMBER, false);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(t);
+        col.addView(s);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        Ico arrow = new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6);
+        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(this, 15), Ui.dp(this, 15)));
+        card.addView(row);
+
+        LinearLayout chips = Ui.row(this);
+        chips.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        for (int d = 1; d <= 4; d++) {
+            MapItem k = dirKey(d);
+            String label = dirName(d) + " " + (k == null ? "—" : k.title());
+            TextView chip = Ui.pill(this, label,
+                    k == null ? 0xFFA16207 : 0xFF2F49E0,
+                    k == null ? Ui.AMBER_BG : 0xFFEAEDFF);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.rightMargin = Ui.dp(this, 5);
+            chips.addView(chip, clp);
+        }
+        card.addView(chips);
+
+        LinearLayout btns = Ui.row(this);
+        TextView set = Ui.button(this, "设置中心", true, 44);
+        set.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openWheel(); }
+        });
+        TextView auto = Ui.button(this, "自动识别方向", false, 44);
+        auto.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { autoTagDirs(); }
+        });
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
+        l2.leftMargin = Ui.dp(this, 8);
+        btns.addView(set, l1);
+        btns.addView(auto, l2);
+        card.addView(btns);
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openWheel(); }
+        });
+        return card;
+    }
+
+    private void openWheel() {
+        MapItem w = wheelFor();
+        Intent i = new Intent(AppKeysActivity.this, EditActivity.class);
+        if (w != null) {
+            i.putExtra("id", w.id);
+        } else {
+            i.putExtra("id", -1);
+            i.putExtra("kind", MapItem.KIND_WHEEL);
+            i.putExtra("pkgs", pkg);
+        }
+        startActivityForResult(i, REQ_EDIT);
+    }
+
+    private MapItem wheelFor() {
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_WHEEL && targets(m)) return m;
+        }
+        return null;
+    }
+
+    private MapItem dirKey(int d) {
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind != MapItem.KIND_KEY || m.dir != d) continue;
+            if (pkg.length() == 0) {
+                if (m.pkgs == null || m.pkgs.trim().length() == 0) return m;
+            } else if (m.matches(pkg)) {
+                return m;
+            }
+        }
+        return null;
+    }
+
+    private int dirForKey(int code) {
+        if (code == android.view.KeyEvent.KEYCODE_W || code == android.view.KeyEvent.KEYCODE_DPAD_UP) return 1;
+        if (code == android.view.KeyEvent.KEYCODE_S || code == android.view.KeyEvent.KEYCODE_DPAD_DOWN) return 2;
+        if (code == android.view.KeyEvent.KEYCODE_A || code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) return 3;
+        if (code == android.view.KeyEvent.KEYCODE_D || code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return 4;
+        return 0;
+    }
+
+    private void autoTagDirs() {
+        List<MapItem> all = Cfg.items(this);
+        int n = 0;
+        for (MapItem m : all) {
+            if (m.kind != MapItem.KIND_KEY) continue;
+            int d = dirForKey(m.keyCode);
+            if (d > 0) {
+                m.dir = d;
+                m.mode = MapItem.MODE_HOLD;
+                n++;
+            }
+        }
+        if (n == 0) {
+            Notif.toast(this, "没有找到 W/A/S/D 或方向键");
+            return;
+        }
+        Cfg.saveItems(this, all);
+        if (MapService.I != null) MapService.I.reload();
+        Notif.toast(this, "已标记 " + n + " 个方向键");
+        fill();
     }
 
     private View mapCard(final MapItem m) {

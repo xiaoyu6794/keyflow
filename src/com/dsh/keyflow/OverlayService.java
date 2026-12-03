@@ -348,7 +348,7 @@ public class OverlayService extends Service {
         boolean scoped = fgNow != null && fgNow.length() > 0 && !fgNow.equals(getPackageName());
         List<MapItem> items = new ArrayList<>();
         for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_JOY) continue;
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
             if (!scoped || m.matches(fgNow)) items.add(m);
         }
         if (items.isEmpty()) {
@@ -577,6 +577,7 @@ public class OverlayService extends Service {
         String fg = MapService.fgStatic();
         if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return;
         for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_WHEEL) continue;
             if (!m.enabled || !m.positioned()) continue;
             if (!m.matches(fg)) continue;
             addMarker(m);
@@ -643,9 +644,14 @@ public class OverlayService extends Service {
         hint.setBackground(round(0xCC151520, 14, 0x26FFFFFF, 0));
         hint.setPadding(dp(12), dp(7), dp(12), dp(7));
         TextView ht = label(item.title(), 12, 0xFFFFFFFF, true);
-        String hintText = item.kind == MapItem.KIND_JOY
-                ? (" · 半径 " + item.radius + "    拖动圆心到游戏摇杆")
-                : (" · " + Keys.modeName(item.mode) + "    拖动屏幕移动准星");
+        String hintText;
+        if (item.kind == MapItem.KIND_JOY) {
+            hintText = " · 半径 " + item.radius + "    拖动圆心到游戏摇杆";
+        } else if (item.kind == MapItem.KIND_WHEEL) {
+            hintText = " · 拖到游戏轮盘中心";
+        } else {
+            hintText = " · " + Keys.modeName(item.mode) + "    拖动屏幕移动准星";
+        }
         TextView hs = label(hintText, 10.5f, 0xFFC9C6DC, false);
         hs.setSingleLine(true);
         ht.setSingleLine(true);
@@ -757,8 +763,12 @@ public class OverlayService extends Service {
         if (auto) Cfg.setBool(this, "markers", false);
         closeCross();
         refreshAll();
-        Notif.toast(this, item.title() + " 已定位到 " + x + ", " + y
-                + (auto ? "，键位点已隐藏" : ""));
+        if (item.kind == MapItem.KIND_WHEEL) {
+            Notif.toast(this, "轮盘中心已保存；确认 W/A/S/D 已设方向");
+        } else {
+            Notif.toast(this, item.title() + " 已定位到 " + x + ", " + y
+                    + (auto ? "，键位点已隐藏" : ""));
+        }
         Diag.add("定位保存 " + item.title() + " -> " + x + "," + y);
         pendingId = -1;
     }
@@ -772,6 +782,30 @@ public class OverlayService extends Service {
     }
 
     // ---------- 按键捕获 / 新键位 ----------
+
+    private void startWheel() {
+        String fg = MapService.fgStatic();
+        MapItem wheel = null;
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_WHEEL && (fg == null || fg.length() == 0 || m.matches(fg))) {
+                wheel = m;
+                break;
+            }
+        }
+        if (wheel == null) {
+            wheel = new MapItem();
+            wheel.id = Cfg.nextId(this);
+            wheel.kind = MapItem.KIND_WHEEL;
+            wheel.keyCode = -1;
+            wheel.mode = MapItem.MODE_HOLD;
+            if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) wheel.pkgs = fg;
+            Cfg.upsert(this, wheel);
+            if (MapService.I != null) MapService.I.reload();
+        }
+        closePanel();
+        startPositioning(wheel.id);
+        Notif.toast(this, "把准星拖到游戏轮盘中心");
+    }
 
     private void startJoystick() {
         MapItem m = new MapItem();

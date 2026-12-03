@@ -45,6 +45,7 @@ public class MainActivity extends Activity {
     private static final int REQ_APP = 42;
     private static final int REQ_EDIT = 43;
     private static final int REQ_APP_PICK = 44;
+    private static final int REQ_APP_WHEEL = 45;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -63,11 +64,20 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_APP_PICK && res == RESULT_OK && data != null) {
-            String p = data.getStringExtra(AppPickerActivity.EXTRA_PKGS);
-            if (p != null && p.length() > 0) {
-                startActivity(new Intent(this, AppKeysActivity.class).putExtra("pkg", p));
+        if (res != RESULT_OK || data == null) return;
+        final String p = data.getStringExtra(AppPickerActivity.EXTRA_PKGS);
+        if (p == null || p.length() == 0) return;
+        if (req == REQ_APP_PICK) {
+            startActivity(new Intent(this, AppKeysActivity.class).putExtra("pkg", p));
+        } else if (req == REQ_APP_WHEEL) {
+            MapItem wheel = null;
+            for (MapItem m : Cfg.items(this)) {
+                if (m.kind == MapItem.KIND_WHEEL && m.matches(p)) { wheel = m; break; }
             }
+            Intent i = new Intent(this, EditActivity.class).putExtra("pkgs", p);
+            if (wheel != null) i.putExtra("id", wheel.id);
+            else i.putExtra("id", -1).putExtra("kind", MapItem.KIND_WHEEL);
+            startActivity(i);
         }
     }
 
@@ -178,7 +188,7 @@ public class MainActivity extends Activity {
         List<MapItem> all = Cfg.items(this);
         Map<String, List<MapItem>> groups = new LinkedHashMap<>();
         for (MapItem m : all) {
-            if (m.kind == MapItem.KIND_JOY) continue;
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
             if (m.pkgs == null || m.pkgs.trim().length() == 0) {
                 addGroup(groups, "", m);
             } else {
@@ -216,16 +226,29 @@ public class MainActivity extends Activity {
             for (String p : order) content.addView(appGroupCard(p, groups.get(p)));
         }
 
-        TextView addApp = Ui.button(this, "＋ 选择应用添加键位", true, 52);
+        LinearLayout addRow = Ui.row(this);
+        TextView addApp = Ui.button(this, "＋ 添加键位", true, 52);
         addApp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivityForResult(new Intent(MainActivity.this, AppPickerActivity.class)
                         .putExtra("single", true), REQ_APP_PICK);
             }
         });
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 52));
+        TextView addWheel = Ui.button(this, "◎ 中心轮盘", false, 52);
+        addWheel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(MainActivity.this, AppPickerActivity.class)
+                        .putExtra("single", true), REQ_APP_WHEEL);
+            }
+        });
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1.1f);
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f);
+        l2.leftMargin = Ui.dp(this, 8);
+        addRow.addView(addApp, l1);
+        addRow.addView(addWheel, l2);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
         alp.topMargin = Ui.dp(this, 14);
-        content.addView(addApp, alp);
+        content.addView(addRow, alp);
 
         TextView tip = Ui.text(this, "定位：切到游戏 → 点悬浮球 → 拖动准星 → 保存。所见即所得，不做比例换算。", 10.5f, Ui.FAINT, false);
         tip.setPadding(0, Ui.dp(this, 14), 0, 0);
@@ -843,7 +866,7 @@ public class MainActivity extends Activity {
         }));
         content.addView(more);
 
-        TextView v = Ui.text(this, "键流 v1.4 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
+        TextView v = Ui.text(this, "键流 v1.5 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, Ui.dp(this, 22), 0, 0);
         content.addView(v);
@@ -968,7 +991,7 @@ public class MainActivity extends Activity {
                 + "· 诊断页可以看按键码、注入结果和触摸测试\n\n"
                 + "限制：两个键同时按住时，系统手势需要重新下发，先按住的键会有一次极短中断；单键不受影响。";
         new AlertDialog.Builder(this)
-                .setTitle("键流 v1.4")
+                .setTitle("键流 v1.5")
                 .setMessage(msg)
                 .setPositiveButton("知道了", null)
                 .show();

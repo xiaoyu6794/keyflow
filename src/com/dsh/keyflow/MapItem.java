@@ -9,6 +9,7 @@ public class MapItem {
     public static final int MODE_REPEAT = 2;
     public static final int KIND_KEY = 0;
     public static final int KIND_JOY = 1;
+    public static final int KIND_WHEEL = 2;
 
     public int kind = KIND_KEY;     // 0 普通键位；1 滑动摇杆
     public int radius = 120;        // 游戏摇杆的注入半径（像素）
@@ -28,6 +29,7 @@ public class MapItem {
 
     public String title() {
         if (kind == KIND_JOY) return "滑动摇杆";
+        if (kind == KIND_WHEEL) return "中心轮盘";
         if (label != null && label.length() > 0) return label;
         return keyCode < 0 ? "未设置" : Keys.name(keyCode);
     }

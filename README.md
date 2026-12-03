@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-1.4-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-1.5-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,12 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v1.5 新增
+
+- **中心轮盘**：先定圆心，第一次按键从圆心滑出；两个键取夹角，松开先按的键回到后按的键。
+- 入口：悬浮球面板「中心轮盘」、应用详情页「中心轮盘」、首页「◎ 中心轮盘」。
+- 轮盘页可自动识别 W/A/S/D 的上下左右。
 
 ## v1.4 新增
 
@@ -55,6 +61,16 @@ Android 的无障碍手势有几个硬限制：同一时间只允许一个 gestu
 - **松开**：对同一根手指 continueStroke 一条 1ms、willContinue=false 的收尾笔画，手指在 1ms 后抬起。
 - **移动**（方向键）：对所有按住的手指续接；摇杆那根沿圆环插值出一串点，45°/90° 转向都是弧线，斜向满半径。换方向不会取消其他手指。
 - **加按新键**：系统不允许续接时增加触点，只能取消后重建所有手指；用「多键重建间隔」给游戏一帧时间处理取消。
+
+## 中心轮盘（v1.5）
+
+1. 设置圆心：把准星拖到游戏轮盘的中心。
+2. 设置四个方向：W/A/S/D 在键位编辑里设为 上/下/左/右；轮盘页有「自动识别 W/A/S/D」。
+3. 进游戏按方向键：
+   - 第一次按键：触点从圆心滑到按键位置。
+   - 再按第二个键：走两个按键的夹角（斜向）。
+   - 松开先按的键：回到后按的键方向。
+   - 全部松开后，下一轮的第一次按键又会从圆心滑出。
 
 ## 按应用管理
 
