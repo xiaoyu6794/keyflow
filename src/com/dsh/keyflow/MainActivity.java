@@ -15,10 +15,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -26,7 +28,11 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     private LinearLayout content;
@@ -38,6 +44,7 @@ public class MainActivity extends Activity {
     private static final int REQ_NOTIF = 41;
     private static final int REQ_APP = 42;
     private static final int REQ_EDIT = 43;
+    private static final int REQ_APP_PICK = 44;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -52,6 +59,16 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         render();
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_APP_PICK && res == RESULT_OK && data != null) {
+            String p = data.getStringExtra(AppPickerActivity.EXTRA_PKGS);
+            if (p != null && p.length() > 0) {
+                startActivity(new Intent(this, AppKeysActivity.class).putExtra("pkg", p));
+            }
+        }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
@@ -158,50 +175,57 @@ public class MainActivity extends Activity {
         content.addView(Ui.section(this, "悬浮窗"));
         content.addView(overlayQuickCard());
 
-        List<MapItem> items = Cfg.items(this);
-        content.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
-        if (items.isEmpty()) {
+        List<MapItem> all = Cfg.items(this);
+        Map<String, List<MapItem>> groups = new LinkedHashMap<>();
+        for (MapItem m : all) {
+            if (m.kind == MapItem.KIND_JOY) continue;
+            if (m.pkgs == null || m.pkgs.trim().length() == 0) {
+                addGroup(groups, "", m);
+            } else {
+                for (String s : m.pkgs.split(",")) {
+                    String p = s.trim();
+                    if (p.length() > 0) addGroup(groups, p, m);
+                }
+            }
+        }
+        final List<String> order = new ArrayList<>(groups.keySet());
+        Collections.sort(order, new Comparator<String>() {
+            @Override public int compare(String a, String b) {
+                if (a.length() == 0) return 1;
+                if (b.length() == 0) return -1;
+                return appLabel(a).compareToIgnoreCase(appLabel(b));
+            }
+        });
+        content.addView(Ui.section(this, groups.isEmpty() ? "应用" : "应用 · " + groups.size()));
+        if (groups.isEmpty()) {
             LinearLayout empty = Ui.card(this);
             empty.setGravity(Gravity.CENTER);
             empty.setPadding(0, Ui.dp(this, 26), 0, Ui.dp(this, 26));
             empty.addView(new Ico(this, Ico.KEY).color(0xFFC9C5E2),
                     new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
-            TextView t = Ui.text(this, "还没有键位或摇杆", 15, Ui.INK, true);
+            TextView t = Ui.text(this, "还没有键位", 15, Ui.INK, true);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, Ui.dp(this, 10), 0, 0);
-            TextView s = Ui.text(this, "键位给按钮，滑动摇杆给方向", 11, Ui.SUB, false);
+            TextView s = Ui.text(this, "在游戏里用悬浮球添加，或点下面选择一个应用", 11, Ui.SUB, false);
             s.setGravity(Gravity.CENTER);
             s.setPadding(0, Ui.dp(this, 3), 0, 0);
             empty.addView(t);
             empty.addView(s);
             content.addView(empty);
         } else {
-            for (MapItem m : items) content.addView(mapCard(m));
+            for (String p : order) content.addView(appGroupCard(p, groups.get(p)));
         }
 
-        LinearLayout addRow = Ui.row(this);
-        TextView addKey = Ui.button(this, "＋ 添加键位", true, 52);
-        addKey.setOnClickListener(new View.OnClickListener() {
+        TextView addApp = Ui.button(this, "＋ 选择应用添加键位", true, 52);
+        addApp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                startActivityForResult(new Intent(MainActivity.this, EditActivity.class)
-                        .putExtra("id", -1), REQ_EDIT);
+                startActivityForResult(new Intent(MainActivity.this, AppPickerActivity.class)
+                        .putExtra("single", true), REQ_APP_PICK);
             }
         });
-        TextView addJoy = Ui.button(this, "＋ 添加摇杆", false, 52);
-        addJoy.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivityForResult(new Intent(MainActivity.this, EditActivity.class)
-                        .putExtra("id", -1).putExtra("kind", MapItem.KIND_JOY), REQ_EDIT);
-            }
-        });
-        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1.25f);
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f);
-        l2.leftMargin = Ui.dp(this, 8);
-        addRow.addView(addKey, l1);
-        addRow.addView(addJoy, l2);
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 52));
         alp.topMargin = Ui.dp(this, 14);
-        content.addView(addRow, alp);
+        content.addView(addApp, alp);
 
         TextView tip = Ui.text(this, "定位：切到游戏 → 点悬浮球 → 拖动准星 → 保存。所见即所得，不做比例换算。", 10.5f, Ui.FAINT, false);
         tip.setPadding(0, Ui.dp(this, 14), 0, 0);
@@ -209,6 +233,80 @@ public class MainActivity extends Activity {
         content.addView(tip);
     }
 
+
+    private void addGroup(Map<String, List<MapItem>> g, String pkg, MapItem m) {
+        List<MapItem> list = g.get(pkg);
+        if (list == null) {
+            list = new ArrayList<>();
+            g.put(pkg, list);
+        }
+        list.add(m);
+    }
+
+    private View appGroupCard(final String pkg, final List<MapItem> list) {
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 8);
+        card.setLayoutParams(lp);
+        LinearLayout row = Ui.row(this);
+        row.addView(appIcon(pkg), new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
+        LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
+        TextView t = Ui.text(this, pkg.length() == 0 ? "全部应用" : appLabel(pkg), 15, Ui.INK, true);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        TextView s = Ui.text(this, list.size() + " 个键位", 10.5f, Ui.SUB, false);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        LinearLayout chips = Ui.row(this);
+        chips.setPadding(0, Ui.dp(this, 6), 0, 0);
+        int max = Math.min(6, list.size());
+        for (int i = 0; i < max; i++) {
+            String label = list.get(i).title();
+            if (label.length() > 3) label = label.substring(0, 3);
+            TextView chip = Ui.pill(this, label, 0xFF4B4B5A, 0xFFF1EFF9);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.rightMargin = Ui.dp(this, 5);
+            chips.addView(chip, clp);
+        }
+        if (list.size() > max) {
+            chips.addView(Ui.pill(this, "+" + (list.size() - max), 0xFF4B4B5A, 0xFFF1EFF9));
+        }
+        col.addView(t);
+        col.addView(s);
+        col.addView(chips);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        Ico arrow = new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6);
+        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(this, 15), Ui.dp(this, 15)));
+        card.addView(row);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, AppKeysActivity.class).putExtra("pkg", pkg));
+            }
+        });
+        return card;
+    }
+
+    private View appIcon(String pkg) {
+        if (pkg.length() == 0) {
+            TextView tv = Ui.text(this, "全", 17, Color.WHITE, true);
+            tv.setGravity(Gravity.CENTER);
+            tv.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            return tv;
+        }
+        try {
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(getPackageManager().getApplicationIcon(pkg));
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            return iv;
+        } catch (Throwable t) {
+            String s = appLabel(pkg);
+            TextView tv = Ui.text(this, s.length() > 0 ? s.substring(0, 1) : "?", 17, Color.WHITE, true);
+            tv.setGravity(Gravity.CENTER);
+            tv.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            return tv;
+        }
+    }
     private String appLabel(String pkg) {
         try {
             android.content.pm.PackageManager pm = getPackageManager();
@@ -655,7 +753,7 @@ public class MainActivity extends Activity {
         tim.addView(slider("丢键看门狗", "这么久没收到按键就自动全部松开", 20, 300, Cfg.watchdogSec(this), "s",
                 new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "dog_s", v); } }));
         tim.addView(divider());
-        tim.addView(slider("多键重建间隔", "同时按多个键时先松再按的空隙；组合键失灵就调大", 0, 60, Cfg.rebuildMs(this), "ms",
+        tim.addView(slider("多键重建间隔", "同时按多个键时先松再按的空隙；组合键失灵就调大，移动中按技能会停一下就调小", 0, 60, Cfg.rebuildMs(this), "ms",
                 new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "rebuild_ms", v); } }));
         content.addView(tim);
 
@@ -745,7 +843,7 @@ public class MainActivity extends Activity {
         }));
         content.addView(more);
 
-        TextView v = Ui.text(this, "键流 v1.3 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
+        TextView v = Ui.text(this, "键流 v1.4 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, Ui.dp(this, 22), 0, 0);
         content.addView(v);
@@ -870,7 +968,7 @@ public class MainActivity extends Activity {
                 + "· 诊断页可以看按键码、注入结果和触摸测试\n\n"
                 + "限制：两个键同时按住时，系统手势需要重新下发，先按住的键会有一次极短中断；单键不受影响。";
         new AlertDialog.Builder(this)
-                .setTitle("键流 v1.3")
+                .setTitle("键流 v1.4")
                 .setMessage(msg)
                 .setPositiveButton("知道了", null)
                 .show();

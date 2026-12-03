@@ -348,6 +348,7 @@ public class OverlayService extends Service {
         boolean scoped = fgNow != null && fgNow.length() > 0 && !fgNow.equals(getPackageName());
         List<MapItem> items = new ArrayList<>();
         for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_JOY) continue;
             if (!scoped || m.matches(fgNow)) items.add(m);
         }
         if (items.isEmpty()) {
@@ -366,9 +367,6 @@ public class OverlayService extends Service {
 
         card.addView(actionRow("＋", "新增键位", "按一个键，接着定位", new View.OnClickListener() {
             @Override public void onClick(View v) { startCapture(); }
-        }));
-        card.addView(actionRow("◎", "新增摇杆", "盖在游戏摇杆上，滑动控制", new View.OnClickListener() {
-            @Override public void onClick(View v) { startJoystick(); }
         }));
 
         final Switch swView = new Switch(this);
@@ -537,15 +535,7 @@ public class OverlayService extends Service {
             h.post(new Runnable() { @Override public void run() { refreshJoysticks(); } });
             return;
         }
-        if (cross != null || panel != null || sheet != null) return;
         clearJoysticks();
-        String fg = MapService.fgStatic();
-        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return;
-        for (MapItem m : Cfg.items(this)) {
-            if (m.kind != MapItem.KIND_JOY || !m.enabled || !m.positioned()) continue;
-            if (!m.matches(fg)) continue;
-            addJoystick(m);
-        }
     }
 
     private void clearJoysticks() {

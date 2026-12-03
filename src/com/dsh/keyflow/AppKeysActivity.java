@@ -1,0 +1,244 @@
+package com.dsh.keyflow;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 单个应用下的键位列表。 */
+public class AppKeysActivity extends Activity {
+    private static final int REQ_EDIT = 61;
+
+    private String pkg = "";
+    private LinearLayout listCol;
+    private TextView countView;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        String p = getIntent().getStringExtra("pkg");
+        pkg = p == null ? "" : p;
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Color.WHITE);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        setContentView(build());
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        fill();
+    }
+
+    private View build() {
+        LinearLayout root = Ui.col(this);
+        root.setBackgroundColor(Ui.BG);
+        root.setFitsSystemWindows(true);
+        root.addView(topBar());
+
+        ScrollView sc = new ScrollView(this);
+        sc.setClipToPadding(false);
+        listCol = Ui.col(this);
+        int side = Ui.sidePad(this);
+        listCol.setPadding(side, Ui.dp(this, 4), side, Ui.dp(this, 24));
+        sc.addView(listCol, new ScrollView.LayoutParams(-1, -2));
+        root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(bottomBar());
+        return root;
+    }
+
+    private View topBar() {
+        LinearLayout bar = Ui.row(this);
+        bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 8));
+        Ico back = new Ico(this, Ico.BACK);
+        back.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { finish(); }
+        });
+        bar.addView(back);
+
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
+        ilp.leftMargin = Ui.dp(this, 6);
+        bar.addView(appIcon(), ilp);
+
+        LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        TextView t = Ui.text(this, label(), 18, Ui.INK, true);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        countView = Ui.text(this, "", 10.5f, Ui.SUB, false);
+        countView.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(t);
+        col.addView(countView);
+        bar.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        return bar;
+    }
+
+    private View bottomBar() {
+        LinearLayout box = Ui.col(this);
+        box.setBackgroundColor(Color.WHITE);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 14));
+        TextView add = Ui.button(this, "＋ 添加键位", true, 52);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(AppKeysActivity.this, EditActivity.class)
+                        .putExtra("id", -1)
+                        .putExtra("pkgs", pkg), REQ_EDIT);
+            }
+        });
+        box.addView(add);
+        return box;
+    }
+
+    private void fill() {
+        if (listCol == null) return;
+        listCol.removeAllViews();
+        List<MapItem> items = new ArrayList<>();
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_JOY) continue;
+            if (targets(m)) items.add(m);
+        }
+        if (countView != null) {
+            countView.setText(items.size() + " 个键位 · " + (pkg.length() == 0 ? "所有应用" : "只在这个应用"));
+        }
+        listCol.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
+        if (items.isEmpty()) {
+            LinearLayout empty = Ui.card(this);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, Ui.dp(this, 26), 0, Ui.dp(this, 26));
+            empty.addView(new Ico(this, Ico.KEY).color(0xFFC9C5E2),
+                    new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
+            TextView t = Ui.text(this, "这个应用还没有键位", 15, Ui.INK, true);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, Ui.dp(this, 10), 0, 0);
+            empty.addView(t);
+            listCol.addView(empty);
+        } else {
+            for (MapItem m : items) listCol.addView(mapCard(m));
+        }
+    }
+
+    private boolean targets(MapItem m) {
+        if (m.pkgs == null || m.pkgs.trim().length() == 0) return pkg.length() == 0;
+        if (pkg.length() == 0) return false;
+        for (String s : m.pkgs.split(",")) {
+            if (s.trim().equals(pkg)) return true;
+        }
+        return false;
+    }
+
+    private String label() {
+        if (pkg.length() == 0) return "全部应用";
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
+        } catch (Throwable t) {
+            return pkg;
+        }
+    }
+
+    private View appIcon() {
+        if (pkg.length() == 0) {
+            TextView tv = Ui.text(this, "全", 17, Color.WHITE, true);
+            tv.setGravity(Gravity.CENTER);
+            tv.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            return tv;
+        }
+        try {
+            ImageView iv = new ImageView(this);
+            iv.setImageDrawable(getPackageManager().getApplicationIcon(pkg));
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            return iv;
+        } catch (Throwable t) {
+            String s = label();
+            TextView tv = Ui.text(this, s.length() > 0 ? s.substring(0, 1) : "?", 17, Color.WHITE, true);
+            tv.setGravity(Gravity.CENTER);
+            tv.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            return tv;
+        }
+    }
+
+    private int modeColor(int mode) {
+        if (mode == MapItem.MODE_TAP) return 0xFF15803D;
+        if (mode == MapItem.MODE_REPEAT) return 0xFFA16207;
+        return Ui.ACCENT;
+    }
+
+    private String dirName(int d) {
+        switch (d) {
+            case 1: return "上";
+            case 2: return "下";
+            case 3: return "左";
+            case 4: return "右";
+            default: return "";
+        }
+    }
+
+    private View mapCard(final MapItem m) {
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 8);
+        card.setLayoutParams(lp);
+        LinearLayout row = Ui.row(this);
+        TextView key = Ui.keyBadge(this, m.title(), modeColor(m.mode), 44, m.title().length() > 3 ? 12 : 16);
+        row.addView(key);
+        LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
+        TextView t = Ui.text(this, m.title(), 15, Ui.INK, true);
+        LinearLayout subRow = Ui.row(this);
+        subRow.setPadding(0, Ui.dp(this, 3), 0, 0);
+        subRow.addView(Ui.pill(this, Keys.modeName(m.mode),
+                m.mode == MapItem.MODE_HOLD ? 0xFF2F49E0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
+                m.mode == MapItem.MODE_HOLD ? 0xFFEAEDFF : (m.mode == MapItem.MODE_TAP ? Ui.GREEN_BG : Ui.AMBER_BG)));
+        String where = m.positioned() ? m.x + ", " + m.y : "未定位";
+        String dirTag = m.dir > 0 ? "方向·" + dirName(m.dir) + " · " : "";
+        TextView s = Ui.text(this, "  " + dirTag + where, 10, m.positioned() ? Ui.SUB : Ui.AMBER, false);
+        s.setSingleLine(true);
+        subRow.addView(s);
+        col.addView(t);
+        col.addView(subRow);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        Ico arrow = new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6);
+        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(this, 15), Ui.dp(this, 15)));
+        card.addView(row);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(AppKeysActivity.this, EditActivity.class)
+                        .putExtra("id", m.id), REQ_EDIT);
+            }
+        });
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                askDelete(m);
+                return true;
+            }
+        });
+        return card;
+    }
+
+    private void askDelete(final MapItem m) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除「" + m.title() + "」？")
+                .setMessage("只删除这个键位，不影响其他应用。")
+                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Cfg.remove(AppKeysActivity.this, m.id);
+                        fill();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+}

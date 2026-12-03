@@ -45,10 +45,12 @@ public class AppPickerActivity extends Activity {
     private AppAdapter adapter;
     private TextView count;
     private String query = "";
+    private boolean single;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
+        single = getIntent().getBooleanExtra("single", false);
         String init = getIntent().getStringExtra(EXTRA_PKGS);
         if (init != null) {
             for (String s : init.split(",")) if (s.trim().length() > 0) sel.add(s.trim());
@@ -110,7 +112,7 @@ public class AppPickerActivity extends Activity {
         bar.addView(t);
         root.addView(bar);
 
-        TextView tip = Ui.text(this, "只在勾选的应用里生效；不选就是全部应用", 11.5f, Ui.SUB, false);
+        TextView tip = Ui.text(this, single ? "选择一个应用，进去添加键位" : "只在勾选的应用里生效；不选就是全部应用", 11.5f, Ui.SUB, false);
         tip.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), Ui.dp(this, 10));
         root.addView(tip);
 
@@ -139,6 +141,13 @@ public class AppPickerActivity extends Activity {
         lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
                 App a = shown.get(pos);
+                if (single) {
+                    Intent out = new Intent();
+                    out.putExtra(EXTRA_PKGS, a.pkg);
+                    setResult(RESULT_OK, out);
+                    finish();
+                    return;
+                }
                 if (!sel.add(a.pkg)) sel.remove(a.pkg);
                 adapter.notifyDataSetChanged();
                 updateCount();
@@ -147,6 +156,7 @@ public class AppPickerActivity extends Activity {
         root.addView(lv, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout bottom = Ui.row(this);
+        if (single) bottom.setVisibility(View.GONE);
         bottom.setBackgroundColor(Color.WHITE);
         bottom.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 14));
         TextView allBtn = Ui.text(this, "全部应用", 13, Ui.SUB, true);

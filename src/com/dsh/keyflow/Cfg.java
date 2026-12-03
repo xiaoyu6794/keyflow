@@ -20,7 +20,7 @@ public final class Cfg {
     public static int tapMs(Context c) { return clamp(sp(c).getInt("tap_ms", 28), 8, 150); }
     public static int repeatMs(Context c) { return clamp(sp(c).getInt("rep_ms", 90), 35, 400); }
     public static int watchdogSec(Context c) { return clamp(sp(c).getInt("dog_s", 90), 20, 600); }
-    public static int rebuildMs(Context c) { return clamp(sp(c).getInt("rebuild_ms", 16), 0, 80); }
+    public static int rebuildMs(Context c) { return clamp(sp(c).getInt("rebuild_ms", 8), 0, 80); }
     public static int holdStyle(Context c) { return sp(c).getInt("hold_style", 0); }
     public static int offsetX(Context c) { return sp(c).getInt("off_x", 0); }
     public static int offsetY(Context c) { return sp(c).getInt("off_y", 0); }

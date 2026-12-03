@@ -32,6 +32,8 @@ public class MapService extends AccessibilityService {
     public volatile boolean joyTouching = false;
     private final MapItem[] dirItems = new MapItem[5];
     private boolean joyDown = false;
+    private int lastJoyX = Integer.MIN_VALUE;
+    private int lastJoyY = Integer.MIN_VALUE;
     private final LinkedHashMap<Integer, Runnable> repeaters = new LinkedHashMap<>();
     private Injector inj;
     private List<MapItem> items = new ArrayList<>();
@@ -219,6 +221,26 @@ public class MapService extends AccessibilityService {
     }
 
     /** 方向键共用一根手指：单方向点按，两个方向滑到两点中间，形成斜向。 */
+    private int dirCenterX(MapItem up, MapItem dn, MapItem left, MapItem right) {
+        if (left != null && right != null) return (px(left) + px(right)) / 2;
+        if (left != null) return px(left);
+        if (right != null) return px(right);
+        int s = 0, n = 0;
+        if (up != null) { s += px(up); n++; }
+        if (dn != null) { s += px(dn); n++; }
+        return n == 0 ? 0 : s / n;
+    }
+
+    private int dirCenterY(MapItem up, MapItem dn, MapItem left, MapItem right) {
+        if (up != null && dn != null) return (py(up) + py(dn)) / 2;
+        if (up != null) return py(up);
+        if (dn != null) return py(dn);
+        int s = 0, n = 0;
+        if (left != null) { s += py(left); n++; }
+        if (right != null) { s += py(right); n++; }
+        return n == 0 ? 0 : s / n;
+    }
+
     private void applyDirs() {
         if (inj == null) return;
         MapItem up = usable(dirItems[1]);
@@ -232,14 +254,26 @@ public class MapService extends AccessibilityService {
                 inj.release(JOY_ID);
                 joyDown = false;
             }
+            lastJoyX = Integer.MIN_VALUE;
             return;
         }
+
+        int cx = dirCenterX(up, dn, left, right);
+        int cy = dirCenterY(up, dn, left, right);
+        float rsum = 0;
+        int rn = 0;
+        for (MapItem m : new MapItem[]{up, dn, left, right}) {
+            if (m == null) continue;
+            rsum += (float) Math.hypot(px(m) - cx, py(m) - cy);
+            rn++;
+        }
+        float r = rn > 0 ? rsum / rn : 120f;
+        if (r < 30f) r = 30f;
+
         int tx, ty;
         if (dx != 0 && dy != 0) {
-            MapItem h = dx < 0 ? left : right;
-            MapItem v = dy < 0 ? up : dn;
-            tx = (px(h) + px(v)) / 2;
-            ty = (py(h) + py(v)) / 2;
+            tx = cx + Math.round(dx * r * 0.7071f);
+            ty = cy + Math.round(dy * r * 0.7071f);
         } else if (dx != 0) {
             MapItem h = dx < 0 ? left : right;
             tx = px(h);
@@ -249,11 +283,73 @@ public class MapService extends AccessibilityService {
             tx = px(v);
             ty = py(v);
         }
+
         if (!joyDown) {
-            if (inj.hold(JOY_ID, tx, ty)) joyDown = true;
-        } else {
-            inj.move(JOY_ID, tx, ty, 45);
+            if (inj.hold(JOY_ID, tx, ty)) {
+                joyDown = true;
+                lastJoyX = tx;
+                lastJoyY = ty;
+            }
+            return;
         }
+        if (lastJoyX == Integer.MIN_VALUE) {
+            inj.move(JOY_ID, tx, ty, 30);
+            lastJoyX = tx;
+            lastJoyY = ty;
+            return;
+        }
+        if (tx == lastJoyX && ty == lastJoyY) return;
+
+        double a0 = Math.atan2(lastJoyY - cy, lastJoyX - cx);
+        double a1 = Math.atan2(ty - cy, tx - cx);
+        double d = a1 - a0;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+
+        // 大角度反向直接滑过去，避免绕大半圈；小角度沿圆环走，保持满幅度。
+        if (Math.abs(d) < 0.03 || Math.abs(d) > Math.toRadians(140) || r < 20f) {
+            inj.move(JOY_ID, tx, ty, Math.abs(d) > Math.toRadians(140) ? 70 : 30);
+            lastJoyX = tx;
+            lastJoyY = ty;
+            return;
+        }
+
+        int steps = (int) Math.ceil(Math.abs(d) / 0.12);
+        if (steps < 4) steps = 4;
+        if (steps > 18) steps = 18;
+        int dur = (int) Math.max(35, Math.min(100, Math.abs(d) * 60));
+        float r0 = (float) Math.hypot(lastJoyX - cx, lastJoyY - cy);
+        float r1 = (float) Math.hypot(tx - cx, ty - cy);
+        int[] xs = new int[steps];
+        int[] ys = new int[steps];
+        for (int i = 1; i <= steps; i++) {
+            double a = a0 + d * i / steps;
+            float rr = r0 + (r1 - r0) * i / steps;
+            xs[i - 1] = cx + Math.round((float) Math.cos(a) * rr);
+            ys[i - 1] = cy + Math.round((float) Math.sin(a) * rr);
+        }
+        xs[steps - 1] = tx;
+        ys[steps - 1] = ty;
+        inj.movePath(JOY_ID, xs, ys, dur);
+        lastJoyX = tx;
+        lastJoyY = ty;
+    }
+    /** 加按新键后，摇杆会被重建；先向内再回位，给游戏一个 MOVE，避免角色停住。 */
+    private void nudgeJoy() {
+        if (!joyDown || inj == null || lastJoyX == Integer.MIN_VALUE) return;
+        MapItem up = usable(dirItems[1]);
+        MapItem dn = usable(dirItems[2]);
+        MapItem left = usable(dirItems[3]);
+        MapItem right = usable(dirItems[4]);
+        int cx = dirCenterX(up, dn, left, right);
+        int cy = dirCenterY(up, dn, left, right);
+        float dx = lastJoyX - cx;
+        float dy = lastJoyY - cy;
+        float len = (float) Math.hypot(dx, dy);
+        if (len < 6f) return;
+        int ax = lastJoyX - Math.round(dx / len * 4f);
+        int ay = lastJoyY - Math.round(dy / len * 4f);
+        inj.movePath(JOY_ID, new int[]{ax, lastJoyX}, new int[]{ay, lastJoyY}, 24);
     }
 
     private void fire(MapItem it) {
@@ -271,7 +367,7 @@ public class MapService extends AccessibilityService {
         } else if (it.mode == MapItem.MODE_REPEAT) {
             startRepeat(it, x, y);
         } else {
-            inj.hold(it.id, x, y);
+            if (inj.hold(it.id, x, y)) nudgeJoy();
         }
     }
 
@@ -302,6 +398,7 @@ public class MapService extends AccessibilityService {
         for (int i = 0; i < dirItems.length; i++) dirItems[i] = null;
         joyDown = false;
         joyTouching = false;
+        lastJoyX = Integer.MIN_VALUE;
         if (inj != null) inj.releaseAll();
     }
 

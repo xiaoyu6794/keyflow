@@ -56,6 +56,10 @@ public class EditActivity extends Activity {
             isNew = true;
         }
         if (item.id == 0) item.id = Cfg.nextId(this);
+        if (isNew) {
+            String p = getIntent().getStringExtra("pkgs");
+            if (p != null) item.pkgs = p;
+        }
         int extraKind = getIntent().getIntExtra("kind", 0);
         if (isNew) {
             item.kind = extraKind;

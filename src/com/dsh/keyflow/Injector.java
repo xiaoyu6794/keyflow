@@ -156,6 +156,52 @@ public class Injector {
         apply(next, "滑动(重建)");
     }
 
+
+    /** 沿一串点滑动一根按住的手指；用于方向键摇杆的圆弧转向。 */
+    public synchronized void movePath(int id, int[] xs, int[] ys, int ms) {
+        Press p = held.get(id);
+        if (p == null) {
+            if (xs.length > 0) hold(id, xs[0], ys[0]);
+            return;
+        }
+        if (xs.length == 0) return;
+        if (ms < 10) ms = 10;
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+        try {
+            for (Press q : held.values()) {
+                Path path;
+                int nx = q.x, ny = q.y;
+                if (q.id == id) {
+                    path = new Path();
+                    path.moveTo(q.x, q.y);
+                    for (int i = 0; i < xs.length; i++) path.lineTo(xs[i], ys[i]);
+                    nx = xs[xs.length - 1];
+                    ny = ys[ys.length - 1];
+                } else {
+                    path = path(q.x, q.y);
+                }
+                GestureDescription.StrokeDescription c =
+                        q.stroke.continueStroke(path, 0, ms, true);
+                Press n = new Press(q.id, nx, ny);
+                n.stroke = c;
+                b.addStroke(c);
+                built.put(q.id, n);
+            }
+            if (dispatch(b.build(), "转向 " + id)) {
+                held.clear();
+                held.putAll(built);
+                scheduleRenew();
+                return;
+            }
+        } catch (Throwable t) {
+            Diag.add("转向续接失败 " + t);
+            Diag.lastError = "转向续接失败";
+        }
+        LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
+        next.put(id, new Press(id, xs[xs.length - 1], ys[ys.length - 1]));
+        apply(next, "转向(重建)");
+    }
     public synchronized void releaseAll() {
         if (held.isEmpty()) return;
         GestureDescription.Builder b = new GestureDescription.Builder();
