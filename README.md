@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-2.0-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.1-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,12 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.1 修复
+
+- v2.0 的「续接加手指」被系统忽略（按住方向键时攻击键没反应），已回退成重建手势。
+- 重建间隔默认 0ms：取消和重按在同一帧完成，按住技能被打断的时间最短。
+- 松开和方向移动加了「就绪判定」，手势没开始就等一帧再发，避免续接被丢弃导致键卡住。
 
 ## v2.0 修复
 

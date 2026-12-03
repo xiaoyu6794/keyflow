@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription;
 import android.graphics.Path;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -23,6 +24,8 @@ public class Injector {
     private int dispatched = 0;
     private int pivotX = Integer.MIN_VALUE;
     private int pivotY = Integer.MIN_VALUE;
+    /** 上一手势真正开始的时间点；在这之前续接会被系统丢掉。 */
+    private long readyAt = 0;
 
     private final Runnable renew = new Runnable() {
         @Override public void run() {
@@ -95,55 +98,17 @@ public class Injector {
 
     public synchronized boolean hold(int id, int x, int y) {
         if (held.containsKey(id)) return true;
-        if (held.isEmpty()) {
-            LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>();
-            desired.put(id, new Press(id, x, y));
-            return apply(desired, "按下");
-        }
-        return continueWith(id, x, y, "加按 " + (held.size() + 1) + " 指");
-    }
-
-    /**
-     * 在已有手势上续接，并新增一根手指。
-     * 不取消当前手势，所以已按住的技能不会被抬起再按下（那会让游戏重放一次），
-     * 摇杆也不会因为加了按键被中断。
-     */
-    private boolean continueWith(int id, int x, int y, String why) {
-        long seg = seg();
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-        try {
-            for (Press q : held.values()) {
-                GestureDescription.StrokeDescription c = q.stroke.continueStroke(path(q.x, q.y), 0, seg, true);
-                Press n = new Press(q.id, q.x, q.y);
-                n.stroke = c;
-                b.addStroke(c);
-                built.put(q.id, n);
-            }
-            GestureDescription.StrokeDescription ns =
-                    new GestureDescription.StrokeDescription(path(x, y), 0, seg, true);
-            b.addStroke(ns);
-            Press np = new Press(id, x, y);
-            np.stroke = ns;
-            built.put(id, np);
-            if (dispatch(b.build(), why)) {
-                held.clear();
-                held.putAll(built);
-                scheduleRenew();
-                return true;
-            }
-        } catch (Throwable t) {
-            Diag.add("加按续接失败 " + t);
-            Diag.lastError = "加按续接失败";
-        }
         LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>(held);
         desired.put(id, new Press(id, x, y));
-        return apply(desired, "加按(重建)");
+        return apply(desired, held.isEmpty() ? "按下" : "加按 " + desired.size() + " 指");
     }
 
-    public synchronized void release(int id) {
+    public synchronized void release(final int id) {
         Press p = held.get(id);
         if (p == null) return;
+        if (defer(new Runnable() {
+            @Override public void run() { release(id); }
+        })) return;
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>(held);
         try {
@@ -181,12 +146,16 @@ public class Injector {
     }
 
     /** 把一根按住的手指滑到新坐标；其余手指续接保持不动，不取消手势。 */
-    public synchronized void move(int id, int x, int y, int ms) {
+    public synchronized void move(final int id, final int x, final int y, int ms) {
         Press p = held.get(id);
         if (p == null) {
             hold(id, x, y);
             return;
         }
+        final int dms = ms;
+        if (defer(new Runnable() {
+            @Override public void run() { move(id, x, y, dms); }
+        })) return;
         if (p.x == x && p.y == y) return;
         if (ms < 10) ms = 10;
         GestureDescription.Builder b = new GestureDescription.Builder();
@@ -228,13 +197,17 @@ public class Injector {
 
 
     /** 沿一串点滑动一根按住的手指；用于方向键摇杆的圆弧转向。 */
-    public synchronized void movePath(int id, int[] xs, int[] ys, int ms) {
+    public synchronized void movePath(final int id, final int[] xs, final int[] ys, int ms) {
         Press p = held.get(id);
         if (p == null) {
             if (xs.length > 0) hold(id, xs[0], ys[0]);
             return;
         }
         if (xs.length == 0) return;
+        final int dms = ms;
+        if (defer(new Runnable() {
+            @Override public void run() { movePath(id, xs, ys, dms); }
+        })) return;
         if (ms < 10) ms = 10;
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
@@ -345,13 +318,14 @@ public class Injector {
     public synchronized boolean holdPath(int id, int x0, int y0, int x1, int y1, int ms) {
         if (ms < 1) ms = 1;
         long seg = seg();
+        long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
         try {
             for (Press p : held.values()) {
                 if (p.id == id) continue;
                 Press q = new Press(p.id, p.x, p.y);
-                q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, seg, true);
+                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
@@ -359,7 +333,7 @@ public class Injector {
             path.moveTo(x0, y0);
             path.lineTo(x1, y1);
             GestureDescription.StrokeDescription sd =
-                    new GestureDescription.StrokeDescription(path, 0, ms, true);
+                    new GestureDescription.StrokeDescription(path, start, ms, true);
             b.addStroke(sd);
             Press jp = new Press(id, x1, y1);
             jp.stroke = sd;
@@ -400,6 +374,14 @@ public class Injector {
         return true;
     }
 
+    /** 手势还没真正开始就先排队，等一帧再续接。 */
+    private boolean defer(Runnable r) {
+        long wait = readyAt - SystemClock.uptimeMillis();
+        if (wait <= 0) return false;
+        h.postDelayed(r, wait);
+        return true;
+    }
+
     private boolean dispatch(GestureDescription g, String why) {
         boolean ok;
         try {
@@ -414,6 +396,7 @@ public class Injector {
             return false;
         }
         dispatched++;
+        readyAt = SystemClock.uptimeMillis() + Math.max(24, Cfg.rebuildMs(svc) + 14);
         Diag.lastInject = why + (ok ? " · 已提交" : " · 被拒绝");
         if (!ok) { Diag.fails++; Diag.lastError = "dispatch 返回 false"; }
         Diag.add("注入 " + why + (ok ? "  OK" : "  被拒"));

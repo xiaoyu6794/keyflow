@@ -242,6 +242,7 @@ public class MapService extends AccessibilityService {
             curFg = fg;
             MapItem it = resolve(code, fg);
             if (it == null) return false;
+            if (down.containsKey(code)) Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
             down.put(code, it);
             Diag.downs++;
             if (it.dir > 0) {
