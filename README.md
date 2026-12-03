@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-1.2-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-1.3-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,13 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v1.3 新增
+
+- 悬浮球面板**只显示当前应用的键位和摇杆**，切到别的应用就看不到 A 应用的配置。
+- 新增**滑动摇杆**：独立小柄，拖动即可连续控制游戏摇杆，可以画圈；半径可调。
+- 拖手柄右上角的小圆点可以移动手柄；手柄不会挡住注入点。
+- 摇杆滑动时，键盘按键仍然可用。
 
 ## 特性
 

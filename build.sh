@@ -10,6 +10,11 @@ KS_PASS="${KS_PASS:-}"
 KEY_PASS="${KEY_PASS:-$KS_PASS}"
 OUT="${OUT:-build}"
 
+if [ -n "$JAVA_HOME" ]; then
+  PATH="$JAVA_HOME/bin:$PATH"
+  export PATH
+fi
+
 for bin in aapt2 zipalign apksigner javac python3; do
   command -v "$bin" >/dev/null 2>&1 || { echo "missing: $bin"; exit 1; }
 done

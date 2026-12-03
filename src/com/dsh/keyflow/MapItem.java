@@ -7,7 +7,13 @@ public class MapItem {
     public static final int MODE_TAP = 0;
     public static final int MODE_HOLD = 1;
     public static final int MODE_REPEAT = 2;
+    public static final int KIND_KEY = 0;
+    public static final int KIND_JOY = 1;
 
+    public int kind = KIND_KEY;     // 0 普通键位；1 滑动摇杆
+    public int radius = 120;        // 游戏摇杆的注入半径（像素）
+    public int padX = -1, padY = -1; // 手柄圆心（屏幕像素）
+    public int padR = 90;            // 手柄半径（像素）
     public int id;
     public int keyCode = -1;
     public String label = "";
@@ -21,6 +27,7 @@ public class MapItem {
     public boolean enabled = true;
 
     public String title() {
+        if (kind == KIND_JOY) return "滑动摇杆";
         if (label != null && label.length() > 0) return label;
         return keyCode < 0 ? "未设置" : Keys.name(keyCode);
     }
@@ -47,6 +54,11 @@ public class MapItem {
         JSONObject o = new JSONObject();
         try {
             o.put("id", id);
+            o.put("kind", kind);
+            o.put("rad", radius);
+            o.put("padx", padX);
+            o.put("pady", padY);
+            o.put("padr", padR);
             o.put("key", keyCode);
             o.put("label", label == null ? "" : label);
             o.put("mode", mode);
@@ -69,6 +81,11 @@ public class MapItem {
         MapItem m = new MapItem();
         try {
             m.id = o.optInt("id", 0);
+            m.kind = o.optInt("kind", KIND_KEY);
+            m.radius = o.optInt("rad", 120);
+            m.padX = o.optInt("padx", -1);
+            m.padY = o.optInt("pady", -1);
+            m.padR = o.optInt("padr", 90);
             m.keyCode = o.optInt("key", -1);
             m.label = o.optString("label", "");
             m.mode = o.optInt("mode", MODE_HOLD);

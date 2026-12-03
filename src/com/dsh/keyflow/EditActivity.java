@@ -38,6 +38,9 @@ public class EditActivity extends Activity {
     private int repeatMs;
     private int ox, oy;
     private int dir;
+    private int kind;
+    private int radius;
+    private TextView radiusValue;
     private Switch dirSwitch;
     private LinearLayout dirChipsRow;
     private final TextView[] dirChips = new TextView[4];
@@ -53,6 +56,18 @@ public class EditActivity extends Activity {
             isNew = true;
         }
         if (item.id == 0) item.id = Cfg.nextId(this);
+        int extraKind = getIntent().getIntExtra("kind", 0);
+        if (isNew) {
+            item.kind = extraKind;
+            if (item.kind == MapItem.KIND_JOY) {
+                item.keyCode = -1;
+                item.radius = 120;
+                item.padR = 90;
+                item.mode = MapItem.MODE_HOLD;
+            }
+        }
+        kind = item.kind;
+        radius = item.radius > 0 ? item.radius : 120;
         mode = item.mode;
         dir = item.dir;
         repeatMs = item.repeatMs > 0 ? item.repeatMs : Cfg.repeatMs(this);
@@ -62,7 +77,7 @@ public class EditActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         setContentView(build());
         updateAll();
-        if (isNew && item.keyCode < 0) {
+        if (isNew && kind == MapItem.KIND_KEY && item.keyCode < 0) {
             keyText.postDelayed(new Runnable() {
                 @Override public void run() { captureKey(); }
             }, 300);
@@ -82,12 +97,16 @@ public class EditActivity extends Activity {
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        content.addView(keyCard());
-        content.addView(Ui.section(this, "模式"));
-        content.addView(modeCard());
-        content.addView(Ui.section(this, "摇杆方向"));
-        content.addView(dirCard());
-        content.addView(repeatCard());
+        if (kind == MapItem.KIND_JOY) {
+            content.addView(joyCard());
+        } else {
+            content.addView(keyCard());
+            content.addView(Ui.section(this, "模式"));
+            content.addView(modeCard());
+            content.addView(Ui.section(this, "摇杆方向"));
+            content.addView(dirCard());
+            content.addView(repeatCard());
+        }
 
         content.addView(Ui.section(this, "范围"));
         content.addView(targetCard());
@@ -117,7 +136,10 @@ public class EditActivity extends Activity {
             @Override public void onClick(View v) { finish(); }
         });
         bar.addView(back);
-        TextView t = Ui.text(this, isNew ? "添加键位" : "编辑键位", 20, Ui.INK, true);
+        String head = kind == MapItem.KIND_JOY
+                ? (isNew ? "添加摇杆" : "编辑摇杆")
+                : (isNew ? "添加键位" : "编辑键位");
+        TextView t = Ui.text(this, head, 20, Ui.INK, true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
         tlp.leftMargin = Ui.dp(this, 4);
         bar.addView(t, tlp);
@@ -244,6 +266,7 @@ public class EditActivity extends Activity {
     }
 
     private void updateDir() {
+        if (dirChips[0] == null) return;
         if (dirSwitch != null) {
             dirSwitch.setOnCheckedChangeListener(null);
             dirSwitch.setChecked(dir > 0);
@@ -257,6 +280,41 @@ public class EditActivity extends Activity {
             dirChips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
             dirChips[i].setBackground(Ui.round(on ? Ui.ACCENT : Ui.LAV, 10, this, 0, 0));
         }
+    }
+
+    private View joyCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, "滑动摇杆", 17, Ui.INK, true));
+        TextView s = Ui.text(this, "把圆圈盖在游戏的摇杆上。手指在圆圈里拖动，游戏里就是连续的方向；键盘按键仍然能用。", 10.5f, Ui.FAINT, false);
+        s.setLineSpacing(Ui.dp(this, 3), 1f);
+        s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 12));
+        card.addView(s);
+
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.text(this, "游戏摇杆半径", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        radiusValue = Ui.text(this, radius + " px", 12, Ui.ACCENT, true);
+        row.addView(radiusValue);
+        card.addView(row);
+
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(200);
+        sb.setProgress(Math.max(0, Math.min(200, radius - 60)));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                radius = 60 + progress;
+                if (radiusValue != null) radiusValue.setText(radius + " px");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+        });
+        card.addView(sb);
+
+        TextView hint = Ui.text(this, "手柄默认在游戏摇杆右侧；进游戏后拖手柄右上角的小点可以移动。半径按游戏摇杆的实际大小调。", 10, Ui.FAINT, false);
+        hint.setPadding(0, Ui.dp(this, 4), 0, 0);
+        card.addView(hint);
+        return card;
     }
 
     private View repeatCard() {
@@ -324,7 +382,7 @@ public class EditActivity extends Activity {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
-        col.addView(Ui.text(this, "屏幕位置", 13, Ui.INK, true));
+        col.addView(Ui.text(this, kind == MapItem.KIND_JOY ? "圆心位置" : "屏幕位置", 13, Ui.INK, true));
         posText = Ui.text(this, "", 10.5f, Ui.SUB, false);
         posText.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(posText);
@@ -392,7 +450,7 @@ public class EditActivity extends Activity {
         TextView save = Ui.button(this, "保存", true, 52);
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (item.keyCode < 0) {
+                if (kind == MapItem.KIND_KEY && item.keyCode < 0) {
                     Notif.toast(EditActivity.this, "先按一个键");
                     captureKey();
                     return;
@@ -423,6 +481,7 @@ public class EditActivity extends Activity {
     }
 
     private void updateMode() {
+        if (chips[0] == null) return;
         if (dir > 0) mode = MapItem.MODE_HOLD;
         for (int i = 0; i < 3; i++) {
             boolean on = i == mode;
@@ -494,7 +553,7 @@ public class EditActivity extends Activity {
     }
 
     private void goPosition() {
-        if (item.keyCode < 0) {
+        if (kind == MapItem.KIND_KEY && item.keyCode < 0) {
             Notif.toast(this, "先按一个键");
             return;
         }
@@ -532,14 +591,22 @@ public class EditActivity extends Activity {
     }
 
     private void persist() {
-        item.mode = mode;
-        item.dir = dir;
+        item.kind = kind;
+        item.radius = radius;
+        if (kind == MapItem.KIND_JOY) {
+            item.keyCode = -1;
+            item.dir = 0;
+            item.mode = MapItem.MODE_HOLD;
+        } else {
+            item.mode = mode;
+            item.dir = dir;
+        }
         item.repeatMs = repeatMs;
         item.ox = ox;
         item.oy = oy;
         Cfg.upsert(this, item);
         if (MapService.I != null) MapService.I.reload();
-        if (OverlayService.I != null) OverlayService.I.refreshMarkers();
+        if (OverlayService.I != null) OverlayService.I.refreshAll();
     }
 
     private void askDelete() {

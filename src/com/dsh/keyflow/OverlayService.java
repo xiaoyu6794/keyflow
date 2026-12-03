@@ -18,6 +18,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -46,6 +47,8 @@ public class OverlayService extends Service {
     private WindowManager wm;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final List<View> markers = new ArrayList<>();
+    private final List<View> joysticks = new ArrayList<>();
+    private JoystickView activeJoy;
 
     private View bubble;
     private WindowManager.LayoutParams bubbleLp;
@@ -112,6 +115,7 @@ public class OverlayService extends Service {
         }
         addBubble();
         refreshMarkers();
+        refreshJoysticks();
         Diag.add("悬浮球已创建 " + sw + "x" + sh);
     }
 
@@ -122,7 +126,7 @@ public class OverlayService extends Service {
             return START_NOT_STICKY;
         }
         if (ACTION_REFRESH.equals(a)) {
-            refreshMarkers();
+            refreshAll();
             return START_STICKY;
         }
         if (ACTION_POSITION.equals(a) && intent != null) {
@@ -146,6 +150,7 @@ public class OverlayService extends Service {
         remove(cross); cross = null;
         remove(capture); capture = null;
         remove(sheet); sheet = null;
+        clearJoysticks();
         clearMarkers();
         try { stopForeground(true); } catch (Throwable ignored) {}
         I = null;
@@ -161,7 +166,7 @@ public class OverlayService extends Service {
             safeUpdate(bubble, bubbleLp);
             saveBubblePos();
         }
-        refreshMarkers();
+        refreshAll();
         if (crossView != null) crossView.clampIn();
     }
 
@@ -335,13 +340,18 @@ public class OverlayService extends Service {
         head.addView(t2, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(head);
 
-        TextView sub = label("点一个键位，拖动准星定位；长按可换模式", 10.5f, 0xFF8A8A98, false);
+        TextView sub = label("只显示当前应用的键位；点一个定位；长按换模式或删除摇杆", 10.5f, 0xFF8A8A98, false);
         sub.setPadding(0, dp(4), 0, dp(8));
         card.addView(sub);
 
-        List<MapItem> items = Cfg.items(this);
+        String fgNow = MapService.fgStatic();
+        boolean scoped = fgNow != null && fgNow.length() > 0 && !fgNow.equals(getPackageName());
+        List<MapItem> items = new ArrayList<>();
+        for (MapItem m : Cfg.items(this)) {
+            if (!scoped || m.matches(fgNow)) items.add(m);
+        }
         if (items.isEmpty()) {
-            TextView empty = label("还没有键位，点下面「新增键位」", 12, 0xFF8A8A98, false);
+            TextView empty = label("这个应用还没有键位", 12, 0xFF8A8A98, false);
             empty.setPadding(dp(4), dp(8), 0, dp(8));
             card.addView(empty);
         } else {
@@ -356,6 +366,9 @@ public class OverlayService extends Service {
 
         card.addView(actionRow("＋", "新增键位", "按一个键，接着定位", new View.OnClickListener() {
             @Override public void onClick(View v) { startCapture(); }
+        }));
+        card.addView(actionRow("◎", "新增摇杆", "盖在游戏摇杆上，滑动控制", new View.OnClickListener() {
+            @Override public void onClick(View v) { startJoystick(); }
         }));
 
         final Switch swView = new Switch(this);
@@ -421,6 +434,7 @@ public class OverlayService extends Service {
             panel = null;
         }
         refreshMarkers();
+        refreshJoysticks();
     }
 
     private LinearLayout actionRow(String glyph, String title, String sub, View.OnClickListener l) {
@@ -452,17 +466,20 @@ public class OverlayService extends Service {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(6), dp(6), dp(6), dp(6));
-        TextView key = label(m.title(), 12, 0xFFFFFFFF, true);
+        boolean joy = m.kind == MapItem.KIND_JOY;
+        TextView key = label(joy ? "摇" : m.title(), 12, 0xFFFFFFFF, true);
         key.setGravity(Gravity.CENTER);
         key.setSingleLine(true);
-        key.setBackground(round(modeColor(m.mode), 9, 0, 0));
+        key.setBackground(round(joy ? 0xFF3D5AFE : modeColor(m.mode), 9, 0, 0));
         row.addView(key, new LinearLayout.LayoutParams(dp(38), dp(32)));
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         mid.setPadding(dp(10), 0, dp(4), 0);
         TextView t = label(m.title(), 13, 0xFF17171C, true);
         String where = m.positioned() ? (m.x + "," + m.y) : "未定位";
-        TextView s = label(Keys.modeName(m.mode) + " · " + where + " · " + (m.pkgCount() == 0 ? "全部应用" : m.pkgCount() + " 个应用"), 10, 0xFF8A8A98, false);
+        String info = joy ? ("半径 " + m.radius + " · " + where)
+                : (Keys.modeName(m.mode) + " · " + where + " · " + (m.pkgCount() == 0 ? "全部应用" : m.pkgCount() + " 个应用"));
+        TextView s = label(info, 10, 0xFF8A8A98, false);
         mid.addView(t);
         mid.addView(s);
         row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
@@ -473,7 +490,8 @@ public class OverlayService extends Service {
         });
         row.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
-                showModeSheet(m);
+                if (m.kind == MapItem.KIND_JOY) showJoySheet(m);
+                else showModeSheet(m);
                 return true;
             }
         });
@@ -503,11 +521,60 @@ public class OverlayService extends Service {
         if (now - lastMarkerAt < 600) return;
         lastMarkerAt = now;
         h.post(new Runnable() {
-            @Override public void run() { refreshMarkers(); }
+            @Override public void run() { refreshAll(); }
         });
     }
 
     // ---------- 键位点 ----------
+
+    public void refreshAll() {
+        refreshMarkers();
+        refreshJoysticks();
+    }
+
+    public void refreshJoysticks() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            h.post(new Runnable() { @Override public void run() { refreshJoysticks(); } });
+            return;
+        }
+        if (cross != null || panel != null || sheet != null) return;
+        clearJoysticks();
+        String fg = MapService.fgStatic();
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return;
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind != MapItem.KIND_JOY || !m.enabled || !m.positioned()) continue;
+            if (!m.matches(fg)) continue;
+            addJoystick(m);
+        }
+    }
+
+    private void clearJoysticks() {
+        for (View v : joysticks) remove(v);
+        joysticks.clear();
+        activeJoy = null;
+        if (MapService.I != null) MapService.I.joyUp();
+    }
+
+    private void addJoystick(MapItem m) {
+        int pr = Cfg.clamp(m.padR > 0 ? m.padR : 90, 60, 160);
+        int px = m.padX >= 0 ? m.padX : m.x + 300;
+        int py = m.padY >= 0 ? m.padY : m.y - 30;
+        px = Cfg.clamp(px, pr + 4, Math.max(pr + 4, sw - pr - 4));
+        py = Cfg.clamp(py, pr + 4, Math.max(pr + 4, sh - pr - 4));
+        JoystickView v = new JoystickView(this, m, pr, px, py);
+        WindowManager.LayoutParams p = lp(pr * 2, pr * 2,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        p.x = px - pr;
+        p.y = py - pr;
+        v.lp = p;
+        try {
+            wm.addView(v, p);
+            joysticks.add(v);
+        } catch (Throwable t) {
+            Diag.add("摇杆添加失败 " + t);
+        }
+    }
 
     public void refreshMarkers() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
@@ -533,7 +600,7 @@ public class OverlayService extends Service {
 
     private void addMarker(MapItem m) {
         TextView t = new TextView(this);
-        t.setText(m.title());
+        t.setText(m.kind == MapItem.KIND_JOY ? "摇" : m.title());
         t.setTextSize(9.5f);
         t.setTextColor(Color.WHITE);
         t.setSingleLine(true);
@@ -572,6 +639,7 @@ public class OverlayService extends Service {
         final MapItem item = it;
         pendingId = id;
         clearMarkers();
+        clearJoysticks();
 
         final FrameLayout root = new FrameLayout(this);
         final CrossView cv = new CrossView(this, item);
@@ -585,7 +653,10 @@ public class OverlayService extends Service {
         hint.setBackground(round(0xCC151520, 14, 0x26FFFFFF, 0));
         hint.setPadding(dp(12), dp(7), dp(12), dp(7));
         TextView ht = label(item.title(), 12, 0xFFFFFFFF, true);
-        TextView hs = label(" · " + Keys.modeName(item.mode) + "    拖动屏幕移动准星", 10.5f, 0xFFC9C6DC, false);
+        String hintText = item.kind == MapItem.KIND_JOY
+                ? (" · 半径 " + item.radius + "    拖动圆心到游戏摇杆")
+                : (" · " + Keys.modeName(item.mode) + "    拖动屏幕移动准星");
+        TextView hs = label(hintText, 10.5f, 0xFFC9C6DC, false);
         hs.setSingleLine(true);
         ht.setSingleLine(true);
         hint.addView(ht);
@@ -680,12 +751,22 @@ public class OverlayService extends Service {
         item.y = y;
         item.screenW = sw;
         item.screenH = sh;
+        if (item.kind == MapItem.KIND_JOY) {
+            if (item.padR <= 0) item.padR = 90;
+            if (item.padX < 0 || item.padY < 0) {
+                int pr = item.padR;
+                int px = x + 300;
+                if (px > sw - pr - 8) px = x - 300;
+                item.padX = Cfg.clamp(px, pr + 8, Math.max(pr + 8, sw - pr - 8));
+                item.padY = Cfg.clamp(y - 30, pr + 8, Math.max(pr + 8, sh - pr - 8));
+            }
+        }
         Cfg.upsert(this, item);
         if (MapService.I != null) MapService.I.reload();
         boolean auto = Cfg.autoHideMarkers(this);
         if (auto) Cfg.setBool(this, "markers", false);
         closeCross();
-        refreshMarkers();
+        refreshAll();
         Notif.toast(this, item.title() + " 已定位到 " + x + ", " + y
                 + (auto ? "，键位点已隐藏" : ""));
         Diag.add("定位保存 " + item.title() + " -> " + x + "," + y);
@@ -701,6 +782,23 @@ public class OverlayService extends Service {
     }
 
     // ---------- 按键捕获 / 新键位 ----------
+
+    private void startJoystick() {
+        MapItem m = new MapItem();
+        m.id = Cfg.nextId(this);
+        m.kind = MapItem.KIND_JOY;
+        m.keyCode = -1;
+        m.mode = MapItem.MODE_HOLD;
+        m.radius = 120;
+        m.padR = 90;
+        String fg = MapService.fgStatic();
+        if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) m.pkgs = fg;
+        Cfg.upsert(this, m);
+        if (MapService.I != null) MapService.I.reload();
+        closePanel();
+        startPositioning(m.id);
+        Notif.toast(this, "摇杆已添加，半径可在键流里调");
+    }
 
     private void startCapture() {
         closePanel();
@@ -905,11 +1003,93 @@ public class OverlayService extends Service {
         }
     }
 
+    private void showJoySheet(final MapItem m) {
+        closeSheet();
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x88000000);
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); }
+        });
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
+        card.setPadding(dp(20), dp(18), dp(20), dp(16));
+        card.setClickable(true);
+        card.addView(label("滑动摇杆", 18, 0xFF17171C, true));
+        String where = m.positioned() ? (m.x + ", " + m.y) : "未定位";
+        TextView sub = label("游戏圆心 " + where + " · 拖手柄右上角小点可移动", 11.5f, 0xFF8A8A98, false);
+        sub.setPadding(0, dp(4), 0, dp(6));
+        card.addView(sub);
+
+        LinearLayout rr = new LinearLayout(this);
+        rr.setOrientation(LinearLayout.HORIZONTAL);
+        rr.setGravity(Gravity.CENTER_VERTICAL);
+        rr.addView(label("游戏摇杆半径", 12, 0xFF6E6E7A, true), new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView rv = label(m.radius + " px", 12, 0xFF3D5AFE, true);
+        rr.addView(rv);
+        card.addView(rr);
+        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        sb.setMax(200);
+        sb.setProgress(Cfg.clamp(m.radius - 60, 0, 200));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));
+        final TextView subRef = sub;
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                m.radius = 60 + progress;
+                rv.setText(m.radius + " px");
+                Cfg.upsert(OverlayService.this, m);
+                refreshJoysticks();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+        });
+        card.addView(sb);
+        card.addView(sheetRow("重新定位", 0xFF3D5AFE, new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); startPositioning(m.id); }
+        }));
+        card.addView(sheetRow("删除摇杆", 0xFFE5484D, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Cfg.remove(OverlayService.this, m.id);
+                if (MapService.I != null) MapService.I.reload();
+                closeSheet();
+                refreshAll();
+                Notif.toast(OverlayService.this, "摇杆已删除");
+            }
+        }));
+        card.addView(sheetRow("取消", 0xFF6E6E7A, new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); }
+        }));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        clp.leftMargin = dp(14);
+        clp.rightMargin = dp(14);
+        clp.bottomMargin = dp(18);
+        root.addView(card, clp);
+        sheet = root;
+        sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        try {
+            wm.addView(sheet, sheetLp);
+        } catch (Throwable t) {
+            sheet = null;
+        }
+    }
+
+    private TextView sheetRow(String s, int color, View.OnClickListener l) {
+        TextView t = label(s, 14, color, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, dp(13), 0, dp(13));
+        t.setOnClickListener(l);
+        return t;
+    }
+
     private void closeSheet() {
         if (sheet != null) {
             remove(sheet);
             sheet = null;
         }
+        refreshJoysticks();
     }
 
     // ---------- 自绘 ----------
@@ -942,6 +1122,188 @@ public class OverlayService extends Service {
             p.setStyle(Paint.Style.FILL);
             p.setColor(0xFF34C759);
             canvas.drawCircle(cx + r * 0.48f, cy - r * 0.48f, r * 0.14f, p);
+        }
+    }
+
+    private class JoystickView extends View {
+        private final MapItem item;
+        private final int pr;
+        private int padX, padY;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float kx, ky;
+        private boolean active, moving;
+        private long lastSent;
+        private int gx, gy;
+        private float downX, downY;
+        private int startX, startY;
+        WindowManager.LayoutParams lp;
+
+        JoystickView(Context c, MapItem m, int padR, int padX, int padY) {
+            super(c);
+            item = m;
+            pr = padR;
+            this.padX = padX;
+            this.padY = padY;
+            kx = pr;
+            ky = pr;
+        }
+
+        private float gripX() { return pr + (pr - dp(8)) * 0.70f; }
+
+        private float gripY() { return pr - (pr - dp(8)) * 0.70f; }
+
+        private boolean blocked() {
+            return Math.hypot(gx - padX, gy - padY) < pr + dp(4);
+        }
+
+        private void compute(MotionEvent e) {
+            int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            float cx = loc[0] + pr;
+            float cy = loc[1] + pr;
+            float dx = e.getRawX() - cx;
+            float dy = e.getRawY() - cy;
+            float len = (float) Math.hypot(dx, dy);
+            float max = pr - dp(6);
+            if (max < 8) max = 8;
+            if (len > max) {
+                dx = dx * max / len;
+                dy = dy * max / len;
+            }
+            kx = pr + dx;
+            ky = pr + dy;
+            float ux = dx / max;
+            float uy = dy / max;
+            float ul = (float) Math.hypot(ux, uy);
+            if (ul > 1f) {
+                ux /= ul;
+                uy /= ul;
+            }
+            if (ul < 0.08f) {
+                ux = 0;
+                uy = 0;
+            }
+            int cxg = item.x + Cfg.offsetX(OverlayService.this) + item.ox;
+            int cyg = item.y + Cfg.offsetY(OverlayService.this) + item.oy;
+            gx = Cfg.clamp(cxg + Math.round(ux * item.radius), 2, sw - 2);
+            gy = Cfg.clamp(cyg + Math.round(uy * item.radius), 2, sh - 2);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            MapService s = MapService.I;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    int[] loc = new int[2];
+                    getLocationOnScreen(loc);
+                    float gtx = loc[0] + gripX();
+                    float gty = loc[1] + gripY();
+                    if (Math.hypot(e.getRawX() - gtx, e.getRawY() - gty) < dp(22)) {
+                        moving = true;
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        startX = padX;
+                        startY = padY;
+                        invalidate();
+                        return true;
+                    }
+                    active = true;
+                    activeJoy = this;
+                    compute(e);
+                    if (s != null && !blocked()) s.joyDown(gx, gy);
+                    lastSent = SystemClock.uptimeMillis();
+                    invalidate();
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE:
+                    if (moving) {
+                        int nx = startX + Math.round(e.getRawX() - downX);
+                        int ny = startY + Math.round(e.getRawY() - downY);
+                        padX = Cfg.clamp(nx, pr + 4, Math.max(pr + 4, sw - pr - 4));
+                        padY = Cfg.clamp(ny, pr + 4, Math.max(pr + 4, sh - pr - 4));
+                        if (lp != null) {
+                            lp.x = padX - pr;
+                            lp.y = padY - pr;
+                            try { wm.updateViewLayout(this, lp); } catch (Throwable ignored) {}
+                        }
+                        return true;
+                    }
+                    if (!active) return true;
+                    compute(e);
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastSent >= 16) {
+                        if (s != null && !blocked()) s.joyMove(gx, gy);
+                        lastSent = now;
+                    }
+                    invalidate();
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (moving) {
+                        moving = false;
+                        item.padX = padX;
+                        item.padY = padY;
+                        MapItem cur = Cfg.find(OverlayService.this, item.id);
+                        if (cur == null) cur = item;
+                        cur.padX = padX;
+                        cur.padY = padY;
+                        Cfg.upsert(OverlayService.this, cur);
+                        Notif.toast(OverlayService.this, "手柄位置已保存");
+                        invalidate();
+                        return true;
+                    }
+                    if (s != null) s.joyUp();
+                    active = false;
+                    kx = pr;
+                    ky = pr;
+                    activeJoy = null;
+                    invalidate();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float cx = pr, cy = pr;
+            boolean bad = active && blocked();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(moving ? 0x3D3D5AFE : (active ? 0x33000000 : 0x1A000000));
+            canvas.drawCircle(cx, cy, pr - 1, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(2));
+            p.setColor(bad ? 0xFFE5484D : (active ? 0xB3FFFFFF : 0x59FFFFFF));
+            canvas.drawCircle(cx, cy, pr - 1, p);
+            p.setStrokeWidth(dp(1.5f));
+            p.setColor(0x663D5AFE);
+            canvas.drawCircle(cx, cy, pr * 0.55f, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(bad ? 0xFFE5484D : 0xE63D5AFE);
+            canvas.drawCircle(kx, ky, dp(20), p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(2));
+            p.setColor(0xE6FFFFFF);
+            canvas.drawCircle(kx, ky, dp(20), p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xCCFFFFFF);
+            canvas.drawCircle(gripX(), gripY(), dp(9), p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(dp(1.5f));
+            p.setColor(0x993D5AFE);
+            canvas.drawCircle(gripX(), gripY(), dp(9), p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF3D5AFE);
+            for (int i = -1; i <= 1; i++) {
+                canvas.drawCircle(gripX(), gripY() + i * dp(3), dp(1), p);
+            }
+            p.setColor(0x8CFFFFFF);
+            p.setTextSize(dp(10));
+            p.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText("摇杆", cx, pr * 2 - dp(8), p);
+            if (bad) {
+                p.setColor(0xFFFFB4B4);
+                p.setTextSize(dp(10));
+                canvas.drawText("挡住摇杆了", cx, dp(16), p);
+            }
         }
     }
 

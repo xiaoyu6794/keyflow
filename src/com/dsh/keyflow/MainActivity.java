@@ -166,10 +166,10 @@ public class MainActivity extends Activity {
             empty.setPadding(0, Ui.dp(this, 26), 0, Ui.dp(this, 26));
             empty.addView(new Ico(this, Ico.KEY).color(0xFFC9C5E2),
                     new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
-            TextView t = Ui.text(this, "还没有键位", 15, Ui.INK, true);
+            TextView t = Ui.text(this, "还没有键位或摇杆", 15, Ui.INK, true);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, Ui.dp(this, 10), 0, 0);
-            TextView s = Ui.text(this, "把 W、A、S、D 变成游戏里的按钮", 11, Ui.SUB, false);
+            TextView s = Ui.text(this, "键位给按钮，滑动摇杆给方向", 11, Ui.SUB, false);
             s.setGravity(Gravity.CENTER);
             s.setPadding(0, Ui.dp(this, 3), 0, 0);
             empty.addView(t);
@@ -179,16 +179,29 @@ public class MainActivity extends Activity {
             for (MapItem m : items) content.addView(mapCard(m));
         }
 
-        TextView add = Ui.button(this, "＋  添加键位", true, 54);
-        add.setOnClickListener(new View.OnClickListener() {
+        LinearLayout addRow = Ui.row(this);
+        TextView addKey = Ui.button(this, "＋ 添加键位", true, 52);
+        addKey.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivityForResult(new Intent(MainActivity.this, EditActivity.class)
                         .putExtra("id", -1), REQ_EDIT);
             }
         });
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 54));
+        TextView addJoy = Ui.button(this, "＋ 添加摇杆", false, 52);
+        addJoy.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(MainActivity.this, EditActivity.class)
+                        .putExtra("id", -1).putExtra("kind", MapItem.KIND_JOY), REQ_EDIT);
+            }
+        });
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1.25f);
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f);
+        l2.leftMargin = Ui.dp(this, 8);
+        addRow.addView(addKey, l1);
+        addRow.addView(addJoy, l2);
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
         alp.topMargin = Ui.dp(this, 14);
-        content.addView(add, alp);
+        content.addView(addRow, alp);
 
         TextView tip = Ui.text(this, "定位：切到游戏 → 点悬浮球 → 拖动准星 → 保存。所见即所得，不做比例换算。", 10.5f, Ui.FAINT, false);
         tip.setPadding(0, Ui.dp(this, 14), 0, 0);
@@ -373,19 +386,26 @@ public class MainActivity extends Activity {
         lp.bottomMargin = Ui.dp(this, 8);
         card.setLayoutParams(lp);
         LinearLayout row = Ui.row(this);
-        TextView key = Ui.keyBadge(this, m.title(), modeColor(m.mode), 44, m.title().length() > 3 ? 12 : 16);
+        boolean joy = m.kind == MapItem.KIND_JOY;
+        TextView key = joy ? Ui.keyBadge(this, "摇", Ui.ACCENT, 44, 16)
+                : Ui.keyBadge(this, m.title(), modeColor(m.mode), 44, m.title().length() > 3 ? 12 : 16);
         row.addView(key);
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
-        TextView t = Ui.text(this, m.title(), 15, Ui.INK, true);
+        TextView t = Ui.text(this, joy ? "滑动摇杆" : m.title(), 15, Ui.INK, true);
         LinearLayout subRow = Ui.row(this);
         subRow.setPadding(0, Ui.dp(this, 3), 0, 0);
-        subRow.addView(Ui.pill(this, Keys.modeName(m.mode),
-                m.mode == MapItem.MODE_HOLD ? 0xFF2F49E0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
-                m.mode == MapItem.MODE_HOLD ? 0xFFEAEDFF : (m.mode == MapItem.MODE_TAP ? Ui.GREEN_BG : Ui.AMBER_BG)));
+        if (joy) {
+            subRow.addView(Ui.pill(this, "滑动", 0xFF2F49E0, 0xFFEAEDFF));
+        } else {
+            subRow.addView(Ui.pill(this, Keys.modeName(m.mode),
+                    m.mode == MapItem.MODE_HOLD ? 0xFF2F49E0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
+                    m.mode == MapItem.MODE_HOLD ? 0xFFEAEDFF : (m.mode == MapItem.MODE_TAP ? Ui.GREEN_BG : Ui.AMBER_BG)));
+        }
         String where = m.positioned() ? m.x + ", " + m.y : "未定位";
         String dirTag = m.dir > 0 ? "方向·" + dirName(m.dir) + " · " : "";
-        TextView s = Ui.text(this, "  " + dirTag + where + " · " + targetText(m), 10, m.positioned() ? Ui.SUB : Ui.AMBER, false);
+        String info = joy ? ("半径 " + m.radius + " · " + where) : (dirTag + where);
+        TextView s = Ui.text(this, "  " + info + " · " + targetText(m), 10, m.positioned() ? Ui.SUB : Ui.AMBER, false);
         s.setSingleLine(true);
         subRow.addView(s);
         col.addView(t);
@@ -725,7 +745,7 @@ public class MainActivity extends Activity {
         }));
         content.addView(more);
 
-        TextView v = Ui.text(this, "键流 v1.2 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
+        TextView v = Ui.text(this, "键流 v1.3 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, Ui.dp(this, 22), 0, 0);
         content.addView(v);
@@ -751,6 +771,7 @@ public class MainActivity extends Activity {
         List<MapItem> items = Cfg.items(this);
         int n = 0;
         for (MapItem m : items) {
+            if (m.kind == MapItem.KIND_JOY) continue;
             int d = dirForKey(m.keyCode);
             if (d > 0) {
                 m.dir = d;
@@ -849,7 +870,7 @@ public class MainActivity extends Activity {
                 + "· 诊断页可以看按键码、注入结果和触摸测试\n\n"
                 + "限制：两个键同时按住时，系统手势需要重新下发，先按住的键会有一次极短中断；单键不受影响。";
         new AlertDialog.Builder(this)
-                .setTitle("键流 v1.2")
+                .setTitle("键流 v1.3")
                 .setMessage(msg)
                 .setPositiveButton("知道了", null)
                 .show();

@@ -28,6 +28,8 @@ public class MapService extends AccessibilityService {
     private final Handler h = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<Integer, MapItem> down = new LinkedHashMap<>();
     private static final int JOY_ID = -1;
+    private static final int JOY_TOUCH_ID = -2;
+    public volatile boolean joyTouching = false;
     private final MapItem[] dirItems = new MapItem[5];
     private boolean joyDown = false;
     private final LinkedHashMap<Integer, Runnable> repeaters = new LinkedHashMap<>();
@@ -77,7 +79,7 @@ public class MapService extends AccessibilityService {
 
     public void reload() {
         items = Cfg.items(this);
-        if (OverlayService.I != null) OverlayService.I.refreshMarkers();
+        if (OverlayService.I != null) OverlayService.I.refreshAll();
         Diag.add("已载入 " + items.size() + " 个键位");
     }
 
@@ -181,6 +183,7 @@ public class MapService extends AccessibilityService {
             down.put(code, it);
             Diag.downs++;
             if (it.dir > 0) {
+                if (joyTouching) return true;
                 dirItems[it.dir] = it;
                 applyDirs();
             } else {
@@ -298,6 +301,7 @@ public class MapService extends AccessibilityService {
         down.clear();
         for (int i = 0; i < dirItems.length; i++) dirItems[i] = null;
         joyDown = false;
+        joyTouching = false;
         if (inj != null) inj.releaseAll();
     }
 
@@ -306,6 +310,28 @@ public class MapService extends AccessibilityService {
         if (now - lastToastAt < 2500) return;
         lastToastAt = now;
         Notif.toast(this, s);
+    }
+
+    /** 屏幕上的滑动摇杆按下：先释放方向键摇杆，再用独立触点注入。 */
+    public void joyDown(int x, int y) {
+        if (inj == null) return;
+        if (joyDown) {
+            inj.release(JOY_ID);
+            joyDown = false;
+        }
+        for (int i = 1; i < dirItems.length; i++) dirItems[i] = null;
+        joyTouching = true;
+        inj.hold(JOY_TOUCH_ID, x, y);
+    }
+
+    public void joyMove(int x, int y) {
+        if (inj == null || !joyTouching) return;
+        inj.move(JOY_TOUCH_ID, x, y, 20);
+    }
+
+    public void joyUp() {
+        joyTouching = false;
+        if (inj != null) inj.release(JOY_TOUCH_ID);
     }
 
     public void testTap(int x, int y) {
