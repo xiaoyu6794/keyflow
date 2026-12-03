@@ -25,7 +25,7 @@ English overview: [README.en.md](README.en.md)
 
 ## 安装
 
-1. 到 [Releases](https://github.com/OWNER/keyflow/releases) 下载最新的 APK。
+1. 到 [Releases](https://github.com/xiaoyu6794/keyflow/releases) 下载最新的 APK。
 2. 安装后打开键流，依次开启：**无障碍服务 → 悬浮窗 → 通知**。
 3. Android 13+ 如果提示「受限制的设置」：应用信息 → 右上角 ⋮ → 允许受限制的设置，再回无障碍里打开。
 

@@ -17,7 +17,7 @@ through Android's gesture API. The core promise is simple: **hold means hold, re
 
 ## Install
 
-Download the APK from [Releases](https://github.com/OWNER/keyflow/releases).
+Download the APK from [Releases](https://github.com/xiaoyu6794/keyflow/releases).
 Enable the accessibility service, overlay permission and notifications.
 
 ## Build
