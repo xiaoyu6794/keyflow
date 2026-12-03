@@ -245,7 +245,11 @@ public class MainActivity extends Activity {
         list.add(m);
     }
 
-    private View appGroupCard(final String pkg, final List<MapItem> list) {
+    private View appGroupCard(final String pkg, final List<MapItem> all) {
+        List<MapItem> list = new ArrayList<>();
+        for (MapItem m : all) if (Cfg.active(m, this, pkg)) list.add(m);
+        List<String> layers = Cfg.layouts(this, pkg);
+        String actLayout = Cfg.activeLayout(this, pkg);
         LinearLayout card = Ui.card(this);
         card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -258,7 +262,9 @@ public class MainActivity extends Activity {
         TextView t = Ui.text(this, pkg.length() == 0 ? "全部应用" : appLabel(pkg), 15, Ui.INK, true);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
-        TextView s = Ui.text(this, list.size() + " 个键位", 10.5f, Ui.SUB, false);
+        TextView s = Ui.text(this, (list.isEmpty() ? "「" + actLayout + "」还是空的"
+                : list.size() + " 个键位") + (layers.size() > 1 ? " · " + layers.size() + " 套方案" : ""),
+                10.5f, Ui.SUB, false);
         s.setPadding(0, Ui.dp(this, 2), 0, 0);
         LinearLayout chips = Ui.row(this);
         chips.setPadding(0, Ui.dp(this, 6), 0, 0);

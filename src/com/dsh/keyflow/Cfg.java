@@ -11,6 +11,8 @@ import java.util.List;
 /** SharedPreferences 配置。键位用一段 JSON 保存。 */
 public final class Cfg {
     public static final String PREFS = "keyflow";
+    /** 每个应用默认就有的一套键位。 */
+    public static final String DEFAULT_LAYOUT = "默认";
     private Cfg() {}
 
     public static SharedPreferences sp(Context c) {
@@ -86,4 +88,159 @@ public final class Cfg {
     }
 
     public static int clamp(int v, int a, int b) { return v < a ? a : (v > b ? b : v); }
+
+    // ---------------- 多套键位（每个应用可以有多套布局） ----------------
+
+    private static String lk(String pkg) { return "ly_" + (pkg == null ? "" : pkg); }
+    private static String lak(String pkg) { return "lya_" + (pkg == null ? "" : pkg); }
+
+    public static boolean inPkg(MapItem m, String pkg) {
+        String p = m.pkgs == null ? "" : m.pkgs.trim();
+        if (pkg == null || pkg.length() == 0) return p.length() == 0;
+        if (p.length() == 0) return false;
+        for (String s : p.split(",")) if (s.trim().equals(pkg)) return true;
+        return false;
+    }
+
+    /** 这个应用的布局名字列表，第一个永远是「默认」。 */
+    public static List<String> layouts(Context c, String pkg) {
+        ArrayList<String> out = new ArrayList<>();
+        out.add(DEFAULT_LAYOUT);
+        try {
+            JSONArray a = new JSONArray(sp(c).getString(lk(pkg), "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String n = a.optString(i, "");
+                if (n.length() > 0 && !out.contains(n)) out.add(n);
+            }
+        } catch (Throwable ignored) {}
+        return out;
+    }
+
+    private static void saveLayouts(Context c, String pkg, List<String> ls) {
+        JSONArray a = new JSONArray();
+        for (String s : ls) if (s != null && s.length() > 0 && !DEFAULT_LAYOUT.equals(s)) a.put(s);
+        sp(c).edit().putString(lk(pkg), a.toString()).apply();
+    }
+
+    public static String activeLayout(Context c, String pkg) {
+        String v = sp(c).getString(lak(pkg), DEFAULT_LAYOUT);
+        if (v == null || v.length() == 0) return DEFAULT_LAYOUT;
+        if (!layouts(c, pkg).contains(v)) return DEFAULT_LAYOUT;
+        return v;
+    }
+
+    public static void setActiveLayout(Context c, String pkg, String name) {
+        sp(c).edit().putString(lak(pkg), name == null || name.length() == 0 ? DEFAULT_LAYOUT : name).apply();
+    }
+
+    public static void addLayout(Context c, String pkg, String name) {
+        if (name == null || name.trim().length() == 0) return;
+        List<String> ls = layouts(c, pkg);
+        if (ls.contains(name)) return;
+        ls.add(name);
+        saveLayouts(c, pkg, ls);
+    }
+
+    public static void renameLayout(Context c, String pkg, String from, String to) {
+        if (from == null || to == null || from.equals(to)) return;
+        if (DEFAULT_LAYOUT.equals(from)) return;
+        if (to.trim().length() == 0) return;
+        List<String> ls = layouts(c, pkg);
+        int i = ls.indexOf(from);
+        if (i < 0 || ls.contains(to)) return;
+        ls.set(i, to);
+        saveLayouts(c, pkg, ls);
+        List<MapItem> all = items(c);
+        for (MapItem m : all) if (from.equals(m.layout) && inPkg(m, pkg)) m.layout = to;
+        saveItems(c, all);
+        if (from.equals(activeLayout(c, pkg))) setActiveLayout(c, pkg, to);
+    }
+
+    /** 删除布局：这个应用里属于它的键位一起删掉（多应用共用的键位只摘掉当前应用）。 */
+    public static int deleteLayout(Context c, String pkg, String name) {
+        if (DEFAULT_LAYOUT.equals(name)) return 0;
+        List<String> ls = layouts(c, pkg);
+        ls.remove(name);
+        saveLayouts(c, pkg, ls);
+        List<MapItem> all = items(c);
+        int removed = 0;
+        for (int i = all.size() - 1; i >= 0; i--) {
+            MapItem m = all.get(i);
+            if (!name.equals(m.layout) || !inPkg(m, pkg)) continue;
+            StringBuilder sb = new StringBuilder();
+            String pk = m.pkgs == null ? "" : m.pkgs;
+            for (String s : pk.split(",")) {
+                String t = s.trim();
+                if (t.length() == 0 || t.equals(pkg)) continue;
+                if (sb.length() > 0) sb.append(',');
+                sb.append(t);
+            }
+            if (sb.length() == 0) all.remove(i);
+            else m.pkgs = sb.toString();
+            removed++;
+        }
+        saveItems(c, all);
+        if (name.equals(activeLayout(c, pkg))) setActiveLayout(c, pkg, DEFAULT_LAYOUT);
+        return removed;
+    }
+
+    /** 复制一套键位到新布局。 */
+    public static int copyLayout(Context c, String pkg, String from, String to) {
+        if (from == null || to == null || from.equals(to)) return 0;
+        addLayout(c, pkg, to);
+        List<MapItem> all = items(c);
+        int id = nextId(c);
+        ArrayList<MapItem> add = new ArrayList<>();
+        for (MapItem m : all) {
+            if (!from.equals(m.layout) || !inPkg(m, pkg)) continue;
+            MapItem n = MapItem.from(m.toJson());
+            if (n == null) continue;
+            n.id = id++;
+            n.layout = to;
+            add.add(n);
+        }
+        all.addAll(add);
+        saveItems(c, all);
+        return add.size();
+    }
+
+    public static int layoutKeyCount(Context c, String pkg, String layout) {
+        int n = 0;
+        for (MapItem m : items(c)) {
+            if (m.kind == MapItem.KIND_WHEEL) continue;
+            if (!inPkg(m, pkg)) continue;
+            if (!layout.equals(m.layout)) continue;
+            n++;
+        }
+        return n;
+    }
+
+    /** 运行时的判定：这条键位在当前前台应用、当前方案下是否生效。 */
+    public static boolean active(MapItem m, Context c, String fg) {
+        if (m == null || !m.enabled) return false;
+        if (!m.matches(fg)) return false;
+        if (m.layout == null || m.layout.length() == 0) return true;
+        String bucket = (m.pkgs == null || m.pkgs.trim().length() == 0) ? "" : fg;
+        return m.layout.equals(activeLayout(c, bucket));
+    }
+
+    /** 下一个可用方案名：方案 2、方案 3 … */
+    public static String nextLayoutName(Context c, String pkg) {
+        List<String> ls = layouts(c, pkg);
+        for (int i = 2; i < 999; i++) {
+            String n = "方案 " + i;
+            if (!ls.contains(n)) return n;
+        }
+        return "方案 " + System.currentTimeMillis();
+    }
+
+    /** 切换方案：键位立即换一套，正在按的键先松开。 */
+    public static void switchLayout(Context c, String pkg, String name) {
+        setActiveLayout(c, pkg, name);
+        if (MapService.I != null) {
+            MapService.I.releaseAll();
+            MapService.I.reload();
+        }
+        if (OverlayService.I != null) OverlayService.I.refreshAll();
+    }
 }

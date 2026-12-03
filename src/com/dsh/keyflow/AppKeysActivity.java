@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -110,8 +111,10 @@ public class AppKeysActivity extends Activity {
             if (targets(m)) items.add(m);
         }
         if (countView != null) {
-            countView.setText(items.size() + " 个键位 · " + (pkg.length() == 0 ? "所有应用" : "只在这个应用"));
+            countView.setText(items.size() + " 个键位 · " + (pkg.length() == 0 ? "所有应用" : "只在这个应用")
+                    + " · " + Cfg.activeLayout(this, pkg));
         }
+        listCol.addView(layoutBar());
         listCol.addView(wheelCard());
         listCol.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
         if (items.isEmpty()) {
@@ -131,12 +134,22 @@ public class AppKeysActivity extends Activity {
     }
 
     private boolean targets(MapItem m) {
+        if (!inPkg(m)) return false;
+        return inLayout(m);
+    }
+
+    private boolean inPkg(MapItem m) {
         if (m.pkgs == null || m.pkgs.trim().length() == 0) return pkg.length() == 0;
         if (pkg.length() == 0) return false;
         for (String s : m.pkgs.split(",")) {
             if (s.trim().equals(pkg)) return true;
         }
         return false;
+    }
+
+    private boolean inLayout(MapItem m) {
+        String act = Cfg.activeLayout(this, pkg);
+        return m.layout == null || m.layout.length() == 0 || m.layout.equals(act);
     }
 
     private String label() {
@@ -184,6 +197,135 @@ public class AppKeysActivity extends Activity {
             case 4: return "右";
             default: return "";
         }
+    }
+
+    // ---------------- 多套方案 ----------------
+
+    private View layoutBar() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 10);
+        card.setLayoutParams(lp);
+
+        LinearLayout head = Ui.row(this);
+        head.addView(Ui.text(this, "键位方案", 15, Ui.INK, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(Ui.text(this, "长按方案可复制 / 重命名 / 删除", 9.5f, Ui.FAINT, false));
+        card.addView(head);
+
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout chips = Ui.row(this);
+        chips.setPadding(0, Ui.dp(this, 8), Ui.dp(this, 6), 0);
+        final String act = Cfg.activeLayout(this, pkg);
+        for (final String name : Cfg.layouts(this, pkg)) {
+            boolean on = name.equals(act);
+            TextView chip = Ui.pill(this, name, on ? Color.WHITE : 0xFF4B4B5A,
+                    on ? Ui.ACCENT : 0xFFF1EFF9);
+            chip.setTextSize(12);
+            chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.rightMargin = Ui.dp(this, 6);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (name.equals(act)) return;
+                    Cfg.switchLayout(AppKeysActivity.this, pkg, name);
+                    fill();
+                }
+            });
+            chip.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) { layoutMenu(name); return true; }
+            });
+            chips.addView(chip, clp);
+        }
+        TextView add = Ui.pill(this, "＋ 新方案", 0xFF2F49E0, 0xFFEAEDFF);
+        add.setTextSize(12);
+        add.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { newLayout(); }
+        });
+        chips.addView(add);
+        hs.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+        card.addView(hs);
+        return card;
+    }
+
+    private void newLayout() {
+        String name = Cfg.nextLayoutName(this, pkg);
+        Cfg.addLayout(this, pkg, name);
+        Cfg.switchLayout(this, pkg, name);
+        fill();
+        Notif.toast(this, "已新建「" + name + "」，往里面加键位就行");
+    }
+
+    private void copyLayout(String from) {
+        String to = Cfg.nextLayoutName(this, pkg);
+        int n = Cfg.copyLayout(this, pkg, from, to);
+        Cfg.switchLayout(this, pkg, to);
+        fill();
+        Notif.toast(this, "已复制 " + n + " 个键位到「" + to + "」");
+    }
+
+    private void layoutMenu(final String name) {
+        final boolean def = Cfg.DEFAULT_LAYOUT.equals(name);
+        final ArrayList<String> ops = new ArrayList<>();
+        ops.add("复制到新方案");
+        if (!def) {
+            ops.add("重命名");
+            ops.add("删除方案");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("「" + name + "」")
+                .setItems(ops.toArray(new String[ops.size()]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int i) {
+                        String op = ops.get(i);
+                        if (op.equals("复制到新方案")) copyLayout(name);
+                        else if (op.equals("重命名")) renameLayout(name);
+                        else deleteLayout(name);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void renameLayout(final String from) {
+        final EditText et = new EditText(this);
+        et.setText(from);
+        et.setSingleLine(true);
+        et.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8));
+        new AlertDialog.Builder(this)
+                .setTitle("重命名方案")
+                .setView(et)
+                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String to = et.getText().toString().trim();
+                        if (to.length() == 0 || to.equals(from)) return;
+                        if (Cfg.layouts(AppKeysActivity.this, pkg).contains(to)) {
+                            Notif.toast(AppKeysActivity.this, "已经有同名方案");
+                            return;
+                        }
+                        Cfg.renameLayout(AppKeysActivity.this, pkg, from, to);
+                        fill();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void deleteLayout(final String name) {
+        new AlertDialog.Builder(this)
+                .setTitle("删除方案「" + name + "」？")
+                .setMessage("这一套里的键位会一起删掉，其他方案不受影响。")
+                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        int n = Cfg.deleteLayout(AppKeysActivity.this, pkg, name);
+                        Cfg.switchLayout(AppKeysActivity.this, pkg, Cfg.activeLayout(AppKeysActivity.this, pkg));
+                        fill();
+                        Notif.toast(AppKeysActivity.this, "已删除 " + n + " 个键位");
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private View wheelCard() {
@@ -255,7 +397,7 @@ public class AppKeysActivity extends Activity {
 
     private MapItem wheelFor() {
         for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_WHEEL && targets(m)) return m;
+            if (m.kind == MapItem.KIND_WHEEL && targets(m) && inLayout(m)) return m;
         }
         return null;
     }
@@ -263,6 +405,7 @@ public class AppKeysActivity extends Activity {
     private MapItem dirKey(int d) {
         for (MapItem m : Cfg.items(this)) {
             if (m.kind != MapItem.KIND_KEY || m.dir != d) continue;
+            if (!inLayout(m)) continue;
             if (pkg.length() == 0) {
                 if (m.pkgs == null || m.pkgs.trim().length() == 0) return m;
             } else if (m.matches(pkg)) {
@@ -285,6 +428,7 @@ public class AppKeysActivity extends Activity {
         int n = 0;
         for (MapItem m : all) {
             if (m.kind != MapItem.KIND_KEY) continue;
+            if (!targets(m)) continue;
             int d = dirForKey(m.keyCode);
             if (d > 0) {
                 m.dir = d;

@@ -155,8 +155,8 @@ public class MapService extends AccessibilityService {
         if (fg == null || fg.length() == 0) return null;
         if (fg.equals(getPackageName())) return null;
         for (MapItem it : items) {
-            if (!it.enabled || it.keyCode != code) continue;
-            if (it.matches(fg)) return it;
+            if (it.keyCode != code) continue;
+            if (Cfg.active(it, this, fg)) return it;
         }
         return null;
     }
@@ -230,8 +230,8 @@ public class MapService extends AccessibilityService {
         }
         if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
         for (MapItem m : items) {
-            if (m.kind != MapItem.KIND_WHEEL || !m.enabled || !m.positioned()) continue;
-            if (!m.matches(fg)) continue;
+            if (m.kind != MapItem.KIND_WHEEL || !m.positioned()) continue;
+            if (!Cfg.active(m, this, fg)) continue;
             return new int[]{m.x + Cfg.offsetX(this) + m.ox, m.y + Cfg.offsetY(this) + m.oy};
         }
         return null;

@@ -718,6 +718,10 @@ public class EditActivity extends Activity {
         item.repeatMs = repeatMs;
         item.ox = ox;
         item.oy = oy;
+        String bucket = item.pkgs == null ? "" : item.pkgs.trim();
+        if (isNew || item.layout == null || item.layout.length() == 0) {
+            item.layout = Cfg.activeLayout(this, bucket);
+        }
         Cfg.upsert(this, item);
         if (MapService.I != null) MapService.I.reload();
         if (OverlayService.I != null) OverlayService.I.refreshAll();
@@ -741,6 +745,10 @@ public class EditActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_APP && res == RESULT_OK && data != null) {
             item.pkgs = data.getStringExtra(AppPickerActivity.EXTRA_PKGS);
+            if (isNew) {
+                String bucket = item.pkgs == null ? "" : item.pkgs.trim();
+                item.layout = Cfg.activeLayout(this, bucket);
+            }
             updateTarget();
         }
     }

@@ -25,6 +25,7 @@ public class MapItem {
     public int ox = 0, oy = 0;
     public int screenW = 0, screenH = 0;
     public String pkgs = "";
+    public String layout = Cfg.DEFAULT_LAYOUT;
     public boolean enabled = true;
 
     public String title() {
@@ -73,6 +74,7 @@ public class MapItem {
             o.put("sw", screenW);
             o.put("sh", screenH);
             o.put("pkgs", pkgs == null ? "" : pkgs);
+            o.put("lyt", layout == null ? Cfg.DEFAULT_LAYOUT : layout);
             o.put("on", enabled);
         } catch (Throwable ignored) {}
         return o;
@@ -100,6 +102,8 @@ public class MapItem {
             m.screenW = o.optInt("sw", 0);
             m.screenH = o.optInt("sh", 0);
             m.pkgs = o.optString("pkgs", "");
+            m.layout = o.optString("lyt", Cfg.DEFAULT_LAYOUT);
+            if (m.layout == null || m.layout.length() == 0) m.layout = Cfg.DEFAULT_LAYOUT;
             m.enabled = o.optBoolean("on", true);
             return m;
         } catch (Throwable t) {

@@ -344,12 +344,24 @@ public class OverlayService extends Service {
         sub.setPadding(0, dp(4), 0, dp(8));
         card.addView(sub);
 
-        String fgNow = MapService.fgStatic();
+        final String fgNow = MapService.fgStatic();
         boolean scoped = fgNow != null && fgNow.length() > 0 && !fgNow.equals(getPackageName());
+        final List<String> layers = scoped ? Cfg.layouts(this, fgNow) : null;
+        final String actLayer = scoped ? Cfg.activeLayout(this, fgNow) : "";
         List<MapItem> items = new ArrayList<>();
         for (MapItem m : Cfg.items(this)) {
             if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
-            if (!scoped || m.matches(fgNow)) items.add(m);
+            if (!scoped || Cfg.active(m, this, fgNow)) items.add(m);
+        }
+        if (layers != null && layers.size() > 1) {
+            card.addView(actionRow("▤", "方案：" + actLayer, "共 " + layers.size() + " 套，点一下换下一套", new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    int i = layers.indexOf(actLayer);
+                    String next = layers.get((i + 1) % layers.size());
+                    Cfg.switchLayout(OverlayService.this, fgNow, next);
+                    openPanel();
+                }
+            }));
         }
         if (items.isEmpty()) {
             TextView empty = label("这个应用还没有键位", 12, 0xFF8A8A98, false);
@@ -578,8 +590,8 @@ public class OverlayService extends Service {
         if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return;
         for (MapItem m : Cfg.items(this)) {
             if (m.kind == MapItem.KIND_WHEEL) continue;
-            if (!m.enabled || !m.positioned()) continue;
-            if (!m.matches(fg)) continue;
+            if (!m.positioned()) continue;
+            if (!Cfg.active(m, this, fg)) continue;
             addMarker(m);
         }
     }
@@ -798,7 +810,10 @@ public class OverlayService extends Service {
             wheel.kind = MapItem.KIND_WHEEL;
             wheel.keyCode = -1;
             wheel.mode = MapItem.MODE_HOLD;
-            if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) wheel.pkgs = fg;
+            if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) {
+                wheel.pkgs = fg;
+                wheel.layout = Cfg.activeLayout(OverlayService.this, fg);
+            }
             Cfg.upsert(this, wheel);
             if (MapService.I != null) MapService.I.reload();
         }
@@ -954,7 +969,10 @@ public class OverlayService extends Service {
                 m.keyCode = code;
                 m.mode = chosen[0];
                 String fg = MapService.fgStatic();
-                if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) m.pkgs = fg;
+                if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) {
+                    m.pkgs = fg;
+                    m.layout = Cfg.activeLayout(OverlayService.this, fg);
+                }
                 Cfg.upsert(OverlayService.this, m);
                 if (MapService.I != null) MapService.I.reload();
                 closeSheet();
