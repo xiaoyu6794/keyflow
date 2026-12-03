@@ -1,0 +1,1049 @@
+package com.dsh.keyflow;
+
+import android.app.Notification;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Point;
+import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 悬浮球 + 游戏内定位准星 + 键位点。 */
+public class OverlayService extends Service {
+    public static volatile OverlayService I;
+
+    public static final String ACTION_START = "com.dsh.keyflow.OVERLAY_START";
+    public static final String ACTION_STOP = "com.dsh.keyflow.OVERLAY_STOP";
+    public static final String ACTION_POSITION = "com.dsh.keyflow.OVERLAY_POSITION";
+    public static final String ACTION_REFRESH = "com.dsh.keyflow.OVERLAY_REFRESH";
+    private static final int NOTIF_ID = 71;
+
+    private WindowManager wm;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final List<View> markers = new ArrayList<>();
+
+    private View bubble;
+    private WindowManager.LayoutParams bubbleLp;
+    private View panel;
+    private WindowManager.LayoutParams panelLp;
+    private View cross;
+    private WindowManager.LayoutParams crossLp;
+    private CrossView crossView;
+    private View capture;
+    private WindowManager.LayoutParams capLp;
+    private View sheet;
+    private WindowManager.LayoutParams sheetLp;
+
+    private int pendingId = -1;
+    private long lastMarkerAt = 0;
+    private int sw, sh;
+
+    public static void start(Context c) {
+        Intent i = new Intent(c, OverlayService.class).setAction(ACTION_START);
+        if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+        else c.startService(i);
+    }
+
+    public static void stop(Context c) {
+        c.stopService(new Intent(c, OverlayService.class));
+    }
+
+    public static void refresh(Context c) {
+        Intent i = new Intent(c, OverlayService.class).setAction(ACTION_REFRESH);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+            else c.startService(i);
+        } catch (Throwable ignored) {}
+    }
+
+    public static void position(Context c, int id, long delayMs) {
+        Intent i = new Intent(c, OverlayService.class)
+                .setAction(ACTION_POSITION)
+                .putExtra("id", id)
+                .putExtra("delay", delayMs);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+            else c.startService(i);
+        } catch (Throwable ignored) {}
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        I = this;
+        wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+        size();
+        Cfg.setBool(this, "overlay_on", true);
+        try {
+            startForeground(NOTIF_ID, notif());
+        } catch (Throwable t) {
+            Diag.add("前台通知失败 " + t);
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            Notif.toast(this, "没有悬浮窗权限");
+            stopSelf();
+            return;
+        }
+        addBubble();
+        refreshMarkers();
+        Diag.add("悬浮球已创建 " + sw + "x" + sh);
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        String a = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(a)) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (ACTION_REFRESH.equals(a)) {
+            refreshMarkers();
+            return START_STICKY;
+        }
+        if (ACTION_POSITION.equals(a) && intent != null) {
+            final int id = intent.getIntExtra("id", -1);
+            long delay = intent.getLongExtra("delay", 0);
+            h.postDelayed(new Runnable() {
+                @Override public void run() { startPositioning(id); }
+            }, Math.max(0, delay));
+            return START_STICKY;
+        }
+        Cfg.setBool(this, "overlay_on", true);
+        return START_STICKY;
+    }
+
+    @Override public void onDestroy() {
+        Diag.add("悬浮球关闭");
+        Cfg.setBool(this, "overlay_on", false);
+        if (MapService.capture != null) MapService.capture = null;
+        remove(bubble); bubble = null;
+        remove(panel); panel = null;
+        remove(cross); cross = null;
+        remove(capture); capture = null;
+        remove(sheet); sheet = null;
+        clearMarkers();
+        try { stopForeground(true); } catch (Throwable ignored) {}
+        I = null;
+        super.onDestroy();
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        size();
+        if (bubble != null && bubbleLp != null) {
+            bubbleLp.x = Cfg.clamp(bubbleLp.x, 0, Math.max(0, sw - bubbleLp.width));
+            bubbleLp.y = Cfg.clamp(bubbleLp.y, 0, Math.max(0, sh - bubbleLp.height));
+            safeUpdate(bubble, bubbleLp);
+            saveBubblePos();
+        }
+        refreshMarkers();
+        if (crossView != null) crossView.clampIn();
+    }
+
+    // ---------- 基础 ----------
+
+    private void size() {
+        try {
+            Point p = new Point();
+            wm.getDefaultDisplay().getRealSize(p);
+            sw = p.x; sh = p.y;
+        } catch (Throwable t) {
+            sw = getResources().getDisplayMetrics().widthPixels;
+            sh = getResources().getDisplayMetrics().heightPixels;
+        }
+        if (sw <= 0) sw = getResources().getDisplayMetrics().widthPixels;
+        if (sh <= 0) sh = getResources().getDisplayMetrics().heightPixels;
+    }
+
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private int type() {
+        return Build.VERSION.SDK_INT >= 26
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+    }
+
+    private WindowManager.LayoutParams lp(int w, int h, int flags) {
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h, type(), flags, PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        return p;
+    }
+
+    private void remove(View v) {
+        if (v == null) return;
+        try { wm.removeView(v); } catch (Throwable ignored) {}
+    }
+
+    private void safeUpdate(View v, WindowManager.LayoutParams p) {
+        try { wm.updateViewLayout(v, p); } catch (Throwable ignored) {}
+    }
+
+    private GradientDrawable round(int color, float radiusDp, int strokeColor, float strokeDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        if (strokeColor != 0) g.setStroke(Math.max(1, dp(strokeDp)), strokeColor);
+        return g;
+    }
+
+    private TextView label(String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private Notification notif() {
+        Notif.ensureChannels(this);
+        Intent i = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pi = PendingIntent.getActivity(this, 11, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = Notif.build(this, Notif.RUN_CHANNEL, "键流 · 悬浮窗运行中",
+                "在游戏里点悬浮球定位键位", pi);
+        Intent stop = new Intent(this, OverlayService.class).setAction(ACTION_STOP);
+        PendingIntent sp = PendingIntent.getService(this, 12, stop,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, Notif.RUN_CHANNEL)
+                : new Notification.Builder(this);
+        b.setSmallIcon(android.R.drawable.ic_menu_mylocation)
+                .setContentTitle("键流 · 悬浮窗运行中")
+                .setContentText("在游戏里点悬浮球定位键位")
+                .setContentIntent(pi)
+                .setOngoing(true)
+                .setShowWhen(false)
+                .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "关闭悬浮窗", sp).build());
+        return b.build();
+    }
+
+    // ---------- 悬浮球 ----------
+
+    private void addBubble() {
+        final Bubble v = new Bubble(this);
+        bubble = v;
+        bubbleLp = lp(dp(58), dp(58), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        int x = Cfg.bubbleX(this);
+        int y = Cfg.bubbleY(this);
+        if (x < 0) x = sw - dp(72);
+        if (y < 0) y = (int) (sh * 0.36f);
+        bubbleLp.x = Cfg.clamp(x, 0, Math.max(0, sw - dp(58)));
+        bubbleLp.y = Cfg.clamp(y, 0, Math.max(0, sh - dp(58)));
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float ox, oy;
+            int sx, sy;
+            boolean moved;
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        ox = e.getRawX(); oy = e.getRawY();
+                        sx = bubbleLp.x; sy = bubbleLp.y;
+                        moved = false;
+                        v.setPressed(true);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        int dx = (int) (e.getRawX() - ox);
+                        int dy = (int) (e.getRawY() - oy);
+                        if (!moved && (Math.abs(dx) > dp(4) || Math.abs(dy) > dp(4))) {
+                            moved = true;
+                            closePanel();
+                        }
+                        if (moved) {
+                            bubbleLp.x = Cfg.clamp(sx + dx, 0, Math.max(0, sw - bubbleLp.width));
+                            bubbleLp.y = Cfg.clamp(sy + dy, 0, Math.max(0, sh - bubbleLp.height));
+                            safeUpdate(bubble, bubbleLp);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        v.setPressed(false);
+                        if (!moved) togglePanel();
+                        else saveBubblePos();
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+        try {
+            wm.addView(bubble, bubbleLp);
+        } catch (Throwable t) {
+            Diag.add("悬浮球添加失败 " + t);
+            Notif.toast(this, "悬浮窗添加失败，请检查权限");
+            stopSelf();
+        }
+    }
+
+    private void saveBubblePos() {
+        if (bubbleLp == null) return;
+        Cfg.setInt(this, "bubble_x", bubbleLp.x);
+        Cfg.setInt(this, "bubble_y", bubbleLp.y);
+    }
+
+    private void togglePanel() {
+        if (panel != null) { closePanel(); return; }
+        openPanel();
+    }
+
+    private void openPanel() {
+        closePanel();
+        final int width = Math.min(dp(268), sw - dp(24));
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(10));
+
+        String fg = MapService.fgStatic();
+        String app = appName(fg);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView dot = label("●", 12, 0xFF1DB954, false);
+        TextView t1 = label("键流", 14, 0xFF17171C, true);
+        TextView t2 = label("  " + (app == null ? "当前应用" : app), 11, 0xFF6E6E7A, false);
+        t2.setSingleLine(true);
+        head.addView(dot);
+        head.addView(t1);
+        head.addView(t2, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(head);
+
+        TextView sub = label("点一个键位，拖动准星定位；长按可换模式", 10.5f, 0xFF8A8A98, false);
+        sub.setPadding(0, dp(4), 0, dp(8));
+        card.addView(sub);
+
+        List<MapItem> items = Cfg.items(this);
+        if (items.isEmpty()) {
+            TextView empty = label("还没有键位，点下面「新增键位」", 12, 0xFF8A8A98, false);
+            empty.setPadding(dp(4), dp(8), 0, dp(8));
+            card.addView(empty);
+        } else {
+            for (final MapItem m : items) card.addView(keyRow(m));
+        }
+
+        View div = new View(this);
+        div.setBackgroundColor(0xFFEDEBF6);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(1));
+        dlp.topMargin = dp(6); dlp.bottomMargin = dp(4);
+        card.addView(div, dlp);
+
+        card.addView(actionRow("＋", "新增键位", "按一个键，接着定位", new View.OnClickListener() {
+            @Override public void onClick(View v) { startCapture(); }
+        }));
+
+        final Switch swView = new Switch(this);
+        swView.setChecked(Cfg.showMarkers(this));
+        swView.setThumbTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));
+        swView.setTrackTintList(android.content.res.ColorStateList.valueOf(0xFFD9D5EE));
+        LinearLayout swRow = actionRow("◉", "显示键位点", "在屏幕上标出已定位的键位", null);
+        swRow.addView(swView, new LinearLayout.LayoutParams(-2, -2));
+        swRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                swView.setChecked(!swView.isChecked());
+                Cfg.setBool(OverlayService.this, "markers", swView.isChecked());
+                refreshMarkers();
+            }
+        });
+        card.addView(swRow);
+
+        card.addView(actionRow("▸", "打开键流", "编辑模式、时序、诊断", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Intent i = new Intent(OverlayService.this, MainActivity.class)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                closePanel();
+            }
+        }));
+
+        card.addView(actionRow("×", "关闭悬浮窗", "游戏里就不会再显示这个球", new View.OnClickListener() {
+            @Override public void onClick(View v) { stopSelf(); }
+        }));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setBackground(round(0xFFFFFFFF, 20, 0xFFE2DFF0, 1));
+        sv.setVerticalScrollBarEnabled(true);
+        sv.setScrollbarFadingEnabled(false);
+        sv.setClipToPadding(false);
+        sv.addView(card, new ScrollView.LayoutParams(-1, -2));
+        card.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.UNSPECIFIED);
+        int maxH = Math.max(dp(200), sh - dp(24));
+        int contentH = card.getMeasuredHeight();
+        int h = contentH > 0 ? Math.min(contentH, maxH) : maxH;
+        panel = sv;
+        panelLp = lp(width, h, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        int px = bubbleLp.x + bubbleLp.width + dp(8);
+        if (px + width > sw - dp(8)) px = bubbleLp.x - width - dp(8);
+        px = Cfg.clamp(px, dp(8), Math.max(dp(8), sw - width - dp(8)));
+        int py = bubbleLp.y;
+        panelLp.x = px;
+        panelLp.y = Cfg.clamp(py, dp(8), Math.max(dp(8), sh - h - dp(8)));
+        try {
+            wm.addView(panel, panelLp);
+        } catch (Throwable t) {
+            Diag.add("面板添加失败 " + t);
+            panel = null;
+        }
+        refreshMarkers();
+    }
+
+    private void closePanel() {
+        if (panel != null) {
+            remove(panel);
+            panel = null;
+        }
+        refreshMarkers();
+    }
+
+    private LinearLayout actionRow(String glyph, String title, String sub, View.OnClickListener l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(6), dp(9), dp(6), dp(9));
+        TextView g = label(glyph, 15, 0xFF3D5AFE, true);
+        g.setGravity(Gravity.CENTER);
+        LinearLayout glyphBox = new LinearLayout(this);
+        glyphBox.setGravity(Gravity.CENTER);
+        glyphBox.setBackground(round(0xFFF0EEFA, 10, 0, 0));
+        glyphBox.addView(g, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        row.addView(glyphBox);
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setPadding(dp(10), 0, dp(6), 0);
+        TextView tt = label(title, 13, 0xFF17171C, true);
+        TextView ss = label(sub, 10.5f, 0xFF8A8A98, false);
+        texts.addView(tt);
+        texts.addView(ss);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1));
+        if (l != null) row.setOnClickListener(l);
+        return row;
+    }
+
+    private View keyRow(final MapItem m) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(6), dp(6), dp(6), dp(6));
+        TextView key = label(m.title(), 12, 0xFFFFFFFF, true);
+        key.setGravity(Gravity.CENTER);
+        key.setSingleLine(true);
+        key.setBackground(round(modeColor(m.mode), 9, 0, 0));
+        row.addView(key, new LinearLayout.LayoutParams(dp(38), dp(32)));
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        mid.setPadding(dp(10), 0, dp(4), 0);
+        TextView t = label(m.title(), 13, 0xFF17171C, true);
+        String where = m.positioned() ? (m.x + "," + m.y) : "未定位";
+        TextView s = label(Keys.modeName(m.mode) + " · " + where + " · " + (m.pkgCount() == 0 ? "全部应用" : m.pkgCount() + " 个应用"), 10, 0xFF8A8A98, false);
+        mid.addView(t);
+        mid.addView(s);
+        row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView arrow = label("›", 18, 0xFFB9B6CD, false);
+        row.addView(arrow);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startPositioning(m.id); }
+        });
+        row.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                showModeSheet(m);
+                return true;
+            }
+        });
+        return row;
+    }
+
+    private int modeColor(int mode) {
+        if (mode == MapItem.MODE_TAP) return 0xFF1DB954;
+        if (mode == MapItem.MODE_REPEAT) return 0xFFF59E0B;
+        return 0xFF3D5AFE;
+    }
+
+    private String appName(String pkg) {
+        if (pkg == null || pkg.length() == 0) return null;
+        if (pkg.equals(getPackageName())) return "键流";
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+            return pm.getApplicationLabel(ai).toString();
+        } catch (Throwable t) {
+            return pkg;
+        }
+    }
+
+    public void onForegroundMaybeChanged(String pkg) {
+        long now = System.currentTimeMillis();
+        if (now - lastMarkerAt < 600) return;
+        lastMarkerAt = now;
+        h.post(new Runnable() {
+            @Override public void run() { refreshMarkers(); }
+        });
+    }
+
+    // ---------- 键位点 ----------
+
+    public void refreshMarkers() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            h.post(new Runnable() { @Override public void run() { refreshMarkers(); } });
+            return;
+        }
+        clearMarkers();
+        if (!Cfg.showMarkers(this)) return;
+        if (cross != null) return;
+        String fg = MapService.fgStatic();
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return;
+        for (MapItem m : Cfg.items(this)) {
+            if (!m.enabled || !m.positioned()) continue;
+            if (!m.matches(fg)) continue;
+            addMarker(m);
+        }
+    }
+
+    private void clearMarkers() {
+        for (View v : markers) remove(v);
+        markers.clear();
+    }
+
+    private void addMarker(MapItem m) {
+        TextView t = new TextView(this);
+        t.setText(m.title());
+        t.setTextSize(9.5f);
+        t.setTextColor(Color.WHITE);
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(modeColor(m.mode) & 0xE6FFFFFF);
+        g.setStroke(dp(1.2f), 0xE6FFFFFF);
+        t.setBackground(g);
+        t.setAlpha(0.92f);
+        int size = dp(36);
+        WindowManager.LayoutParams p = lp(size, size, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        int mx = m.x + Cfg.offsetX(this) + m.ox;
+        int my = m.y + Cfg.offsetY(this) + m.oy;
+        p.x = Cfg.clamp(mx - size / 2, 0, Math.max(0, sw - size));
+        p.y = Cfg.clamp(my - size / 2, 0, Math.max(0, sh - size));
+        try {
+            wm.addView(t, p);
+            markers.add(t);
+        } catch (Throwable ignored) {}
+    }
+
+    // ---------- 定位准星 ----------
+
+    public void startPositioning(int id) {
+        MapItem it = Cfg.find(this, id);
+        if (it == null) {
+            Notif.toast(this, "键位不存在");
+            return;
+        }
+        closePanel();
+        closeCross();
+        final MapItem item = it;
+        pendingId = id;
+        clearMarkers();
+
+        final FrameLayout root = new FrameLayout(this);
+        final CrossView cv = new CrossView(this, item);
+        crossView = cv;
+        root.addView(cv, new FrameLayout.LayoutParams(-1, -1));
+
+        // 顶部一行提示，能多小就多小
+        LinearLayout hint = new LinearLayout(this);
+        hint.setOrientation(LinearLayout.HORIZONTAL);
+        hint.setGravity(Gravity.CENTER_VERTICAL);
+        hint.setBackground(round(0xCC151520, 14, 0x26FFFFFF, 0));
+        hint.setPadding(dp(12), dp(7), dp(12), dp(7));
+        TextView ht = label(item.title(), 12, 0xFFFFFFFF, true);
+        TextView hs = label(" · " + Keys.modeName(item.mode) + "    拖动屏幕移动准星", 10.5f, 0xFFC9C6DC, false);
+        hs.setSingleLine(true);
+        ht.setSingleLine(true);
+        hint.addView(ht);
+        hint.addView(hs);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        hlp.topMargin = dp(14);
+        root.addView(hint, hlp);
+
+        final TextView coord = label("", 11, 0xFFE4E1F2, true);
+        coord.setTypeface(android.graphics.Typeface.MONOSPACE);
+        coord.setGravity(Gravity.CENTER);
+        coord.setMinWidth(dp(72));
+        coord.setPadding(dp(6), 0, dp(6), 0);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(round(0xE6151520, 22, 0x33FFFFFF, 0));
+        bar.setPadding(dp(7), dp(6), dp(7), dp(6));
+
+        bar.addView(nudgeBtn("←", -1, 0, cv));
+        bar.addView(nudgeBtn("↑", 0, -1, cv));
+        bar.addView(nudgeBtn("↓", 0, 1, cv));
+        bar.addView(nudgeBtn("→", 1, 0, cv));
+        bar.addView(coord, new LinearLayout.LayoutParams(-2, dp(34)));
+
+        TextView cancel = label("✕", 15, 0xFFE4E1F2, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(round(0x24FFFFFF, 18, 0, 0));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeCross(); refreshMarkers(); }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(36), dp(34));
+        clp.leftMargin = dp(2);
+        bar.addView(cancel, clp);
+
+        TextView save = label("✓", 17, 0xFFFFFFFF, true);
+        save.setGravity(Gravity.CENTER);
+        save.setBackground(round(0xFF3D5AFE, 18, 0, 0));
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { savePosition(item, cv); }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(42), dp(34));
+        slp.leftMargin = dp(6);
+        bar.addView(save, slp);
+
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        blp.bottomMargin = dp(14);
+        root.addView(bar, blp);
+
+        cv.setMoveListener(new CrossView.MoveListener() {
+            @Override public void onMove() { coord.setText(cv.screenX() + ", " + cv.screenY()); }
+        });
+
+        cross = root;
+        crossLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        try {
+            wm.addView(cross, crossLp);
+        } catch (Throwable t) {
+            Diag.add("准星添加失败 " + t);
+            cross = null;
+            crossView = null;
+            Notif.toast(this, "准星显示失败");
+        }
+        h.post(new Runnable() {
+            @Override public void run() { coord.setText(cv.screenX() + ", " + cv.screenY()); }
+        });
+        Diag.add("开始定位 " + item.title());
+    }
+
+    private TextView nudgeBtn(String s, final int dx, final int dy, final CrossView cv) {
+        TextView t = label(s, 15, 0xFFFFFFFF, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(round(0x24FFFFFF, 9, 0, 0));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(34), dp(32));
+        p.leftMargin = dp(2);
+        p.rightMargin = dp(2);
+        t.setLayoutParams(p);
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { cv.nudge(dx, dy); }
+        });
+        return t;
+    }
+    private void savePosition(MapItem item, CrossView cv) {
+        int[] loc = new int[2];
+        cv.getLocationOnScreen(loc);
+        int x = Math.round(cv.cx) + loc[0];
+        int y = Math.round(cv.cy) + loc[1];
+        item.x = x;
+        item.y = y;
+        item.screenW = sw;
+        item.screenH = sh;
+        Cfg.upsert(this, item);
+        if (MapService.I != null) MapService.I.reload();
+        boolean auto = Cfg.autoHideMarkers(this);
+        if (auto) Cfg.setBool(this, "markers", false);
+        closeCross();
+        refreshMarkers();
+        Notif.toast(this, item.title() + " 已定位到 " + x + ", " + y
+                + (auto ? "，键位点已隐藏" : ""));
+        Diag.add("定位保存 " + item.title() + " -> " + x + "," + y);
+        pendingId = -1;
+    }
+
+    private void closeCross() {
+        if (cross != null) {
+            remove(cross);
+            cross = null;
+        }
+        crossView = null;
+    }
+
+    // ---------- 按键捕获 / 新键位 ----------
+
+    private void startCapture() {
+        closePanel();
+        if (MapService.I == null) {
+            Notif.toast(this, "无障碍服务未开启");
+            try {
+                Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Throwable ignored) {}
+            return;
+        }
+        closeCross();
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x99000000);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
+        card.setPadding(dp(24), dp(26), dp(24), dp(18));
+        TextView t = label("按下要映射的按键", 18, 0xFF17171C, true);
+        t.setGravity(Gravity.CENTER);
+        TextView s = label("键盘、手柄上的键都可以\n按返回键或点取消退出", 11.5f, 0xFF8A8A98, false);
+        s.setGravity(Gravity.CENTER);
+        s.setPadding(0, dp(8), 0, dp(14));
+        TextView cancel = label("取消", 13, 0xFF6E6E7A, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                MapService.capture = null;
+                hideCapture();
+                refreshMarkers();
+            }
+        });
+        card.addView(t);
+        card.addView(s);
+        card.addView(cancel, new LinearLayout.LayoutParams(dp(120), dp(40)));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        root.addView(card, clp);
+        capture = root;
+        capLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        try {
+            wm.addView(capture, capLp);
+        } catch (Throwable e) {
+            capture = null;
+            return;
+        }
+        MapService.capture = new MapService.KeyCapture() {
+            @Override public void onCaptured(final int code) {
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        hideCapture();
+                        if (code == KeyEvent.KEYCODE_BACK) {
+                            refreshMarkers();
+                            return;
+                        }
+                        showNewKeySheet(code);
+                    }
+                });
+            }
+        };
+        Diag.add("等待按键捕获");
+    }
+
+    private void hideCapture() {
+        if (capture != null) {
+            remove(capture);
+            capture = null;
+        }
+        MapService.capture = null;
+    }
+
+    private void showNewKeySheet(final int code) {
+        closeSheet();
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x88000000);
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); refreshMarkers(); }
+        });
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
+        card.setPadding(dp(20), dp(18), dp(20), dp(16));
+        card.setClickable(true);
+        TextView t = label("新键位 · " + Keys.name(code), 18, 0xFF17171C, true);
+        TextView s = label("选一个模式，然后去游戏里定位", 11.5f, 0xFF8A8A98, false);
+        s.setPadding(0, dp(4), 0, dp(12));
+        card.addView(t);
+        card.addView(s);
+
+        LinearLayout modes = new LinearLayout(this);
+        modes.setOrientation(LinearLayout.HORIZONTAL);
+        final int[] chosen = {MapItem.MODE_HOLD};
+        final TextView[] chips = new TextView[3];
+        String[] names = {"点击", "按住", "连点"};
+        for (int i = 0; i < 3; i++) {
+            final int mode = i;
+            TextView c = label(names[i], 13, 0xFF6E6E7A, true);
+            c.setGravity(Gravity.CENTER);
+            c.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+            chips[i] = c;
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(44), 1);
+            if (i > 0) p.leftMargin = dp(8);
+            modes.addView(c, p);
+            c.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    chosen[0] = mode;
+                    for (int k = 0; k < 3; k++) {
+                        chips[k].setTextColor(k == mode ? 0xFFFFFFFF : 0xFF6E6E7A);
+                        chips[k].setBackground(round(k == mode ? 0xFF3D5AFE : 0xFFF0EEFA, 12, 0, 0));
+                    }
+                }
+            });
+        }
+        chips[1].setTextColor(0xFFFFFFFF);
+        chips[1].setBackground(round(0xFF3D5AFE, 12, 0, 0));
+        card.addView(modes);
+
+        TextView next = label("下一步：定位", 14, 0xFFFFFFFF, true);
+        next.setGravity(Gravity.CENTER);
+        next.setBackground(round(0xFF3D5AFE, 14, 0, 0));
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                MapItem m = new MapItem();
+                m.id = Cfg.nextId(OverlayService.this);
+                m.keyCode = code;
+                m.mode = chosen[0];
+                String fg = MapService.fgStatic();
+                if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) m.pkgs = fg;
+                Cfg.upsert(OverlayService.this, m);
+                if (MapService.I != null) MapService.I.reload();
+                closeSheet();
+                startPositioning(m.id);
+            }
+        });
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, dp(48));
+        np.topMargin = dp(16);
+        card.addView(next, np);
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        clp.leftMargin = dp(14); clp.rightMargin = dp(14); clp.bottomMargin = dp(18);
+        root.addView(card, clp);
+        sheet = root;
+        sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        try {
+            wm.addView(sheet, sheetLp);
+        } catch (Throwable e) {
+            sheet = null;
+        }
+    }
+
+    private void showModeSheet(final MapItem m) {
+        closeSheet();
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x88000000);
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); }
+        });
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
+        card.setPadding(dp(20), dp(18), dp(20), dp(16));
+        card.setClickable(true);
+        card.addView(label("「" + m.title() + "」模式", 18, 0xFF17171C, true));
+        TextView s = label("按住：按下保持，松开立即松开", 11.5f, 0xFF8A8A98, false);
+        s.setPadding(0, dp(4), 0, dp(12));
+        card.addView(s);
+        String[] names = {"点击", "按住", "连点"};
+        for (int i = 0; i < 3; i++) {
+            final int mode = i;
+            TextView c = label(names[i] + (m.mode == mode ? "  ✓" : ""), 14,
+                    m.mode == mode ? 0xFF3D5AFE : 0xFF17171C, true);
+            c.setPadding(dp(14), dp(12), dp(14), dp(12));
+            c.setBackground(round(m.mode == mode ? 0xFFF0EEFA : 0xFFFFFFFF, 12, 0, 0));
+            c.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    m.mode = mode;
+                    Cfg.upsert(OverlayService.this, m);
+                    if (MapService.I != null) MapService.I.reload();
+                    closeSheet();
+                    Notif.toast(OverlayService.this, m.title() + " 改为 " + Keys.modeName(mode));
+                }
+            });
+            card.addView(c);
+        }
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        clp.leftMargin = dp(14); clp.rightMargin = dp(14); clp.bottomMargin = dp(18);
+        root.addView(card, clp);
+        sheet = root;
+        sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        try {
+            wm.addView(sheet, sheetLp);
+        } catch (Throwable e) {
+            sheet = null;
+        }
+    }
+
+    private void closeSheet() {
+        if (sheet != null) {
+            remove(sheet);
+            sheet = null;
+        }
+    }
+
+    // ---------- 自绘 ----------
+
+    static final class NotifyMode { static volatile boolean changed = false; }
+
+    private static class Bubble extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean pressed;
+        Bubble(Context c) { super(c); }
+        public void setPressed(boolean b) { pressed = b; invalidate(); }
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            float cx = w / 2f, cy = h / 2f;
+            float r = Math.min(w, h) / 2f;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(pressed ? 0xFF2F49E0 : 0xE63D5AFE);
+            canvas.drawCircle(cx, cy, r - 2, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(w * 0.035f);
+            p.setColor(0x66FFFFFF);
+            canvas.drawCircle(cx, cy, r - 2, p);
+            p.setColor(Color.WHITE);
+            p.setStrokeWidth(w * 0.055f);
+            canvas.drawCircle(cx, cy, r * 0.34f, p);
+            canvas.drawLine(cx, cy - r * 0.62f, cx, cy - r * 0.42f, p);
+            canvas.drawLine(cx, cy + r * 0.42f, cx, cy + r * 0.62f, p);
+            canvas.drawLine(cx - r * 0.62f, cy, cx - r * 0.42f, cy, p);
+            canvas.drawLine(cx + r * 0.42f, cy, cx + r * 0.62f, cy, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF34C759);
+            canvas.drawCircle(cx + r * 0.48f, cy - r * 0.48f, r * 0.14f, p);
+        }
+    }
+
+    private static class CrossView extends View {
+        interface MoveListener { void onMove(); }
+
+        float cx, cy;
+        private final MapItem item;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float lastX, lastY;
+        private final float d;
+        private MoveListener move;
+        private boolean laid;
+
+        CrossView(Context c, MapItem it) {
+            super(c);
+            item = it;
+            d = c.getResources().getDisplayMetrics().density;
+            cx = getResources().getDisplayMetrics().widthPixels / 2f;
+            cy = getResources().getDisplayMetrics().heightPixels / 2f;
+            if (it.positioned()) { cx = it.x; cy = it.y; }
+        }
+
+        void setMoveListener(MoveListener l) { move = l; }
+
+        int screenX() {
+            int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            return Math.round(cx) + loc[0];
+        }
+
+        int screenY() {
+            int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            return Math.round(cy) + loc[1];
+        }
+
+        private void changed() {
+            invalidate();
+            if (move != null) move.onMove();
+        }
+
+        void clampIn() {
+            cx = Math.max(6, Math.min(getWidth() - 6, cx));
+            cy = Math.max(6, Math.min(getHeight() - 6, cy));
+            changed();
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            super.onLayout(changed, l, t, r, b);
+            if (item.positioned() && !laid) {
+                laid = true;
+                int[] loc = new int[2];
+                getLocationOnScreen(loc);
+                cx = item.x - loc[0];
+                cy = item.y - loc[1];
+                clampIn();
+            }
+        }
+
+        void nudge(int dx, int dy) {
+            cx += dx;
+            cy += dy;
+            clampIn();
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastX = e.getRawX();
+                    lastY = e.getRawY();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    cx += e.getRawX() - lastX;
+                    cy += e.getRawY() - lastY;
+                    lastX = e.getRawX();
+                    lastY = e.getRawY();
+                    clampIn();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int w = getWidth(), h = getHeight();
+            canvas.drawColor(0x33000000);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1f);
+            p.setColor(0x803D5AFE);
+            canvas.drawLine(cx, 0, cx, h, p);
+            canvas.drawLine(0, cy, w, cy, p);
+
+            p.setStrokeWidth(2f * d);
+            p.setColor(0xCCFFFFFF);
+            canvas.drawCircle(cx, cy, 22 * d, p);
+            p.setStrokeWidth(1.5f * d);
+            p.setColor(0xFF3D5AFE);
+            canvas.drawCircle(cx, cy, 30 * d, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF3D5AFE);
+            canvas.drawCircle(cx, cy, 3.5f * d, p);
+        }
+    }
+}

@@ -1,0 +1,344 @@
+package com.dsh.keyflow;
+
+import android.accessibilityservice.AccessibilityService;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** 无障碍服务：拦截物理按键 → 注入屏幕触摸。 */
+public class MapService extends AccessibilityService {
+    public interface KeyCapture { void onCaptured(int code); }
+
+    public static volatile MapService I;
+    public static volatile KeyCapture capture;
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final LinkedHashMap<Integer, MapItem> down = new LinkedHashMap<>();
+    private static final int JOY_ID = -1;
+    private final MapItem[] dirItems = new MapItem[5];
+    private boolean joyDown = false;
+    private final LinkedHashMap<Integer, Runnable> repeaters = new LinkedHashMap<>();
+    private Injector inj;
+    private List<MapItem> items = new ArrayList<>();
+    private long lastKeyAt = 0;
+    private volatile String lastPkg = "";
+    private long lastToastAt = 0;
+    private boolean registered = false;
+
+    private final BroadcastReceiver screenOff = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            Diag.add("屏幕关闭，松开全部");
+            releaseAll();
+        }
+    };
+
+    private final Runnable watchdog = new Runnable() {
+        @Override public void run() {
+            if (!down.isEmpty()) {
+                long limit = Cfg.watchdogSec(MapService.this) * 1000L;
+                if (SystemClock.uptimeMillis() - lastKeyAt > limit) {
+                    Diag.add("看门狗：" + Cfg.watchdogSec(MapService.this) + " 秒无按键，自动全部松开");
+                    Diag.lastError = "丢键看门狗触发";
+                    releaseAll();
+                }
+            }
+            h.postDelayed(this, 5000);
+        }
+    };
+
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        I = this;
+        Diag.service = "已连接";
+        Diag.add("无障碍服务已连接");
+        inj = new Injector(this);
+        reload();
+        try {
+            registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
+            registered = true;
+        } catch (Throwable ignored) {}
+        h.removeCallbacks(watchdog);
+        h.postDelayed(watchdog, 5000);
+        Notif.ensureChannels(this);
+    }
+
+    public void reload() {
+        items = Cfg.items(this);
+        if (OverlayService.I != null) OverlayService.I.refreshMarkers();
+        Diag.add("已载入 " + items.size() + " 个键位");
+    }
+
+    @Override public void onDestroy() {
+        Diag.service = "未连接";
+        Diag.add("无障碍服务断开");
+        releaseAll();
+        if (inj != null) inj.shutdown();
+        h.removeCallbacks(watchdog);
+        if (registered) {
+            try { unregisterReceiver(screenOff); } catch (Throwable ignored) {}
+            registered = false;
+        }
+        I = null;
+        super.onDestroy();
+    }
+
+    @Override public void onInterrupt() {
+        releaseAll();
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event == null) return;
+        int type = event.getEventType();
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
+        CharSequence p = event.getPackageName();
+        if (p == null) return;
+        String s = p.toString();
+        if (s.length() == 0 || s.equals(getPackageName())) return;
+        boolean changed = !s.equals(lastPkg);
+        lastPkg = s;
+        Diag.lastFg = s;
+        if (changed && OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(s);
+    }
+
+    /** 当前前台包名，三层 fallback。 */
+    public String foreground() {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            if (root != null) {
+                CharSequence p = root.getPackageName();
+                if (p != null && p.length() > 0) return p.toString();
+            }
+        } catch (Throwable ignored) {}
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            if (ws != null) {
+                for (AccessibilityWindowInfo w : ws) {
+                    if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                    if (!w.isActive()) continue;
+                    AccessibilityNodeInfo r = w.getRoot();
+                    if (r != null) {
+                        CharSequence p = r.getPackageName();
+                        if (p != null && p.length() > 0) return p.toString();
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return lastPkg == null ? "" : lastPkg;
+    }
+
+    public static String fgStatic() {
+        MapService s = I;
+        if (s == null) return "";
+        try { return s.foreground(); } catch (Throwable t) { return ""; }
+    }
+
+    private MapItem resolve(int code, String fg) {
+        if (fg == null || fg.length() == 0) return null;
+        if (fg.equals(getPackageName())) return null;
+        for (MapItem it : items) {
+            if (!it.enabled || it.keyCode != code) continue;
+            if (it.matches(fg)) return it;
+        }
+        return null;
+    }
+
+    @Override protected boolean onKeyEvent(KeyEvent event) {
+        if (event == null) return false;
+        int code = event.getKeyCode();
+        int action = event.getAction();
+        long now = SystemClock.uptimeMillis();
+
+        if (action == KeyEvent.ACTION_DOWN) {
+            lastKeyAt = now;
+            KeyCapture cap = capture;
+            if (cap != null && event.getRepeatCount() == 0) {
+                capture = null;
+                try { cap.onCaptured(code); } catch (Throwable ignored) {}
+                return true;
+            }
+            Diag.key(code, "");
+            if (event.getRepeatCount() > 0) {
+                // 长按重复事件：只当心跳，绝不重复触发
+                return down.containsKey(code) || resolve(code, foreground()) != null;
+            }
+            String fg = foreground();
+            MapItem it = resolve(code, fg);
+            if (it == null) return false;
+            down.put(code, it);
+            Diag.downs++;
+            if (it.dir > 0) {
+                dirItems[it.dir] = it;
+                applyDirs();
+            } else {
+                fire(it);
+            }
+            return true;
+        }
+
+        if (action == KeyEvent.ACTION_UP) {
+            MapItem it = down.remove(code);
+            if (it == null) return false;
+            Diag.ups++;
+            stopRepeat(code);
+            if (it.dir > 0) {
+                MapItem remain = null;
+                for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
+                dirItems[it.dir] = remain;
+                applyDirs();
+            } else if (it.mode == MapItem.MODE_HOLD && inj != null) {
+                inj.release(it.id);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private int px(MapItem m) { return m.x + Cfg.offsetX(this) + m.ox; }
+
+    private int py(MapItem m) { return m.y + Cfg.offsetY(this) + m.oy; }
+
+    private MapItem usable(MapItem m) {
+        return (m != null && m.positioned() && m.enabled) ? m : null;
+    }
+
+    /** 方向键共用一根手指：单方向点按，两个方向滑到两点中间，形成斜向。 */
+    private void applyDirs() {
+        if (inj == null) return;
+        MapItem up = usable(dirItems[1]);
+        MapItem dn = usable(dirItems[2]);
+        MapItem left = usable(dirItems[3]);
+        MapItem right = usable(dirItems[4]);
+        int dx = (right != null ? 1 : 0) - (left != null ? 1 : 0);
+        int dy = (dn != null ? 1 : 0) - (up != null ? 1 : 0);
+        if (dx == 0 && dy == 0) {
+            if (joyDown) {
+                inj.release(JOY_ID);
+                joyDown = false;
+            }
+            return;
+        }
+        int tx, ty;
+        if (dx != 0 && dy != 0) {
+            MapItem h = dx < 0 ? left : right;
+            MapItem v = dy < 0 ? up : dn;
+            tx = (px(h) + px(v)) / 2;
+            ty = (py(h) + py(v)) / 2;
+        } else if (dx != 0) {
+            MapItem h = dx < 0 ? left : right;
+            tx = px(h);
+            ty = py(h);
+        } else {
+            MapItem v = dy < 0 ? up : dn;
+            tx = px(v);
+            ty = py(v);
+        }
+        if (!joyDown) {
+            if (inj.hold(JOY_ID, tx, ty)) joyDown = true;
+        } else {
+            inj.move(JOY_ID, tx, ty, 45);
+        }
+    }
+
+    private void fire(MapItem it) {
+        if (inj == null) return;
+        if (!it.positioned()) {
+            Diag.add("键位「" + it.title() + "」还没有定位");
+            Diag.lastError = "键位未定位";
+            toast("「" + it.title() + "」还没定位，先在悬浮窗里定位");
+            return;
+        }
+        int x = it.x + Cfg.offsetX(this) + it.ox;
+        int y = it.y + Cfg.offsetY(this) + it.oy;
+        if (it.mode == MapItem.MODE_TAP) {
+            inj.tap(x, y, Cfg.tapMs(this));
+        } else if (it.mode == MapItem.MODE_REPEAT) {
+            startRepeat(it, x, y);
+        } else {
+            inj.hold(it.id, x, y);
+        }
+    }
+
+    private void startRepeat(final MapItem it, final int x, final int y) {
+        final int code = it.keyCode;
+        stopRepeat(code);
+        final int gap = it.repeatMs > 0 ? it.repeatMs : Cfg.repeatMs(this);
+        Runnable r = new Runnable() {
+            @Override public void run() {
+                if (!down.containsKey(code) || inj == null) return;
+                inj.tap(x, y, Cfg.tapMs(MapService.this));
+                h.postDelayed(this, gap);
+            }
+        };
+        repeaters.put(code, r);
+        h.post(r);
+    }
+
+    private void stopRepeat(int code) {
+        Runnable r = repeaters.remove(code);
+        if (r != null) h.removeCallbacks(r);
+    }
+
+    public void releaseAll() {
+        for (Runnable r : repeaters.values()) h.removeCallbacks(r);
+        repeaters.clear();
+        down.clear();
+        for (int i = 0; i < dirItems.length; i++) dirItems[i] = null;
+        joyDown = false;
+        if (inj != null) inj.releaseAll();
+    }
+
+    private void toast(String s) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastToastAt < 2500) return;
+        lastToastAt = now;
+        Notif.toast(this, s);
+    }
+
+    public void testTap(int x, int y) {
+        if (inj == null) { Notif.toast(this, "无障碍未开启"); return; }
+        inj.tap(x, y, Cfg.tapMs(this));
+    }
+
+    public void testHold(int x, int y, int ms) {
+        if (inj == null) { Notif.toast(this, "无障碍未开启"); return; }
+        inj.hold(-999, x, y);
+        h.postDelayed(new Runnable() {
+            @Override public void run() { if (inj != null) inj.release(-999); }
+        }, Math.max(50, ms));
+    }
+
+    public String chain() {
+        if (inj == null) return "—";
+        return inj.activeCount() + "  " + inj.chainInfo();
+    }
+
+    public String diagText() {
+        return "服务  " + (I == null ? "未连接" : "已连接")
+                + "\n前台  " + safe(foreground())
+                + "\n活动键  " + down.size()
+                + "\n按住手指  " + (inj == null ? "—" : inj.activeCount())
+                + "\n最近注入  " + Diag.lastInject;
+    }
+
+    private static String safe(String s) { return s == null || s.length() == 0 ? "—" : s; }
+
+    public static String describe(MapItem it) {
+        return it.title() + " · " + Keys.modeName(it.mode);
+    }
+
+    public static List<MapItem> all(Context c) { return Cfg.items(c); }
+}

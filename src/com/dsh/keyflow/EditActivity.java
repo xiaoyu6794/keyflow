@@ -1,0 +1,612 @@
+package com.dsh.keyflow;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Dialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.util.List;
+
+public class EditActivity extends Activity {
+    private static final int REQ_APP = 51;
+
+    private MapItem item;
+    private boolean isNew;
+    private int mode;
+    private final TextView[] chips = new TextView[3];
+    private TextView keyText;
+    private TextView posText;
+    private TextView targetText;
+    private TextView repeatValue;
+    private LinearLayout repeatBox;
+    private int repeatMs;
+    private int ox, oy;
+    private int dir;
+    private Switch dirSwitch;
+    private LinearLayout dirChipsRow;
+    private final TextView[] dirChips = new TextView[4];
+    private android.widget.CompoundButton.OnCheckedChangeListener dirListener;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        int id = getIntent().getIntExtra("id", -1);
+        isNew = id < 0;
+        item = isNew ? new MapItem() : Cfg.find(this, id);
+        if (item == null) {
+            item = new MapItem();
+            isNew = true;
+        }
+        if (item.id == 0) item.id = Cfg.nextId(this);
+        mode = item.mode;
+        dir = item.dir;
+        repeatMs = item.repeatMs > 0 ? item.repeatMs : Cfg.repeatMs(this);
+        ox = item.ox;
+        oy = item.oy;
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        setContentView(build());
+        updateAll();
+        if (isNew && item.keyCode < 0) {
+            keyText.postDelayed(new Runnable() {
+                @Override public void run() { captureKey(); }
+            }, 300);
+        }
+    }
+
+    private View build() {
+        LinearLayout root = Ui.col(this);
+        root.setBackgroundColor(Ui.BG);
+        root.setFitsSystemWindows(true);
+        root.addView(topBar());
+
+        ScrollView sc = new ScrollView(this);
+        LinearLayout content = Ui.col(this);
+        int sp = Ui.sidePad(this);
+        content.setPadding(sp, Ui.dp(this, 4), sp, Ui.dp(this, 24));
+        sc.addView(content, new ScrollView.LayoutParams(-1, -2));
+        root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        content.addView(keyCard());
+        content.addView(Ui.section(this, "模式"));
+        content.addView(modeCard());
+        content.addView(Ui.section(this, "摇杆方向"));
+        content.addView(dirCard());
+        content.addView(repeatCard());
+
+        content.addView(Ui.section(this, "范围"));
+        content.addView(targetCard());
+
+        content.addView(Ui.section(this, "位置"));
+        content.addView(positionCard());
+
+        content.addView(Ui.section(this, "微调"));
+        content.addView(fineCard());
+
+        TextView hint = Ui.text(this, "定位用屏幕像素，不做比例换算；换设备或改分辨率后要重新定位。", 10.5f, Ui.FAINT, false);
+        hint.setPadding(0, Ui.dp(this, 14), 0, 0);
+        hint.setLineSpacing(Ui.dp(this, 3), 1f);
+        content.addView(hint);
+
+        root.addView(bottomBar());
+        return root;
+    }
+
+    private View topBar() {
+        LinearLayout bar = Ui.row(this);
+        bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        Ico back = new Ico(this, Ico.BACK);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
+        back.setLayoutParams(blp);
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { finish(); }
+        });
+        bar.addView(back);
+        TextView t = Ui.text(this, isNew ? "添加键位" : "编辑键位", 20, Ui.INK, true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
+        tlp.leftMargin = Ui.dp(this, 4);
+        bar.addView(t, tlp);
+        if (!isNew) {
+            Ico del = new Ico(this, Ico.TRASH).color(0xFFB0ADC2);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38));
+            del.setLayoutParams(dlp);
+            del.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { askDelete(); }
+            });
+            bar.addView(del);
+        }
+        return bar;
+    }
+
+    private View keyCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout row = Ui.row(this);
+        keyText = Ui.keyBadge(this, "—", Ui.ACCENT, 76, 24);
+        row.addView(keyText);
+        LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 16), 0, 0, 0);
+        col.addView(Ui.text(this, "按键", 11, Ui.FAINT, false));
+        TextView big = Ui.text(this, "点击更换", 16, Ui.INK, true);
+        big.setPadding(0, Ui.dp(this, 3), 0, 0);
+        TextView sub = Ui.text(this, "支持键盘、手柄按键", 10.5f, Ui.FAINT, false);
+        sub.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(big);
+        col.addView(sub);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(row);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { captureKey(); }
+        });
+        return card;
+    }
+
+    private View modeCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout row = Ui.row(this);
+        String[] names = {"点击", "按住", "连点"};
+        for (int i = 0; i < 3; i++) {
+            final int m = i;
+            TextView c = Ui.text(this, names[i], 13, Ui.SUB, true);
+            c.setGravity(Gravity.CENTER);
+            c.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1);
+            if (i > 0) p.leftMargin = Ui.dp(this, 8);
+            c.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (dir > 0 && m != MapItem.MODE_HOLD) {
+                        Notif.toast(EditActivity.this, "方向键固定为按住");
+                        return;
+                    }
+                    mode = m;
+                    updateMode();
+                }
+            });
+            chips[i] = c;
+            row.addView(c, p);
+        }
+        card.addView(row);
+        TextView desc = Ui.text(this, "", 10.5f, Ui.FAINT, false);
+        desc.setId(android.R.id.text1);
+        desc.setPadding(0, Ui.dp(this, 10), 0, 0);
+        desc.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(desc);
+        return card;
+    }
+
+    private View dirCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout row = Ui.row(this);
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, "作为摇杆方向", 13, Ui.INK, true));
+        TextView s = Ui.text(this, "同一摇杆的 W/A/S/D 只占一根手指；两个方向同时按会自动滑到斜向", 10, Ui.FAINT, false);
+        s.setLineSpacing(Ui.dp(this, 2), 1f);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(s);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        dirSwitch = new Switch(this);
+        Ui.tintSwitch(dirSwitch);
+        dirSwitch.setOnCheckedChangeListener(null);
+        dirSwitch.setChecked(dir > 0);
+        dirListener = new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                if (checked) {
+                    if (dir == 0) dir = 1;
+                    mode = MapItem.MODE_HOLD;
+                } else {
+                    dir = 0;
+                }
+                updateDir();
+                updateMode();
+            }
+        };
+        dirSwitch.setOnCheckedChangeListener(dirListener);
+        row.addView(dirSwitch);
+        card.addView(row);
+
+        dirChipsRow = Ui.row(this);
+        dirChipsRow.setPadding(0, Ui.dp(this, 10), 0, 0);
+        String[] names = {"上", "下", "左", "右"};
+        for (int i = 0; i < 4; i++) {
+            final int d = i + 1;
+            TextView c = Ui.text(this, names[i], 12.5f, Ui.SUB, true);
+            c.setGravity(Gravity.CENTER);
+            c.setBackground(Ui.round(Ui.LAV, 10, this, 0, 0));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1);
+            if (i > 0) p.leftMargin = Ui.dp(this, 6);
+            c.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dir = d;
+                    mode = MapItem.MODE_HOLD;
+                    updateDir();
+                    updateMode();
+                }
+            });
+            dirChips[i] = c;
+            dirChipsRow.addView(c, p);
+        }
+        card.addView(dirChipsRow);
+        return card;
+    }
+
+    private void updateDir() {
+        if (dirSwitch != null) {
+            dirSwitch.setOnCheckedChangeListener(null);
+            dirSwitch.setChecked(dir > 0);
+            dirSwitch.setOnCheckedChangeListener(dirListener);
+        }
+        if (dirChipsRow != null) {
+            dirChipsRow.setVisibility(dir > 0 ? View.VISIBLE : View.GONE);
+        }
+        for (int i = 0; i < 4; i++) {
+            boolean on = dir == i + 1;
+            dirChips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
+            dirChips[i].setBackground(Ui.round(on ? Ui.ACCENT : Ui.LAV, 10, this, 0, 0));
+        }
+    }
+
+    private View repeatCard() {
+        repeatBox = Ui.card(this);
+        repeatBox.setVisibility(View.GONE);
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.text(this, "连点间隔", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView minus = smallBtn("−");
+        repeatValue = Ui.text(this, "", 13, Ui.SUB, true);
+        repeatValue.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        TextView plus = smallBtn("＋");
+        row.addView(minus);
+        row.addView(repeatValue);
+        row.addView(plus);
+        repeatBox.addView(row);
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                repeatMs = Math.max(35, repeatMs - 5);
+                updateRepeat();
+            }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                repeatMs = Math.min(300, repeatMs + 5);
+                updateRepeat();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(this, 10);
+        repeatBox.setLayoutParams(lp);
+        return repeatBox;
+    }
+
+    private TextView smallBtn(String s) {
+        TextView t = Ui.text(this, s, 16, Ui.ACCENT, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(Ui.round(Ui.LAV, 10, this, 0, 0));
+        t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
+        return t;
+    }
+
+    private View targetCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout row = Ui.row(this);
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, "目标应用", 13, Ui.INK, true));
+        targetText = Ui.text(this, "", 10.5f, Ui.SUB, false);
+        targetText.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(targetText);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView pick = Ui.text(this, "选择", 12.5f, Ui.ACCENT, true);
+        pick.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
+        row.addView(pick);
+        card.addView(row);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(EditActivity.this, AppPickerActivity.class)
+                        .putExtra(AppPickerActivity.EXTRA_PKGS, item.pkgs), REQ_APP);
+            }
+        });
+        return card;
+    }
+
+    private View positionCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout row = Ui.row(this);
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, "屏幕位置", 13, Ui.INK, true));
+        posText = Ui.text(this, "", 10.5f, Ui.SUB, false);
+        posText.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(posText);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView go = Ui.text(this, "去定位", 12.5f, Color.WHITE, true);
+        go.setGravity(Gravity.CENTER);
+        go.setBackground(Ui.ripple(this, Ui.round(Ui.ACCENT, 11, this, 0, 0)));
+        go.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
+        row.addView(go);
+        card.addView(row);
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { goPosition(); }
+        });
+        return card;
+    }
+
+    private View fineCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(fineRow("X 微调", true));
+        card.addView(fineRow("Y 微调", false));
+        TextView reset = Ui.text(this, "重置", 11, Ui.ACCENT, true);
+        reset.setPadding(0, Ui.dp(this, 6), 0, 0);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ox = 0;
+                oy = 0;
+                updateFine();
+            }
+        });
+        card.addView(reset);
+        return card;
+    }
+
+    private View fineRow(String name, final boolean isX) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        row.addView(Ui.text(this, name, 12.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView val = Ui.text(this, "", 12.5f, Ui.SUB, true);
+        val.setId(isX ? 1001 : 1002);
+        val.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        TextView minus = smallBtn("−");
+        TextView plus = smallBtn("＋");
+        row.addView(minus);
+        row.addView(val);
+        row.addView(plus);
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (isX) ox = Math.max(-120, ox - 1); else oy = Math.max(-120, oy - 1);
+                updateFine();
+            }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (isX) ox = Math.min(120, ox + 1); else oy = Math.min(120, oy + 1);
+                updateFine();
+            }
+        });
+        return row;
+    }
+
+    private View bottomBar() {
+        LinearLayout bar = Ui.row(this);
+        bar.setBackgroundColor(Color.WHITE);
+        bar.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 14));
+        TextView save = Ui.button(this, "保存", true, 52);
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (item.keyCode < 0) {
+                    Notif.toast(EditActivity.this, "先按一个键");
+                    captureKey();
+                    return;
+                }
+                persist();
+                finish();
+            }
+        });
+        bar.addView(save);
+        return bar;
+    }
+
+    private void updateAll() {
+        updateKey();
+        updateMode();
+        updateDir();
+        updateRepeat();
+        updateTarget();
+        updatePos();
+        updateFine();
+    }
+
+    private void updateKey() {
+        if (keyText != null) {
+            keyText.setText(item.keyCode < 0 ? "—" : Keys.name(item.keyCode));
+            keyText.setTextSize(item.keyCode < 0 ? 20 : (Keys.name(item.keyCode).length() > 3 ? 12 : 22));
+        }
+    }
+
+    private void updateMode() {
+        if (dir > 0) mode = MapItem.MODE_HOLD;
+        for (int i = 0; i < 3; i++) {
+            boolean on = i == mode;
+            chips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
+            chips[i].setBackground(Ui.round(on ? Ui.ACCENT : Ui.LAV, 12, this, 0, 0));
+        }
+        TextView desc = findViewById(android.R.id.text1);
+        if (desc != null) {
+            if (mode == MapItem.MODE_TAP) desc.setText("点击：按下时发一次短按（" + Cfg.tapMs(this) + "ms），松开不再动作。适合开火、跳。");
+            else if (mode == MapItem.MODE_REPEAT) desc.setText("连点：按住期间按固定间隔连续点击，松开立刻停。适合连续射击。");
+            else desc.setText("按住：按下 = 手指按住屏幕，松开 = 立刻抬起。适合移动、瞄准、技能蓄力。");
+        }
+        if (repeatBox != null) repeatBox.setVisibility(mode == MapItem.MODE_REPEAT ? View.VISIBLE : View.GONE);
+    }
+
+    private void updateRepeat() {
+        if (repeatValue != null) repeatValue.setText(repeatMs + " ms");
+    }
+
+    private void updateTarget() {
+        if (targetText == null) return;
+        if (item.pkgCount() == 0) targetText.setText("全部应用");
+        else {
+            String[] ps = item.pkgs.split(",");
+            String first = ps[0].trim();
+            String name = first;
+            try {
+                android.content.pm.PackageManager pm = getPackageManager();
+                name = pm.getApplicationLabel(pm.getApplicationInfo(first, 0)).toString();
+            } catch (Throwable ignored) {}
+            targetText.setText(item.pkgCount() == 1 ? name : name + " 等 " + item.pkgCount() + " 个应用");
+        }
+    }
+
+    private void updatePos() {
+        if (posText == null) return;
+        if (item.positioned()) {
+            posText.setText(item.x + ", " + item.y + " px");
+            posText.setTextColor(Ui.SUB);
+        } else {
+            posText.setText("还没定位，点右边去游戏里定位");
+            posText.setTextColor(Ui.AMBER);
+        }
+    }
+
+    private void updateFine() {
+        TextView x = findViewById(1001);
+        TextView y = findViewById(1002);
+        if (x != null) x.setText(ox + " px");
+        if (y != null) y.setText(oy + " px");
+    }
+
+    private void captureKey() {
+        final KeyDialog d = new KeyDialog(this);
+        d.l = new KeyDialog.Listener() {
+            @Override public void onKey(int code) {
+                item.keyCode = code;
+                updateKey();
+            }
+        };
+        d.show();
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setDimAmount(0.45f);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+    }
+
+    private void goPosition() {
+        if (item.keyCode < 0) {
+            Notif.toast(this, "先按一个键");
+            return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            Notif.toast(this, "先给悬浮窗权限");
+            try { startActivity(Notif.overlayPermissionIntent(this)); } catch (Throwable ignored) {}
+            return;
+        }
+        persist();
+        String pkg = firstPkg();
+        if (pkg != null) {
+            try {
+                Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    OverlayService.position(this, item.id, 1600);
+                    startActivity(launch);
+                    finish();
+                    return;
+                }
+            } catch (Throwable ignored) {}
+        }
+        OverlayService.start(this);
+        Notif.toast(this, "已保存。切到游戏后点悬浮球，选这个键位定位");
+        finish();
+    }
+
+    private String firstPkg() {
+        if (item.pkgs == null || item.pkgs.trim().length() == 0) return null;
+        for (String s : item.pkgs.split(",")) {
+            if (s.trim().length() > 0) return s.trim();
+        }
+        return null;
+    }
+
+    private void persist() {
+        item.mode = mode;
+        item.dir = dir;
+        item.repeatMs = repeatMs;
+        item.ox = ox;
+        item.oy = oy;
+        Cfg.upsert(this, item);
+        if (MapService.I != null) MapService.I.reload();
+        if (OverlayService.I != null) OverlayService.I.refreshMarkers();
+    }
+
+    private void askDelete() {
+        new AlertDialog.Builder(this)
+                .setTitle("删除「" + item.title() + "」？")
+                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        Cfg.remove(EditActivity.this, item.id);
+                        if (MapService.I != null) MapService.I.reload();
+                        finish();
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_APP && res == RESULT_OK && data != null) {
+            item.pkgs = data.getStringExtra(AppPickerActivity.EXTRA_PKGS);
+            updateTarget();
+        }
+    }
+
+    /** 捕获物理按键的对话框。 */
+    static class KeyDialog extends Dialog {
+        interface Listener { void onKey(int code); }
+        Listener l;
+
+        KeyDialog(Activity a) {
+            super(a);
+            LinearLayout box = Ui.col(a);
+            box.setBackground(Ui.round(0xFFFFFFFF, 24, a, 0, 0));
+            box.setPadding(Ui.dp(a, 26), Ui.dp(a, 28), Ui.dp(a, 26), Ui.dp(a, 22));
+            TextView t = Ui.text(a, "按下键盘上的按键", 19, Ui.INK, true);
+            t.setGravity(Gravity.CENTER);
+            TextView s = Ui.text(a, "按键 / 手柄都可以，Esc 取消", 11, Ui.FAINT, false);
+            s.setGravity(Gravity.CENTER);
+            s.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 16));
+            TextView k = Ui.text(a, "等待输入…", 26, Ui.ACCENT, true);
+            k.setGravity(Gravity.CENTER);
+            k.setBackground(Ui.round(Ui.LAV, 14, a, 0, 0));
+            k.setPadding(Ui.dp(a, 20), Ui.dp(a, 18), Ui.dp(a, 20), Ui.dp(a, 18));
+            TextView cancel = Ui.text(a, "取消", 13, Ui.SUB, true);
+            cancel.setGravity(Gravity.CENTER);
+            cancel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { dismiss(); }
+            });
+            box.addView(t);
+            box.addView(s);
+            box.addView(k);
+            box.addView(cancel, new LinearLayout.LayoutParams(-1, Ui.dp(a, 42)));
+            setContentView(box);
+            setCanceledOnTouchOutside(true);
+        }
+
+        @Override public boolean dispatchKeyEvent(KeyEvent e) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                int code = e.getKeyCode();
+                if (code == KeyEvent.KEYCODE_BACK) { dismiss(); return true; }
+                if (l != null) l.onKey(code);
+                dismiss();
+                return true;
+            }
+            return true;
+        }
+
+        @Override public void onBackPressed() { dismiss(); }
+    }
+}

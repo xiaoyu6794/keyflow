@@ -1,0 +1,274 @@
+package com.dsh.keyflow;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.graphics.Path;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+
+public class Injector {
+    private static final long LONG_SEG = 55000L;
+
+    private final AccessibilityService svc;
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final LinkedHashMap<Integer, Press> held = new LinkedHashMap<>();
+    private int dispatched = 0;
+
+    private final Runnable renew = new Runnable() {
+        @Override public void run() {
+            if (held.isEmpty() || Cfg.holdStyle(svc) != 1) return;
+            GestureDescription.Builder b = new GestureDescription.Builder();
+            LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+            try {
+                for (Press p : held.values()) {
+                    Press q = new Press(p.id, p.x, p.y);
+                    q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, LONG_SEG, true);
+                    b.addStroke(q.stroke);
+                    built.put(q.id, q);
+                }
+                if (dispatch(b.build(), "续接 " + held.size() + " 指")) {
+                    held.clear();
+                    held.putAll(built);
+                }
+            } catch (Throwable t) {
+                Diag.add("续接失败 " + t);
+                Diag.lastError = "续接失败";
+                return;
+            }
+            h.postDelayed(this, LONG_SEG - 8000);
+        }
+    };
+
+    static final class Press {
+        final int id;
+        final int x, y;
+        GestureDescription.StrokeDescription stroke;
+        Press(int id, int x, int y) { this.id = id; this.x = x; this.y = y; }
+    }
+
+    public Injector(AccessibilityService s) { svc = s; }
+
+    private static Path path(int x, int y) {
+        Path p = new Path();
+        p.moveTo(x, y);
+        return p;
+    }
+
+    private long seg() { return Cfg.holdStyle(svc) == 1 ? LONG_SEG : 1L; }
+
+    private void scheduleRenew() {
+        h.removeCallbacks(renew);
+        if (Cfg.holdStyle(svc) == 1 && !held.isEmpty()) h.postDelayed(renew, LONG_SEG - 8000);
+    }
+
+    public synchronized boolean hold(int id, int x, int y) {
+        if (held.containsKey(id)) return true;
+        LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>(held);
+        desired.put(id, new Press(id, x, y));
+        return apply(desired, held.isEmpty() ? "按下" : "加按 " + desired.size() + " 指");
+    }
+
+    public synchronized void release(int id) {
+        Press p = held.get(id);
+        if (p == null) return;
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>(held);
+        try {
+            for (Press q : held.values()) {
+                boolean end = q.id == id;
+                GestureDescription.StrokeDescription c =
+                        q.stroke.continueStroke(path(q.x, q.y), 0, 1, !end);
+                b.addStroke(c);
+                if (!end) {
+                    Press n = new Press(q.id, q.x, q.y);
+                    n.stroke = c;
+                    built.put(q.id, n);
+                }
+            }
+            if (dispatch(b.build(), "松开")) {
+                built.remove(id);
+                held.clear();
+                held.putAll(built);
+                scheduleRenew();
+                return;
+            }
+        } catch (Throwable t) {
+            Diag.add("松开续接失败 " + t);
+            Diag.lastError = "松开续接失败";
+        }
+        LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
+        next.remove(id);
+        if (next.isEmpty()) {
+            held.clear();
+            h.removeCallbacks(renew);
+            return;
+        }
+        apply(next, "松一键(重建)");
+    }
+
+    /** 把一根按住的手指滑到新坐标；其余手指续接保持不动，不取消手势。 */
+    public synchronized void move(int id, int x, int y, int ms) {
+        Press p = held.get(id);
+        if (p == null) {
+            hold(id, x, y);
+            return;
+        }
+        if (p.x == x && p.y == y) return;
+        if (ms < 10) ms = 10;
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+        try {
+            for (Press q : held.values()) {
+                Path path;
+                int nx = q.x, ny = q.y;
+                if (q.id == id) {
+                    path = new Path();
+                    path.moveTo(q.x, q.y);
+                    path.lineTo(x, y);
+                    nx = x;
+                    ny = y;
+                } else {
+                    path = path(q.x, q.y);
+                }
+                GestureDescription.StrokeDescription c =
+                        q.stroke.continueStroke(path, 0, ms, true);
+                Press n = new Press(q.id, nx, ny);
+                n.stroke = c;
+                b.addStroke(c);
+                built.put(q.id, n);
+            }
+            if (dispatch(b.build(), "滑动 " + id)) {
+                held.clear();
+                held.putAll(built);
+                scheduleRenew();
+                return;
+            }
+        } catch (Throwable t) {
+            Diag.add("滑动续接失败 " + t);
+            Diag.lastError = "滑动续接失败";
+        }
+        LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
+        next.put(id, new Press(id, x, y));
+        apply(next, "滑动(重建)");
+    }
+
+    public synchronized void releaseAll() {
+        if (held.isEmpty()) return;
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        try {
+            for (Press p : held.values()) {
+                b.addStroke(p.stroke.continueStroke(path(p.x, p.y), 0, 1, false));
+            }
+            dispatch(b.build(), "松开全部");
+        } catch (Throwable t) {
+            Diag.add("全部松开失败 " + t);
+            Diag.lastError = "全部松开失败";
+        }
+        held.clear();
+        h.removeCallbacks(renew);
+    }
+
+    public synchronized void tap(int x, int y, int ms) {
+        if (ms < 1) ms = 1;
+        try {
+            if (held.isEmpty()) {
+                GestureDescription g = new GestureDescription.Builder()
+                        .addStroke(new GestureDescription.StrokeDescription(path(x, y), 0, ms, false))
+                        .build();
+                if (dispatch(g, "点击")) Diag.taps++;
+                return;
+            }
+            long seg = seg();
+            long start = Cfg.rebuildMs(svc);
+            GestureDescription.Builder b = new GestureDescription.Builder();
+            LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+            for (Press p : held.values()) {
+                Press q = new Press(p.id, p.x, p.y);
+                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
+                b.addStroke(q.stroke);
+                built.put(q.id, q);
+            }
+            b.addStroke(new GestureDescription.StrokeDescription(path(x, y), start, ms, false));
+            if (dispatch(b.build(), "点击+保持")) {
+                Diag.taps++;
+                held.clear();
+                held.putAll(built);
+                scheduleRenew();
+            }
+        } catch (Throwable t) {
+            Diag.add("点击失败 " + t);
+            Diag.lastError = "点击失败";
+        }
+    }
+
+    private boolean apply(LinkedHashMap<Integer, Press> desired, String why) {
+        long seg = seg();
+        long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+        try {
+            for (Press p : desired.values()) {
+                Press q = new Press(p.id, p.x, p.y);
+                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
+                b.addStroke(q.stroke);
+                built.put(q.id, q);
+            }
+            if (!dispatch(b.build(), why)) return false;
+        } catch (Throwable t) {
+            Diag.add("重建手势失败 " + t);
+            return false;
+        }
+        held.clear();
+        held.putAll(built);
+        scheduleRenew();
+        return true;
+    }
+
+    private boolean dispatch(GestureDescription g, String why) {
+        boolean ok;
+        try {
+            ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
+                @Override public void onCompleted(GestureDescription d) { }
+                @Override public void onCancelled(GestureDescription d) { }
+            }, h);
+        } catch (Throwable t) {
+            Diag.fails++;
+            Diag.lastError = "dispatch 异常";
+            Diag.add("注入异常(" + why + ") " + t);
+            return false;
+        }
+        dispatched++;
+        Diag.lastInject = why + (ok ? " · 已提交" : " · 被拒绝");
+        if (!ok) { Diag.fails++; Diag.lastError = "dispatch 返回 false"; }
+        Diag.add("注入 " + why + (ok ? "  OK" : "  被拒"));
+        return ok;
+    }
+
+    public synchronized int activeCount() { return held.size(); }
+
+    public synchronized String chainInfo() {
+        StringBuilder b = new StringBuilder();
+        for (Press p : held.values()) {
+            if (b.length() > 0) b.append(" / ");
+            b.append('[').append(p.x).append(',').append(p.y).append(']');
+        }
+        return b.length() == 0 ? "无" : b.toString();
+    }
+
+    public synchronized void shutdown() {
+        h.removeCallbacks(renew);
+        releaseAll();
+    }
+
+    public int dispatched() { return dispatched; }
+
+    public synchronized List<String> ids() {
+        ArrayList<String> out = new ArrayList<>();
+        for (Press p : held.values()) out.add(p.id + "@" + p.x + "," + p.y);
+        return out;
+    }
+}

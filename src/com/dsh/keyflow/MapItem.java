@@ -1,0 +1,90 @@
+package com.dsh.keyflow;
+
+import org.json.JSONObject;
+
+/** 一条键位映射。坐标是屏幕像素，所见即所得。 */
+public class MapItem {
+    public static final int MODE_TAP = 0;
+    public static final int MODE_HOLD = 1;
+    public static final int MODE_REPEAT = 2;
+
+    public int id;
+    public int keyCode = -1;
+    public String label = "";
+    public int mode = MODE_HOLD;
+    public int dir = 0;             // 0 普通键；1 上 2 下 3 左 4 右（摇杆方向）
+    public int x = -1, y = -1;
+    public int repeatMs = 90;
+    public int ox = 0, oy = 0;
+    public int screenW = 0, screenH = 0;
+    public String pkgs = "";
+    public boolean enabled = true;
+
+    public String title() {
+        if (label != null && label.length() > 0) return label;
+        return keyCode < 0 ? "未设置" : Keys.name(keyCode);
+    }
+
+    public boolean positioned() { return x >= 0 && y >= 0; }
+
+    public boolean matches(String pkg) {
+        if (pkgs == null || pkgs.trim().length() == 0) return true;
+        if (pkg == null) return false;
+        for (String s : pkgs.split(",")) {
+            if (s.trim().equals(pkg)) return true;
+        }
+        return false;
+    }
+
+    public int pkgCount() {
+        if (pkgs == null || pkgs.trim().length() == 0) return 0;
+        int n = 0;
+        for (String s : pkgs.split(",")) if (s.trim().length() > 0) n++;
+        return n;
+    }
+
+    public JSONObject toJson() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", id);
+            o.put("key", keyCode);
+            o.put("label", label == null ? "" : label);
+            o.put("mode", mode);
+            o.put("dir", dir);
+            o.put("x", x);
+            o.put("y", y);
+            o.put("rep", repeatMs);
+            o.put("ox", ox);
+            o.put("oy", oy);
+            o.put("sw", screenW);
+            o.put("sh", screenH);
+            o.put("pkgs", pkgs == null ? "" : pkgs);
+            o.put("on", enabled);
+        } catch (Throwable ignored) {}
+        return o;
+    }
+
+    public static MapItem from(JSONObject o) {
+        if (o == null) return null;
+        MapItem m = new MapItem();
+        try {
+            m.id = o.optInt("id", 0);
+            m.keyCode = o.optInt("key", -1);
+            m.label = o.optString("label", "");
+            m.mode = o.optInt("mode", MODE_HOLD);
+            m.dir = o.optInt("dir", 0);
+            m.x = o.optInt("x", -1);
+            m.y = o.optInt("y", -1);
+            m.repeatMs = o.optInt("rep", 90);
+            m.ox = o.optInt("ox", 0);
+            m.oy = o.optInt("oy", 0);
+            m.screenW = o.optInt("sw", 0);
+            m.screenH = o.optInt("sh", 0);
+            m.pkgs = o.optString("pkgs", "");
+            m.enabled = o.optBoolean("on", true);
+            return m;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+}

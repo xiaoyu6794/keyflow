@@ -1,0 +1,136 @@
+package com.dsh.keyflow;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.Switch;
+import android.widget.TextView;
+
+/** 统一的视觉：淡紫底、白卡片、粗黑标题。 */
+public final class Ui {
+    public static final int BG = 0xFFEDEBF6;
+    public static final int CARD = 0xFFFFFFFF;
+    public static final int INK = 0xFF17171C;
+    public static final int SUB = 0xFF6E6E7A;
+    public static final int FAINT = 0xFF8A8A98;
+    public static final int LINE = 0xFFE2DFF0;
+    public static final int ACCENT = 0xFF3D5AFE;
+    public static final int LAV = 0xFFF0EEFA;
+    public static final int GREEN = 0xFF1DB954;
+    public static final int GREEN_BG = 0xFFE7F8ED;
+    public static final int AMBER = 0xFFD98A00;
+    public static final int AMBER_BG = 0xFFFFF3DC;
+    public static final int RED = 0xFFE5484D;
+    public static final int RED_BG = 0xFFFDECEC;
+
+    private Ui() {}
+
+    public static int dp(Context c, float v) {
+        return Math.round(v * c.getResources().getDisplayMetrics().density);
+    }
+
+    /** 平板/横屏时把内容收在中间，别拉成一条超宽的行。 */
+    public static int sidePad(Context c) {
+        int sw = c.getResources().getDisplayMetrics().widthPixels;
+        int max = dp(c, 640);
+        return Math.max(dp(c, 20), (sw - max) / 2);
+    }
+
+    public static GradientDrawable round(int color, float radiusDp, Context c, int strokeColor, float strokeDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(c, radiusDp));
+        if (strokeColor != 0) g.setStroke(Math.max(1, dp(c, strokeDp)), strokeColor);
+        return g;
+    }
+
+    public static RippleDrawable ripple(Context c, GradientDrawable bg) {
+        return new RippleDrawable(ColorStateList.valueOf(0x223D5AFE), bg, null);
+    }
+
+    public static TextView text(Context c, String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(c);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    public static LinearLayout col(Context c) {
+        LinearLayout v = new LinearLayout(c);
+        v.setOrientation(LinearLayout.VERTICAL);
+        return v;
+    }
+
+    public static LinearLayout row(Context c) {
+        LinearLayout v = new LinearLayout(c);
+        v.setOrientation(LinearLayout.HORIZONTAL);
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        return v;
+    }
+
+    public static LinearLayout card(Context c) {
+        LinearLayout v = col(c);
+        v.setBackground(round(CARD, 18, c, LINE, 1));
+        v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
+        return v;
+    }
+
+    public static void pad(View v, int l, int t, int r, int b) {
+        v.setPadding(l, t, r, b);
+    }
+
+    public static View gap(Context c, int dp) {
+        View v = new View(c);
+        v.setLayoutParams(new LinearLayout.LayoutParams(1, dp(c, dp)));
+        return v;
+    }
+
+    public static TextView section(Context c, String s) {
+        TextView t = text(c, s, 11.5f, FAINT, true);
+        t.setLetterSpacing(0.08f);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        p.topMargin = dp(c, 20);
+        p.bottomMargin = dp(c, 8);
+        t.setLayoutParams(p);
+        return t;
+    }
+
+    public static TextView pill(Context c, String s, int fg, int bg) {
+        TextView t = text(c, s, 10, fg, true);
+        t.setBackground(round(bg, 9, c, 0, 0));
+        t.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
+        return t;
+    }
+
+    public static TextView button(Context c, String s, boolean primary, int heightDp) {
+        TextView t = text(c, s, 14.5f, primary ? Color.WHITE : INK, true);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = round(primary ? ACCENT : LAV, 15, c, 0, 0);
+        t.setBackground(ripple(c, g));
+        t.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, heightDp)));
+        t.setClickable(true);
+        return t;
+    }
+
+    public static void tintSwitch(Switch s) {
+        s.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        s.setTrackTintList(ColorStateList.valueOf(0xFFD9D5EE));
+    }
+
+    public static TextView keyBadge(Context c, String s, int color, int sizeDp, float sp) {
+        TextView t = text(c, s, sp, Color.WHITE, true);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        t.setBackground(round(color, sizeDp * 0.3f, c, 0, 0));
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        return t;
+    }
+}
