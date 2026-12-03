@@ -34,7 +34,6 @@ public class MapService extends AccessibilityService {
     private boolean joyDown = false;
     private int lastJoyX = Integer.MIN_VALUE;
     private int lastJoyY = Integer.MIN_VALUE;
-    private long lastDirReleaseAt = 0;
     private String curFg = "";
     private final LinkedHashMap<Integer, Runnable> repeaters = new LinkedHashMap<>();
     private Injector inj;
@@ -188,7 +187,6 @@ public class MapService extends AccessibilityService {
             down.put(code, it);
             Diag.downs++;
             if (it.dir > 0) {
-                if (joyTouching) return true;
                 dirItems[it.dir] = it;
                 applyDirs();
             } else {
@@ -271,8 +269,8 @@ public class MapService extends AccessibilityService {
             if (joyDown) {
                 inj.release(JOY_ID);
                 joyDown = false;
-                lastDirReleaseAt = SystemClock.uptimeMillis();
             }
+            inj.clearPivot();
             lastJoyX = Integer.MIN_VALUE;
             return;
         }
@@ -305,16 +303,21 @@ public class MapService extends AccessibilityService {
         }
 
         if (!joyDown) {
-            boolean fromCenter = wc != null
-                    && (SystemClock.uptimeMillis() - lastDirReleaseAt > 200);
-            if (fromCenter && inj.holdPath(JOY_ID, cx, cy, tx, ty, 30)) {
+            // 一律从圆心滑到目标点：游戏把“按下点”当摇杆原点，原地按下不会被识别成移动，
+            // 所以单个方向键会偶发没反应，而两个键以上因为后面还有一次位移就正常。
+            int[] from = startPoint(tx, ty, cx, cy, dx, dy);
+            inj.setPivot(cx, cy);
+            if (inj.holdPath(JOY_ID, from[0], from[1], tx, ty, 24)) {
                 joyDown = true;
                 lastJoyX = tx;
                 lastJoyY = ty;
             } else if (inj.hold(JOY_ID, tx, ty)) {
+                inj.setPivot(from[0], from[1]);
                 joyDown = true;
                 lastJoyX = tx;
                 lastJoyY = ty;
+            } else {
+                inj.clearPivot();
             }
             return;
         }
@@ -361,35 +364,21 @@ public class MapService extends AccessibilityService {
     }
 
     /** 按钮重建后等手势稳定，再补一个 MOVE；避免刚按下时续接失败。 */
-    private void scheduleNudge() {
-        if (!joyDown) return;
-        final int jx = lastJoyX;
-        final int jy = lastJoyY;
-        h.postDelayed(new Runnable() {
-            @Override public void run() {
-                if (!joyDown || lastJoyX != jx || lastJoyY != jy) return;
-                nudgeJoy();
-            }
-        }, 50);
-    }
-
-    /** 加按新键后，摇杆会被重建；先向内再回位，给游戏一个 MOVE，避免角色停住。 */
-    private void nudgeJoy() {
-        if (!joyDown || inj == null || lastJoyX == Integer.MIN_VALUE) return;
-        MapItem up = usable(dirItems[1]);
-        MapItem dn = usable(dirItems[2]);
-        MapItem left = usable(dirItems[3]);
-        MapItem right = usable(dirItems[4]);
-        int[] wc = wheelCenter();
-        int cx = wc != null ? wc[0] : dirCenterX(up, dn, left, right);
-        int cy = wc != null ? wc[1] : dirCenterY(up, dn, left, right);
-        float dx = lastJoyX - cx;
-        float dy = lastJoyY - cy;
-        float len = (float) Math.hypot(dx, dy);
-        if (len < 6f) return;
-        int ax = lastJoyX - Math.round(dx / len * 4f);
-        int ay = lastJoyY - Math.round(dy / len * 4f);
-        inj.movePath(JOY_ID, new int[]{ax, lastJoyX}, new int[]{ay, lastJoyY}, 24);
+    /** 摇杆起点：正常取圆心；圆心离目标太远或重合时，沿反方向退一段，保证一定产生位移。 */
+    private int[] startPoint(int tx, int ty, int cx, int cy, int dx, int dy) {
+        double dist = Math.hypot(tx - cx, ty - cy);
+        if (dist >= 16 && dist <= 220) return new int[]{cx, cy};
+        if (dist > 220) {
+            double k = 220 / dist;
+            return new int[]{(int) Math.round(tx + (cx - tx) * k),
+                    (int) Math.round(ty + (cy - ty) * k)};
+        }
+        int len = 88;
+        if (dy < 0) return new int[]{tx, ty + len};
+        if (dy > 0) return new int[]{tx, ty - len};
+        if (dx < 0) return new int[]{tx + len, ty};
+        if (dx > 0) return new int[]{tx - len, ty};
+        return new int[]{tx, ty + len};
     }
 
     private void fire(MapItem it) {
@@ -407,7 +396,7 @@ public class MapService extends AccessibilityService {
         } else if (it.mode == MapItem.MODE_REPEAT) {
             startRepeat(it, x, y);
         } else {
-            if (inj.hold(it.id, x, y)) scheduleNudge();
+            inj.hold(it.id, x, y);
         }
     }
 
@@ -439,7 +428,7 @@ public class MapService extends AccessibilityService {
         joyDown = false;
         joyTouching = false;
         lastJoyX = Integer.MIN_VALUE;
-        if (inj != null) inj.releaseAll();
+        if (inj != null) { inj.clearPivot(); inj.releaseAll(); }
     }
 
     private void toast(String s) {

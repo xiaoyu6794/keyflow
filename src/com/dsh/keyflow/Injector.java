@@ -12,11 +12,17 @@ import java.util.List;
 
 public class Injector {
     private static final long LONG_SEG = 55000L;
+    /** 摇杆手指的编号，必须与 MapService.JOY_ID 一致。 */
+    static final int PIVOT_ID = -1;
+    /** 重建手势时摇杆从圆心滑到目标点用的时间。 */
+    private static final long PIVOT_MS = 18L;
 
     private final AccessibilityService svc;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<Integer, Press> held = new LinkedHashMap<>();
     private int dispatched = 0;
+    private int pivotX = Integer.MIN_VALUE;
+    private int pivotY = Integer.MIN_VALUE;
 
     private final Runnable renew = new Runnable() {
         @Override public void run() {
@@ -51,6 +57,28 @@ public class Injector {
     }
 
     public Injector(AccessibilityService s) { svc = s; }
+
+    /** 摇杆圆心：重建手势时从这里重新滑出去，游戏才会收到位移。 */
+    public synchronized void setPivot(int x, int y) { pivotX = x; pivotY = y; }
+
+    public synchronized void clearPivot() { pivotX = pivotY = Integer.MIN_VALUE; }
+
+    private boolean hasPivot(LinkedHashMap<Integer, Press> desired) {
+        return pivotX != Integer.MIN_VALUE && desired.containsKey(PIVOT_ID);
+    }
+
+    private GestureDescription.StrokeDescription stroke(Press p, long start, long seg) {
+        if (p.id == PIVOT_ID && pivotX != Integer.MIN_VALUE) {
+            double d = Math.hypot(p.x - pivotX, p.y - pivotY);
+            if (d > 8) {
+                Path pt = new Path();
+                pt.moveTo(pivotX, pivotY);
+                pt.lineTo(p.x, p.y);
+                return new GestureDescription.StrokeDescription(pt, start, PIVOT_MS, true);
+            }
+        }
+        return new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
+    }
 
     private static Path path(int x, int y) {
         Path p = new Path();
@@ -229,12 +257,13 @@ public class Injector {
                 return;
             }
             long seg = seg();
-            long start = Cfg.rebuildMs(svc);
+            boolean pv = hasPivot(held);
+            long start = pv ? 0 : Cfg.rebuildMs(svc);
             GestureDescription.Builder b = new GestureDescription.Builder();
             LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
             for (Press p : held.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
+                q.stroke = stroke(p, start, seg);
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
@@ -289,13 +318,14 @@ public class Injector {
 
     private boolean apply(LinkedHashMap<Integer, Press> desired, String why) {
         long seg = seg();
-        long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);
+        boolean pv = hasPivot(desired);
+        long start = held.isEmpty() ? 0 : (pv ? 0 : Cfg.rebuildMs(svc));
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
         try {
             for (Press p : desired.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
+                q.stroke = stroke(p, start, seg);
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }

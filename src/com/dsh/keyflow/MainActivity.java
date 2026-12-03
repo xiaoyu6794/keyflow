@@ -45,7 +45,6 @@ public class MainActivity extends Activity {
     private static final int REQ_APP = 42;
     private static final int REQ_EDIT = 43;
     private static final int REQ_APP_PICK = 44;
-    private static final int REQ_APP_WHEEL = 45;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -69,15 +68,6 @@ public class MainActivity extends Activity {
         if (p == null || p.length() == 0) return;
         if (req == REQ_APP_PICK) {
             startActivity(new Intent(this, AppKeysActivity.class).putExtra("pkg", p));
-        } else if (req == REQ_APP_WHEEL) {
-            MapItem wheel = null;
-            for (MapItem m : Cfg.items(this)) {
-                if (m.kind == MapItem.KIND_WHEEL && m.matches(p)) { wheel = m; break; }
-            }
-            Intent i = new Intent(this, EditActivity.class).putExtra("pkgs", p);
-            if (wheel != null) i.putExtra("id", wheel.id);
-            else i.putExtra("id", -1).putExtra("kind", MapItem.KIND_WHEEL);
-            startActivity(i);
         }
     }
 
@@ -234,18 +224,7 @@ public class MainActivity extends Activity {
                         .putExtra("single", true), REQ_APP_PICK);
             }
         });
-        TextView addWheel = Ui.button(this, "◎ 中心轮盘", false, 52);
-        addWheel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivityForResult(new Intent(MainActivity.this, AppPickerActivity.class)
-                        .putExtra("single", true), REQ_APP_WHEEL);
-            }
-        });
-        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1.1f);
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f);
-        l2.leftMargin = Ui.dp(this, 8);
-        addRow.addView(addApp, l1);
-        addRow.addView(addWheel, l2);
+        addRow.addView(addApp, new LinearLayout.LayoutParams(-1, Ui.dp(this, 52)));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
         alp.topMargin = Ui.dp(this, 14);
         content.addView(addRow, alp);

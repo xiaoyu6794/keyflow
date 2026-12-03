@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-1.6-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-1.7-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,12 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v1.7 修复
+
+- **单个方向键偶发没反应**：根本原因是「原地按下」不产生位移，游戏把按下点当摇杆原点，只看得到拖动。现在每次起手都从圆心滑到目标点（20ms 内的真实拖动），单个方向键和斜向一样可靠。
+- **移动中按其他键的停顿**：加按新键时重建手势，摇杆那根手指会从圆心重新滑到当前位置，角色在一帧内就恢复移动，不再等 50ms 的补偿。
+- 首页去掉「◎ 中心轮盘」，入口统一放在应用详情页。
 
 ## v1.6 修复
 
@@ -21,7 +27,7 @@ English overview: [README.en.md](README.en.md)
 ## v1.5 新增
 
 - **中心轮盘**：先定圆心，第一次按键从圆心滑出；两个键取夹角，松开先按的键回到后按的键。
-- 入口：悬浮球面板「中心轮盘」、应用详情页「中心轮盘」、首页「◎ 中心轮盘」。
+- 入口：悬浮球面板「中心轮盘」、应用详情页「中心轮盘」（v1.7 起首页的入口已移除）。
 - 轮盘页可自动识别 W/A/S/D 的上下左右。
 
 ## v1.4 新增
@@ -110,7 +116,7 @@ export KS_PASS=your-password
 
 ## 已知限制
 
-- 增加一根新手指仍然要先取消再重按（Android 限制）；已补 4px MOVE，默认间隔 8ms，可在设置里调。
+- 增加一根新手指仍然要先取消再重按（Android 限制）；重建时摇杆会从圆心滑回目标点，停顿约一帧，无法完全消除。
 - 连点 + 按住移动同时用，每次连点都会重建手势，可能抖。
 - 无障碍服务必须手动开启；部分 ROM 会限制侧载应用的无障碍权限。
 - 换设备 / 改分辨率 / 横竖屏切换后需要重新定位。
