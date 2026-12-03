@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-1.9-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.0-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,12 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.0 修复
+
+- **连招之后「没按它自己放大招」**：以前加按新键要取消整条手势再重建，所有按着的手指都会“抬起又按下”，游戏看到的就是又按了一次技能。现在改成**续接已有手指 + 追加新触点**，正按着的键完全不中断。
+- 移动中按技能那一下的停顿也没了（同一个原因）。
+- 方向键全部松开后，守卫会主动收回摇杆，不会自己往旁边走。
 
 ## v1.9 修复
 
@@ -85,7 +91,7 @@ Android 的无障碍手势有几个硬限制：同一时间只允许一个 gestu
 - **按住**：下发一条 1ms、标记 willContinue 的笔画。手势结束后手指不会抬起，而是一直按住。
 - **松开**：对同一根手指 continueStroke 一条 1ms、willContinue=false 的收尾笔画，手指在 1ms 后抬起。
 - **移动**（方向键）：对所有按住的手指续接；摇杆那根沿圆环插值出一串点，45°/90° 转向都是弧线，斜向满半径。换方向不会取消其他手指。
-- **加按新键**：系统不允许续接时增加触点，只能取消后重建所有手指；用「多键重建间隔」给游戏一帧时间处理取消。
+- **加按新键**：在同一条手势里续接已有的手指，再追加一根新手指；已按住的键不会中断，也不会被游戏当成重按。
 
 ## 中心轮盘（v1.5）
 

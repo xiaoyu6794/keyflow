@@ -65,6 +65,16 @@ public class MapService extends AccessibilityService {
     private void sweepGhosts() {
         Injector in = inj;
         if (in == null) return;
+        boolean anyDir = false;
+        for (MapItem m : down.values()) {
+            if (m.dir > 0) { anyDir = true; break; }
+        }
+        if (!anyDir && joyDown) {
+            in.release(JOY_ID);
+            joyDown = false;
+            lastJoyX = Integer.MIN_VALUE;
+            Diag.add("守卫：方向键都已抬起，收回摇杆");
+        }
         List<Integer> ids = in.heldIds();
         if (ids.isEmpty()) return;
         for (int id : ids) {

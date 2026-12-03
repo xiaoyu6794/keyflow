@@ -95,9 +95,50 @@ public class Injector {
 
     public synchronized boolean hold(int id, int x, int y) {
         if (held.containsKey(id)) return true;
+        if (held.isEmpty()) {
+            LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>();
+            desired.put(id, new Press(id, x, y));
+            return apply(desired, "按下");
+        }
+        return continueWith(id, x, y, "加按 " + (held.size() + 1) + " 指");
+    }
+
+    /**
+     * 在已有手势上续接，并新增一根手指。
+     * 不取消当前手势，所以已按住的技能不会被抬起再按下（那会让游戏重放一次），
+     * 摇杆也不会因为加了按键被中断。
+     */
+    private boolean continueWith(int id, int x, int y, String why) {
+        long seg = seg();
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+        try {
+            for (Press q : held.values()) {
+                GestureDescription.StrokeDescription c = q.stroke.continueStroke(path(q.x, q.y), 0, seg, true);
+                Press n = new Press(q.id, q.x, q.y);
+                n.stroke = c;
+                b.addStroke(c);
+                built.put(q.id, n);
+            }
+            GestureDescription.StrokeDescription ns =
+                    new GestureDescription.StrokeDescription(path(x, y), 0, seg, true);
+            b.addStroke(ns);
+            Press np = new Press(id, x, y);
+            np.stroke = ns;
+            built.put(id, np);
+            if (dispatch(b.build(), why)) {
+                held.clear();
+                held.putAll(built);
+                scheduleRenew();
+                return true;
+            }
+        } catch (Throwable t) {
+            Diag.add("加按续接失败 " + t);
+            Diag.lastError = "加按续接失败";
+        }
         LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>(held);
         desired.put(id, new Press(id, x, y));
-        return apply(desired, held.isEmpty() ? "按下" : "加按 " + desired.size() + " 指");
+        return apply(desired, "加按(重建)");
     }
 
     public synchronized void release(int id) {
@@ -304,14 +345,13 @@ public class Injector {
     public synchronized boolean holdPath(int id, int x0, int y0, int x1, int y1, int ms) {
         if (ms < 1) ms = 1;
         long seg = seg();
-        long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
         try {
             for (Press p : held.values()) {
                 if (p.id == id) continue;
                 Press q = new Press(p.id, p.x, p.y);
-                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
+                q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, seg, true);
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
@@ -319,7 +359,7 @@ public class Injector {
             path.moveTo(x0, y0);
             path.lineTo(x1, y1);
             GestureDescription.StrokeDescription sd =
-                    new GestureDescription.StrokeDescription(path, start, ms, true);
+                    new GestureDescription.StrokeDescription(path, 0, ms, true);
             b.addStroke(sd);
             Press jp = new Press(id, x1, y1);
             jp.stroke = sd;
