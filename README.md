@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-1.5-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-1.6-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,11 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v1.6 修复
+
+- 按键不灵敏：默认重建间隔回到 16ms；加按后的摇杆补偿延迟 50ms；中心第一次滑出缩短到 30ms；松开后 200ms 内再按方向直接到位。
+- 斜向距离：两个方向键的斜向改为两条方向线的交点，x/y 与四个方向键同距，不再缩到 70%。
 
 ## v1.5 新增
 

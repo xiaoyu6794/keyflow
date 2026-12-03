@@ -34,6 +34,8 @@ public class MapService extends AccessibilityService {
     private boolean joyDown = false;
     private int lastJoyX = Integer.MIN_VALUE;
     private int lastJoyY = Integer.MIN_VALUE;
+    private long lastDirReleaseAt = 0;
+    private String curFg = "";
     private final LinkedHashMap<Integer, Runnable> repeaters = new LinkedHashMap<>();
     private Injector inj;
     private List<MapItem> items = new ArrayList<>();
@@ -180,6 +182,7 @@ public class MapService extends AccessibilityService {
                 return down.containsKey(code) || resolve(code, foreground()) != null;
             }
             String fg = foreground();
+            curFg = fg;
             MapItem it = resolve(code, fg);
             if (it == null) return false;
             down.put(code, it);
@@ -222,7 +225,8 @@ public class MapService extends AccessibilityService {
 
     /** 方向键共用一根手指：单方向点按，两个方向滑到两点中间，形成斜向。 */
     private int[] wheelCenter() {
-        String fg = lastPkg;
+        String fg = curFg;
+        if (fg == null || fg.length() == 0) fg = lastPkg;
         if (fg == null || fg.length() == 0) {
             try { fg = foreground(); } catch (Throwable ignored) {}
         }
@@ -267,6 +271,7 @@ public class MapService extends AccessibilityService {
             if (joyDown) {
                 inj.release(JOY_ID);
                 joyDown = false;
+                lastDirReleaseAt = SystemClock.uptimeMillis();
             }
             lastJoyX = Integer.MIN_VALUE;
             return;
@@ -284,18 +289,11 @@ public class MapService extends AccessibilityService {
 
         int tx, ty;
         if (dx != 0 && dy != 0) {
-            MapItem h = dx < 0 ? left : right;
-            MapItem v = dy < 0 ? up : dn;
-            float ax = (px(h) + px(v)) / 2f;
-            float ay = (py(h) + py(v)) / 2f;
-            float vx = ax - cx;
-            float vy = ay - cy;
-            float vl = (float) Math.hypot(vx, vy);
-            if (vl < 1f) vl = 1f;
-            float rr = ((float) Math.hypot(px(h) - cx, py(h) - cy)
-                    + (float) Math.hypot(px(v) - cx, py(v) - cy)) / 2f;
-            tx = cx + Math.round(vx / vl * rr);
-            ty = cy + Math.round(vy / vl * rr);
+            MapItem hk = dx < 0 ? left : right;
+            MapItem vt = dy < 0 ? up : dn;
+            // 斜向取两条方向线的交点：x 与横向键同距，y 与纵向键同距。
+            tx = px(hk);
+            ty = py(vt);
         } else if (dx != 0) {
             MapItem h = dx < 0 ? left : right;
             tx = px(h);
@@ -307,15 +305,12 @@ public class MapService extends AccessibilityService {
         }
 
         if (!joyDown) {
-            if (wc != null) {
-                if (inj.hold(JOY_ID, cx, cy)) {
-                    joyDown = true;
-                    lastJoyX = cx;
-                    lastJoyY = cy;
-                    inj.movePath(JOY_ID, new int[]{tx}, new int[]{ty}, 55);
-                    lastJoyX = tx;
-                    lastJoyY = ty;
-                }
+            boolean fromCenter = wc != null
+                    && (SystemClock.uptimeMillis() - lastDirReleaseAt > 200);
+            if (fromCenter && inj.holdPath(JOY_ID, cx, cy, tx, ty, 30)) {
+                joyDown = true;
+                lastJoyX = tx;
+                lastJoyY = ty;
             } else if (inj.hold(JOY_ID, tx, ty)) {
                 joyDown = true;
                 lastJoyX = tx;
@@ -365,6 +360,19 @@ public class MapService extends AccessibilityService {
         lastJoyY = ty;
     }
 
+    /** 按钮重建后等手势稳定，再补一个 MOVE；避免刚按下时续接失败。 */
+    private void scheduleNudge() {
+        if (!joyDown) return;
+        final int jx = lastJoyX;
+        final int jy = lastJoyY;
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (!joyDown || lastJoyX != jx || lastJoyY != jy) return;
+                nudgeJoy();
+            }
+        }, 50);
+    }
+
     /** 加按新键后，摇杆会被重建；先向内再回位，给游戏一个 MOVE，避免角色停住。 */
     private void nudgeJoy() {
         if (!joyDown || inj == null || lastJoyX == Integer.MIN_VALUE) return;
@@ -399,7 +407,7 @@ public class MapService extends AccessibilityService {
         } else if (it.mode == MapItem.MODE_REPEAT) {
             startRepeat(it, x, y);
         } else {
-            if (inj.hold(it.id, x, y)) nudgeJoy();
+            if (inj.hold(it.id, x, y)) scheduleNudge();
         }
     }
 

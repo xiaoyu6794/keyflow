@@ -251,6 +251,42 @@ public class Injector {
         }
     }
 
+    /** 第一次从圆心滑出：一条手势里完成“按下 + 滑动”，避免按下后立刻续接导致偶发丢键。 */
+    public synchronized boolean holdPath(int id, int x0, int y0, int x1, int y1, int ms) {
+        if (ms < 1) ms = 1;
+        long seg = seg();
+        long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+        try {
+            for (Press p : held.values()) {
+                if (p.id == id) continue;
+                Press q = new Press(p.id, p.x, p.y);
+                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
+                b.addStroke(q.stroke);
+                built.put(q.id, q);
+            }
+            Path path = new Path();
+            path.moveTo(x0, y0);
+            path.lineTo(x1, y1);
+            GestureDescription.StrokeDescription sd =
+                    new GestureDescription.StrokeDescription(path, start, ms, true);
+            b.addStroke(sd);
+            Press jp = new Press(id, x1, y1);
+            jp.stroke = sd;
+            built.put(id, jp);
+            if (!dispatch(b.build(), "滑出 " + id)) return false;
+        } catch (Throwable t) {
+            Diag.add("滑出手势失败 " + t);
+            Diag.lastError = "滑出手势失败";
+            return false;
+        }
+        held.clear();
+        held.putAll(built);
+        scheduleRenew();
+        return true;
+    }
+
     private boolean apply(LinkedHashMap<Integer, Press> desired, String why) {
         long seg = seg();
         long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);

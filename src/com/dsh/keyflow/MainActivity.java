@@ -866,7 +866,7 @@ public class MainActivity extends Activity {
         }));
         content.addView(more);
 
-        TextView v = Ui.text(this, "键流 v1.5 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
+        TextView v = Ui.text(this, "键流 v1.6 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, Ui.dp(this, 22), 0, 0);
         content.addView(v);
@@ -991,7 +991,7 @@ public class MainActivity extends Activity {
                 + "· 诊断页可以看按键码、注入结果和触摸测试\n\n"
                 + "限制：两个键同时按住时，系统手势需要重新下发，先按住的键会有一次极短中断；单键不受影响。";
         new AlertDialog.Builder(this)
-                .setTitle("键流 v1.5")
+                .setTitle("键流 v1.6")
                 .setMessage(msg)
                 .setPositiveButton("知道了", null)
                 .show();
