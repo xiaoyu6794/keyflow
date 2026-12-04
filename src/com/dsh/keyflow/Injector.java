@@ -304,8 +304,12 @@ public class Injector {
     }
 
     /** 第一次从圆心滑出：一条手势里完成“按下 + 滑动”，避免按下后立刻续接导致偶发丢键。 */
-    public synchronized boolean holdPath(int id, int x0, int y0, int x1, int y1, int ms) {
-        if (ms < 1) ms = 1;
+    public synchronized boolean holdPath(final int id, final int x0, final int y0,
+                                         final int x1, final int y1, final int ms) {
+        if (cleanRebuild(new Runnable() {
+            @Override public void run() { holdPath(id, x0, y0, x1, y1, ms); }
+        })) return true;
+        final int dur = ms < 1 ? 1 : ms;
         long seg = seg();
         long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);
         GestureDescription.Builder b = new GestureDescription.Builder();
@@ -322,7 +326,7 @@ public class Injector {
             path.moveTo(x0, y0);
             path.lineTo(x1, y1);
             GestureDescription.StrokeDescription sd =
-                    new GestureDescription.StrokeDescription(path, start, ms, true);
+                    new GestureDescription.StrokeDescription(path, start, dur, true);
             b.addStroke(sd);
             Press jp = new Press(id, x1, y1);
             jp.stroke = sd;
@@ -339,7 +343,24 @@ public class Injector {
         return true;
     }
 
+    /**
+     * 干净重建：先把所有手指正常抬起（发 TOUCH_END，而不是 CANCEL），隔一帧再按下新的组合。
+     * Adobe AIR / Flash 游戏常常只处理抬起、不处理取消，取消会让它一直以为键还按着。
+     */
+    private boolean cleanRebuild(Runnable next) {
+        if (!Cfg.cleanOn(svc) || held.isEmpty()) return false;
+        Diag.add("干净重建：先抬起全部手指");
+        releaseAll();
+        h.postDelayed(next, Cfg.cleanGapMs(svc));
+        return true;
+    }
+
     private boolean apply(LinkedHashMap<Integer, Press> desired, String why) {
+        final LinkedHashMap<Integer, Press> keep = new LinkedHashMap<>(desired);
+        final String note = why;
+        if (cleanRebuild(new Runnable() {
+            @Override public void run() { apply(keep, note); }
+        })) return true;
         long seg = seg();
         boolean pv = hasPivot(desired);
         long start = held.isEmpty() ? 0 : (pv ? 0 : Cfg.rebuildMs(svc));

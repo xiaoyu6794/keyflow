@@ -783,6 +783,11 @@ public class OverlayService extends Service {
         }
         Diag.add("定位保存 " + item.title() + " -> " + x + "," + y);
         pendingId = -1;
+        if (item.kind == MapItem.KIND_KEY && MapService.I != null) {
+            h.postDelayed(new Runnable() {
+                @Override public void run() { startCapture(); }
+            }, 700);
+        }
     }
 
     private void closeCross() {
@@ -979,9 +984,22 @@ public class OverlayService extends Service {
                 startPositioning(m.id);
             }
         });
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        TextView cancel = label("取消", 14, 0xFF6E6E7A, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(round(0xFFF0EEFA, 14, 0, 0));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); refreshMarkers(); }
+        });
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(48), 1);
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(48), 2);
+        c2.leftMargin = dp(8);
+        btns.addView(cancel, c1);
+        btns.addView(next, c2);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, dp(48));
         np.topMargin = dp(16);
-        card.addView(next, np);
+        card.addView(btns, np);
 
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         clp.leftMargin = dp(14); clp.rightMargin = dp(14); clp.bottomMargin = dp(18);
@@ -1031,6 +1049,20 @@ public class OverlayService extends Service {
             });
             card.addView(c);
         }
+        card.addView(sheetRow("删除按键", 0xFFE5484D, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String name = m.title();
+                Cfg.remove(OverlayService.this, m.id);
+                if (MapService.I != null) MapService.I.reload();
+                closeSheet();
+                refreshAll();
+                Notif.toast(OverlayService.this, name + " 已删除");
+            }
+        }));
+        card.addView(sheetRow("取消", 0xFF6E6E7A, new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); }
+        }));
+
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         clp.leftMargin = dp(14); clp.rightMargin = dp(14); clp.bottomMargin = dp(18);
         root.addView(card, clp);

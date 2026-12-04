@@ -54,6 +54,7 @@ public class StuckActivity extends Activity {
         content.addView(cardTwo());
         content.addView(cardThree());
         content.addView(cardFour());
+        content.addView(cardFive());
 
         return root;
     }
@@ -241,6 +242,52 @@ public class StuckActivity extends Activity {
             }
         });
         card.addView(go);
+        return card;
+    }
+
+    private View cardFive() {
+        Switch sw = mkSwitch(Cfg.cleanOn(this));
+        LinearLayout card = base(5, "干净重建（实验，兼容 Flash 游戏）",
+                "加按键时先把所有手指正常抬起（发抬起事件，而不是取消），隔一帧再按下。Adobe AIR / Flash 游戏常常不处理「取消」，取消会让它以为键还按着。默认关闭，卡键依旧时可以打开试试；代价是按住中的技能会被打断一瞬。",
+                sw);
+
+        final int[] ms = {Cfg.cleanGapMs(this)};
+        final TextView val = Ui.text(this, ms[0] + " ms", 13, Ui.ACCENT, true);
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 12), 0, 0);
+        row.addView(Ui.text(this, "抬起后等待", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView minus = smallBtn("−");
+        TextView plus = smallBtn("＋");
+        row.addView(minus);
+        row.addView(val);
+        row.addView(plus);
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ms[0] = Math.max(8, ms[0] - 4);
+                Cfg.setInt(StuckActivity.this, "st_clean_ms", ms[0]);
+                val.setText(ms[0] + " ms");
+            }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ms[0] = Math.min(80, ms[0] + 4);
+                Cfg.setInt(StuckActivity.this, "st_clean_ms", ms[0]);
+                val.setText(ms[0] + " ms");
+            }
+        });
+        card.addView(row);
+
+        TextView tip = Ui.text(this, "等待时间太短游戏可能来不及处理抬起，太长按住中的技能会被打断得更明显。24ms 左右一般够用。",
+                9.5f, Ui.FAINT, false);
+        tip.setPadding(0, Ui.dp(this, 6), 0, 0);
+        card.addView(tip);
+
+        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean v) {
+                Cfg.setBool(StuckActivity.this, "st_clean", v);
+                Notif.toast(StuckActivity.this, v ? "已开启干净重建" : "已关闭干净重建");
+            }
+        });
         return card;
     }
 
