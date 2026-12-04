@@ -342,6 +342,16 @@ public class OverlayService extends Service {
         head.addView(dot);
         head.addView(t1);
         head.addView(t2, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView trash = label("🗑", 15, 0xFFE5484D, false);
+        trash.setPadding(dp(8), dp(2), dp(2), dp(2));
+        trash.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                panelSelect = !panelSelect;
+                if (!panelSelect) panelSel.clear();
+                openPanel();
+            }
+        });
+        head.addView(trash);
         card.addView(head);
 
         TextView sub = label("只显示当前应用的键位；点一个定位；长按换模式或删除摇杆", 10.5f, 0xFF8A8A98, false);
@@ -360,7 +370,7 @@ public class OverlayService extends Service {
         List<MapItem> items = new ArrayList<>();
         if (scoped) {
             for (MapItem m : Cfg.items(this)) {
-                if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
+                if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
                 if (Cfg.active(m, this, fgNow)) items.add(m);
             }
         }
@@ -394,9 +404,6 @@ public class OverlayService extends Service {
             }));
             card.addView(actionRow("◎", "中心轮盘", "定圆心，方向键从圆心滑出", new View.OnClickListener() {
                 @Override public void onClick(View v) { startWheel(); }
-            }));
-            card.addView(actionRow("↗", "滑动按键", "选起点和终点，做一个滑动手势", new View.OnClickListener() {
-                @Override public void onClick(View v) { captureSwipe = true; startCapture(); }
             }));
         }
 
@@ -436,6 +443,48 @@ public class OverlayService extends Service {
                 stopSelf();
             }
         }));
+
+        if (panelSelect) {
+            LinearLayout sel = new LinearLayout(this);
+            sel.setOrientation(LinearLayout.HORIZONTAL);
+            TextView cancelSel = label("取消", 13, 0xFF6E6E7A, true);
+            cancelSel.setGravity(Gravity.CENTER);
+            cancelSel.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+            TextView del = label("删除 " + panelSel.size(), 13, 0xFFFFFFFF, true);
+            del.setGravity(Gravity.CENTER);
+            del.setBackground(round(0xFFE5484D, 12, 0, 0));
+            LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(42), 1);
+            LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(42), 1);
+            c2.leftMargin = dp(8);
+            sel.addView(cancelSel, c1);
+            sel.addView(del, c2);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+            slp.topMargin = dp(10);
+            card.addView(sel, slp);
+            cancelSel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    panelSelect = false;
+                    panelSel.clear();
+                    openPanel();
+                }
+            });
+            del.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    int n = panelSel.size();
+                    List<MapItem> all = Cfg.items(OverlayService.this);
+                    for (int i = all.size() - 1; i >= 0; i--) {
+                        if (panelSel.contains(all.get(i).id)) all.remove(i);
+                    }
+                    Cfg.saveItems(OverlayService.this, all);
+                    if (MapService.I != null) MapService.I.reload();
+                    panelSelect = false;
+                    panelSel.clear();
+                    refreshAll();
+                    openPanel();
+                    Notif.toast(OverlayService.this, "已删除 " + n + " 个键位");
+                }
+            });
+        }
 
         ScrollView sv = new ScrollView(this);
         sv.setBackground(round(0xFFFFFFFF, 20, 0xFFE2DFF0, 1));
@@ -481,7 +530,7 @@ public class OverlayService extends Service {
         box.setOrientation(LinearLayout.VERTICAL);
         java.util.LinkedHashMap<String, Integer> apps = new java.util.LinkedHashMap<>();
         for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
             String p = (m.pkgs == null || m.pkgs.trim().length() == 0) ? "" : m.pkgs.trim();
             Integer c = apps.get(p);
             apps.put(p, c == null ? 1 : c + 1);
@@ -556,11 +605,19 @@ public class OverlayService extends Service {
         return row;
     }
 
+    private boolean panelSelect = false;
+    private final java.util.HashSet<Integer> panelSel = new java.util.HashSet<>();
+
     private View keyRow(final MapItem m) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(6), dp(6), dp(6), dp(6));
+        if (panelSelect) {
+            TextView box = label(panelSel.contains(m.id) ? "☑" : "☐", 16,
+                    panelSel.contains(m.id) ? 0xFF3D5AFE : 0xFFB9B6CD, false);
+            row.addView(box, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        }
         boolean joy = m.kind == MapItem.KIND_JOY;
         TextView key = label(joy ? "摇" : m.title(), 12, 0xFFFFFFFF, true);
         key.setGravity(Gravity.CENTER);
@@ -581,7 +638,14 @@ public class OverlayService extends Service {
         TextView arrow = label("›", 18, 0xFFB9B6CD, false);
         row.addView(arrow);
         row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startPositioning(m.id); }
+            @Override public void onClick(View v) {
+                if (panelSelect) {
+                    if (!panelSel.add(m.id)) panelSel.remove(m.id);
+                    openPanel();
+                    return;
+                }
+                startPositioning(m.id);
+            }
         });
         row.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
@@ -674,7 +738,7 @@ public class OverlayService extends Service {
         String fg = MapService.fgStatic();
         if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return;
         for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_WHEEL) continue;
+            if (m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
             if (!m.positioned()) continue;
             if (!Cfg.active(m, this, fg)) continue;
             addMarker(m);

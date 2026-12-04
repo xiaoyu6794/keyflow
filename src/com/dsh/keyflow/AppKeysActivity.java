@@ -124,20 +124,7 @@ public class AppKeysActivity extends Activity {
                         .putExtra("pkgs", pkg), REQ_EDIT);
             }
         });
-        TextView swipe = Ui.button(this, "↗ 滑动按键", false, 52);
-        swipe.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivityForResult(new Intent(AppKeysActivity.this, EditActivity.class)
-                        .putExtra("id", -1)
-                        .putExtra("swipe", true)
-                        .putExtra("pkgs", pkg), REQ_EDIT);
-            }
-        });
-        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1.2f);
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f);
-        l2.leftMargin = Ui.dp(this, 8);
-        row.addView(add, l1);
-        row.addView(swipe, l2);
+        row.addView(add, new LinearLayout.LayoutParams(-1, Ui.dp(this, 52)));
         box.addView(row);
         return box;
     }
@@ -147,7 +134,7 @@ public class AppKeysActivity extends Activity {
         listCol.removeAllViews();
         List<MapItem> items = new ArrayList<>();
         for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
             if (targets(m)) items.add(m);
         }
         if (countView != null) {
@@ -156,6 +143,7 @@ public class AppKeysActivity extends Activity {
         }
         listCol.addView(layoutBar());
         listCol.addView(wheelCard());
+        listCol.addView(viewCard());
         listCol.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
         if (items.isEmpty()) {
             LinearLayout empty = Ui.card(this);
@@ -422,6 +410,58 @@ public class AppKeysActivity extends Activity {
         return card;
     }
 
+    private View viewCard() {
+        final MapItem v = viewFor();
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 10);
+        card.setLayoutParams(lp);
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.keyBadge(this, "视", 0xFF8B5CF6, 42, 14));
+        LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
+        col.addView(Ui.text(this, "视野滑动", 15, Ui.INK, true));
+        String where = v != null && v.positioned() ? (v.x + ", " + v.y) : "未设置中心";
+        TextView s = Ui.text(this, where, 10, v != null && v.positioned() ? Ui.SUB : Ui.AMBER, false);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(s);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        Ico arrow = new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6);
+        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(this, 15), Ui.dp(this, 15)));
+        card.addView(row);
+
+        String mode = v == null ? "点进来设置：先选方向键，再去视野中心定位"
+                : (v.viewMode == 0 ? "平滑移动 · 按住越久滑得越远"
+                : "间隔移动 · 每次 " + v.vdist + " px");
+        TextView mt = Ui.text(this, mode, 10, Ui.FAINT, false);
+        mt.setPadding(0, Ui.dp(this, 6), 0, 0);
+        card.addView(mt);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v2) { openView(); }
+        });
+        return card;
+    }
+
+    private MapItem viewFor() {
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_VIEW && targets(m)) return m;
+        }
+        return null;
+    }
+
+    private void openView() {
+        MapItem v = viewFor();
+        Intent i = new Intent(AppKeysActivity.this, EditActivity.class);
+        if (v != null) {
+            i.putExtra("id", v.id);
+        } else {
+            i.putExtra("id", -1);
+            i.putExtra("kind", MapItem.KIND_VIEW);
+            i.putExtra("pkgs", pkg);
+        }
+        startActivityForResult(i, REQ_EDIT);
+    }
+
     private void openWheel() {
         MapItem w = wheelFor();
         Intent i = new Intent(AppKeysActivity.this, EditActivity.class);
@@ -526,7 +566,7 @@ public class AppKeysActivity extends Activity {
         });
         card.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
-                askActions(m);
+                askDelete(m);
                 return true;
             }
         });

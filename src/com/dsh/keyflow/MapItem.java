@@ -10,6 +10,7 @@ public class MapItem {
     public static final int KIND_KEY = 0;
     public static final int KIND_JOY = 1;
     public static final int KIND_WHEEL = 2;
+    public static final int KIND_VIEW = 3;
 
     public int kind = KIND_KEY;     // 0 普通键位；1 滑动摇杆
     public int radius = 120;        // 游戏摇杆的注入半径（像素）
@@ -23,6 +24,9 @@ public class MapItem {
     public int x = -1, y = -1;
     /** 滑动按键的起点；-1 表示不是滑动键。终点用 x,y。 */
     public int sx = -1, sy = -1;
+    /** 视野滑动：0 平滑（按住持续外移）；1 间隔（点一次滑一段）。 */
+    public int viewMode = 0;
+    public int vdist = 260;
     public int repeatMs = 90;
     public int ox = 0, oy = 0;
     public int screenW = 0, screenH = 0;
@@ -33,6 +37,7 @@ public class MapItem {
     public String title() {
         if (kind == KIND_JOY) return "滑动摇杆";
         if (kind == KIND_WHEEL) return "中心轮盘";
+        if (kind == KIND_VIEW) return "视野滑动";
         if (label != null && label.length() > 0) return label;
         return keyCode < 0 ? "未设置" : Keys.name(keyCode);
     }
@@ -75,6 +80,8 @@ public class MapItem {
             o.put("y", y);
             o.put("sx", sx);
             o.put("sy", sy);
+            o.put("vm", viewMode);
+            o.put("vd", vdist);
             o.put("rep", repeatMs);
             o.put("ox", ox);
             o.put("oy", oy);
@@ -105,6 +112,8 @@ public class MapItem {
             m.y = o.optInt("y", -1);
             m.sx = o.optInt("sx", -1);
             m.sy = o.optInt("sy", -1);
+            m.viewMode = o.optInt("vm", 0);
+            m.vdist = o.optInt("vd", 260);
             m.repeatMs = o.optInt("rep", 90);
             m.ox = o.optInt("ox", 0);
             m.oy = o.optInt("oy", 0);

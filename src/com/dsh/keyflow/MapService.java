@@ -364,8 +364,104 @@ public class MapService extends AccessibilityService {
         return n == 0 ? 0 : s / n;
     }
 
+    private double viewUx = 0, viewUy = 0;
+    private float viewDist = 0;
+    private int viewCx = 0, viewCy = 0;
+
+    private final Runnable viewTick = new Runnable() {
+        @Override public void run() {
+            if (!joyDown || inj == null) return;
+            MapItem v = viewItem();
+            if (v == null || v.viewMode != 0) return;
+            float max = Math.min(getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels) * 0.45f;
+            viewDist += 30f;
+            if (viewDist > max) viewDist = max;
+            int tx = viewCx + (int) Math.round(viewUx * viewDist);
+            int ty = viewCy + (int) Math.round(viewUy * viewDist);
+            inj.move(JOY_ID, tx, ty, 40);
+            lastJoyX = tx;
+            lastJoyY = ty;
+            h.postDelayed(this, 40);
+        }
+    };
+
+    private MapItem viewItem() {
+        String fg = curFg;
+        if (fg == null || fg.length() == 0) fg = lastPkg;
+        if (fg == null || fg.length() == 0) {
+            try { fg = foreground(); } catch (Throwable ignored) {}
+        }
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
+        for (MapItem m : items) {
+            if (m.kind != MapItem.KIND_VIEW || !m.enabled || !m.positioned()) continue;
+            if (!Cfg.active(m, this, fg)) continue;
+            return m;
+        }
+        return null;
+    }
+
+    private boolean dirOn(int i) {
+        MapItem m = dirItems[i];
+        return m != null && m.enabled;
+    }
+
+    /** 视野滑动：方向键只用来表示方向，不需要定位；触点从视野中心往外走。 */
+    private void applyView(MapItem v, int dx, int dy) {
+        viewCx = v.x + Cfg.offsetX(this) + v.ox;
+        viewCy = v.y + Cfg.offsetY(this) + v.oy;
+        if (dx == 0 && dy == 0) {
+            h.removeCallbacks(viewTick);
+            if (joyDown) {
+                inj.release(JOY_ID);
+                joyDown = false;
+            }
+            lastJoyX = Integer.MIN_VALUE;
+            return;
+        }
+        double len = Math.hypot(dx, dy);
+        viewUx = dx / len;
+        viewUy = dy / len;
+        if (v.viewMode == 1) {
+            int d = Math.max(60, v.vdist);
+            int tx = viewCx + (int) Math.round(viewUx * d);
+            int ty = viewCy + (int) Math.round(viewUy * d);
+            if (!joyDown) {
+                if (inj.holdPath(JOY_ID, viewCx, viewCy, tx, ty, 150)) {
+                    joyDown = true;
+                    lastJoyX = tx;
+                    lastJoyY = ty;
+                }
+            } else if (tx != lastJoyX || ty != lastJoyY) {
+                inj.move(JOY_ID, tx, ty, 120);
+                lastJoyX = tx;
+                lastJoyY = ty;
+            }
+            return;
+        }
+        if (!joyDown) {
+            viewDist = 34f;
+            int tx = viewCx + (int) Math.round(viewUx * viewDist);
+            int ty = viewCy + (int) Math.round(viewUy * viewDist);
+            if (inj.holdPath(JOY_ID, viewCx, viewCy, tx, ty, 40)) {
+                joyDown = true;
+                lastJoyX = tx;
+                lastJoyY = ty;
+                h.removeCallbacks(viewTick);
+                h.postDelayed(viewTick, 60);
+            }
+        }
+    }
+
     private void applyDirs() {
         if (inj == null) return;
+        MapItem view = viewItem();
+        if (view != null) {
+            int vdx = (dirOn(4) ? 1 : 0) - (dirOn(3) ? 1 : 0);
+            int vdy = (dirOn(2) ? 1 : 0) - (dirOn(1) ? 1 : 0);
+            applyView(view, vdx, vdy);
+            return;
+        }
         MapItem up = usable(dirItems[1]);
         MapItem dn = usable(dirItems[2]);
         MapItem left = usable(dirItems[3]);
@@ -541,6 +637,7 @@ public class MapService extends AccessibilityService {
         for (int i = 0; i < dirItems.length; i++) dirItems[i] = null;
         joyDown = false;
         joyTouching = false;
+        h.removeCallbacks(viewTick);
         lastJoyX = Integer.MIN_VALUE;
         if (inj != null) { inj.clearPivot(); inj.releaseAll(); }
     }

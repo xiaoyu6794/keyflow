@@ -197,7 +197,7 @@ public class MainActivity extends Activity {
         List<MapItem> all = Cfg.items(this);
         Map<String, List<MapItem>> groups = new LinkedHashMap<>();
         for (MapItem m : all) {
-            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
             if (m.pkgs == null || m.pkgs.trim().length() == 0) {
                 addGroup(groups, "", m);
             } else {

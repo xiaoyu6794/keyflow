@@ -77,6 +77,10 @@ public class EditActivity extends Activity {
             } else if (item.kind == MapItem.KIND_WHEEL) {
                 item.keyCode = -1;
                 item.mode = MapItem.MODE_HOLD;
+            } else if (item.kind == MapItem.KIND_VIEW) {
+                item.keyCode = -1;
+                item.mode = MapItem.MODE_HOLD;
+                item.vdist = 260;
             }
         }
         kind = item.kind;
@@ -112,6 +116,8 @@ public class EditActivity extends Activity {
 
         if (kind == MapItem.KIND_WHEEL) {
             content.addView(wheelCard());
+        } else if (kind == MapItem.KIND_VIEW) {
+            content.addView(viewCard());
         } else if (kind == MapItem.KIND_JOY) {
             content.addView(joyCard());
         } else {
@@ -153,6 +159,7 @@ public class EditActivity extends Activity {
         bar.addView(back);
         String head;
         if (kind == MapItem.KIND_WHEEL) head = isNew ? "添加中心轮盘" : "编辑中心轮盘";
+        else if (kind == MapItem.KIND_VIEW) head = isNew ? "添加视野滑动" : "编辑视野滑动";
         else if (kind == MapItem.KIND_JOY) head = isNew ? "添加摇杆" : "编辑摇杆";
         else head = isNew ? "添加键位" : "编辑键位";
         TextView t = Ui.text(this, head, 20, Ui.INK, true);
@@ -296,6 +303,111 @@ public class EditActivity extends Activity {
             dirChips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
             dirChips[i].setBackground(Ui.round(on ? Ui.ACCENT : Ui.LAV, 10, this, 0, 0));
         }
+    }
+
+    private View viewCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, "视野滑动", 17, Ui.INK, true));
+        TextView s = Ui.text(this, "用方向键模拟一根手指从视野中心往外移。平滑：按住越久滑得越远；间隔：点一下滑固定一段，长按也只算一次。方向键不用定位。", 10.5f, Ui.FAINT, false);
+        s.setLineSpacing(Ui.dp(this, 3), 1f);
+        s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
+        card.addView(s);
+
+        final TextView m0 = Ui.text(this, "平滑移动", 13, Color.WHITE, true);
+        final TextView m1 = Ui.text(this, "间隔移动", 13, Ui.SUB, true);
+        m0.setGravity(Gravity.CENTER);
+        m1.setGravity(Gravity.CENTER);
+        m0.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+        m1.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
+        LinearLayout modes = Ui.row(this);
+        LinearLayout.LayoutParams p0 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
+        p1.leftMargin = Ui.dp(this, 8);
+        modes.addView(m0, p0);
+        modes.addView(m1, p1);
+        card.addView(modes);
+        m0.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.viewMode = 0;
+                m0.setTextColor(Color.WHITE);
+                m0.setBackground(Ui.round(Ui.ACCENT, 12, EditActivity.this, 0, 0));
+                m1.setTextColor(Ui.SUB);
+                m1.setBackground(Ui.round(Ui.LAV, 12, EditActivity.this, 0, 0));
+            }
+        });
+        m1.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.viewMode = 1;
+                m1.setTextColor(Color.WHITE);
+                m1.setBackground(Ui.round(Ui.ACCENT, 12, EditActivity.this, 0, 0));
+                m0.setTextColor(Ui.SUB);
+                m0.setBackground(Ui.round(Ui.LAV, 12, EditActivity.this, 0, 0));
+            }
+        });
+        if (item.viewMode == 1) {
+            m0.setTextColor(Ui.SUB);
+            m0.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
+            m1.setTextColor(Color.WHITE);
+            m1.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+        }
+
+        final TextView dv = Ui.text(this, item.vdist + " px", 13, Ui.ACCENT, true);
+        LinearLayout drow = Ui.row(this);
+        drow.setPadding(0, Ui.dp(this, 14), 0, 0);
+        drow.addView(Ui.text(this, "间隔距离", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView minus = smallBtn("−");
+        TextView plus = smallBtn("＋");
+        drow.addView(minus);
+        drow.addView(dv);
+        drow.addView(plus);
+        card.addView(drow);
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.vdist = Math.max(80, item.vdist - 20);
+                dv.setText(item.vdist + " px");
+            }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.vdist = Math.min(1200, item.vdist + 20);
+                dv.setText(item.vdist + " px");
+            }
+        });
+
+        TextView dt = Ui.text(this, "方向键", 13, Ui.INK, true);
+        dt.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 2));
+        card.addView(dt);
+        for (int d = 1; d <= 4; d++) {
+            final int dd = d;
+            LinearLayout row = Ui.row(this);
+            row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+            row.addView(Ui.text(this, dirName(d), 13, Ui.INK, true), new LinearLayout.LayoutParams(Ui.dp(this, 36), -2));
+            dirStatus[d] = Ui.text(this, "", 12, Ui.ACCENT, true);
+            row.addView(dirStatus[d], new LinearLayout.LayoutParams(0, -2, 1));
+            TextView pick = Ui.text(this, "选择", 12, Ui.ACCENT, true);
+            pick.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
+            row.addView(pick);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { pickDir(dd); }
+            });
+            card.addView(row);
+        }
+
+        TextView auto = Ui.button(this, "自动识别 W/A/S/D", false, 44);
+        auto.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                autoTagDirs();
+                refreshDirStatus();
+            }
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
+        alp.topMargin = Ui.dp(this, 10);
+        card.addView(auto, alp);
+
+        TextView hint = Ui.text(this, "先把要用的键加成键位（W/A/S/D 或任意键），再在这里指定上下左右；自动识别只认 W/A/S/D 和方向键。", 10, Ui.FAINT, false);
+        hint.setPadding(0, Ui.dp(this, 8), 0, 0);
+        card.addView(hint);
+        return card;
     }
 
     private View wheelCard() {
@@ -554,7 +666,8 @@ public class EditActivity extends Activity {
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
         String posTitle = kind == MapItem.KIND_WHEEL ? "轮盘中心"
-                : (kind == MapItem.KIND_JOY ? "圆心位置" : "屏幕位置");
+                : (kind == MapItem.KIND_VIEW ? "视野中心"
+                : (kind == MapItem.KIND_JOY ? "圆心位置" : "屏幕位置"));
         col.addView(Ui.text(this, posTitle, 13, Ui.INK, true));
         posText = Ui.text(this, "", 10.5f, Ui.SUB, false);
         posText.setPadding(0, Ui.dp(this, 2), 0, 0);
@@ -768,6 +881,10 @@ public class EditActivity extends Activity {
         item.kind = kind;
         item.radius = radius;
         if (kind == MapItem.KIND_WHEEL) {
+            item.keyCode = -1;
+            item.dir = 0;
+            item.mode = MapItem.MODE_HOLD;
+        } else if (kind == MapItem.KIND_VIEW) {
             item.keyCode = -1;
             item.dir = 0;
             item.mode = MapItem.MODE_HOLD;
