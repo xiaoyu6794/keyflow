@@ -349,6 +349,7 @@ public class EditActivity extends Activity {
         p1.leftMargin = Ui.dp(this, 8);
         modes.addView(m0, p0);
         modes.addView(m1, p1);
+        vModeBox = modes;
         card.addView(modes);
         m0.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -554,11 +555,12 @@ public class EditActivity extends Activity {
         d.show();
     }
 
-    private LinearLayout vDirBox, vSensRow;
+    private LinearLayout vDirBox, vSensRow, vModeBox;
     private TextView vSensHint;
 
     private void updateViewRows() {
         boolean mouse = item.vinput == 1;
+        if (vModeBox != null) vModeBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
         if (vDirBox != null) vDirBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
         if (vSensRow != null) vSensRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
         if (vSensHint != null) vSensHint.setVisibility(mouse ? View.VISIBLE : View.GONE);
