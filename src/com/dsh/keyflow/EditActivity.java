@@ -458,6 +458,25 @@ public class EditActivity extends Activity {
         hint.setPadding(0, Ui.dp(this, 8), 0, 0);
         dirBox.addView(hint);
 
+        LinearLayout antiRow = Ui.row(this);
+        antiRow.setPadding(0, Ui.dp(this, 12), 0, 0);
+        LinearLayout antiCol = Ui.col(this);
+        antiCol.addView(Ui.text(this, "防干扰", 13, Ui.INK, true));
+        TextView antiSub = Ui.text(this, "轮盘和视野滑动同时按时，只响应后按的那套，直到它松开", 10, Ui.FAINT, false);
+        antiSub.setLineSpacing(Ui.dp(this, 2), 1f);
+        antiCol.addView(antiSub);
+        antiRow.addView(antiCol, new LinearLayout.LayoutParams(0, -2, 1));
+        final android.widget.Switch antiSw = new android.widget.Switch(this);
+        Ui.tintSwitch(antiSw);
+        antiSw.setChecked(Cfg.antiOn(this));
+        antiSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                Cfg.setBool(EditActivity.this, "anti_dir", on);
+            }
+        });
+        antiRow.addView(antiSw);
+        dirBox.addView(antiRow);
+
         final TextView sensVal = Ui.text(this, item.vsens + " %", 13, Ui.ACCENT, true);
         LinearLayout sensRow = Ui.row(this);
         sensRow.setPadding(0, Ui.dp(this, 16), 0, 0);

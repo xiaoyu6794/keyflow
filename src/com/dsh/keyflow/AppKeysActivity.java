@@ -146,7 +146,7 @@ public class AppKeysActivity extends Activity {
         listCol.addView(layoutBar());
         listCol.addView(wheelCard());
         listCol.addView(viewCard());
-        listCol.addView(antiCard());
+
         listCol.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
         if (items.isEmpty()) {
             LinearLayout empty = Ui.card(this);
