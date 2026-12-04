@@ -201,6 +201,12 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams lp(int w, int h, int flags) {
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h, type(), flags, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                p.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                p.setBlurBehindRadius(dp(20));
+            } catch (Throwable ignored) {}
+        }
         return p;
     }
 
@@ -462,7 +468,7 @@ public class OverlayService extends Service {
         });
         card.addView(swRow);
 
-        card.addView(actionRow("▸", "打开键流", "编辑模式、时序、诊断", new View.OnClickListener() {
+        if (panelLayout == null) card.addView(actionRow("▸", "打开键流", "编辑模式、时序、诊断", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Intent i = new Intent(OverlayService.this, MainActivity.class)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -473,7 +479,7 @@ public class OverlayService extends Service {
             }
         }));
 
-        card.addView(actionRow("×", "关闭悬浮窗", "游戏里就不会再显示这个球", new View.OnClickListener() {
+        if (panelLayout == null) card.addView(actionRow("×", "关闭悬浮窗", "游戏里就不会再显示这个球", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Cfg.setBool(OverlayService.this, "overlay_on", false);
                 stopSelf();
@@ -574,7 +580,7 @@ public class OverlayService extends Service {
 
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackground(round(0xFFFFFFFF, 20, 0xFFE2DFF0, 1));
+        shell.setBackground(round(0xE8FFFFFF, 20, 0x66FFFFFF, 1));
         shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
         if (bottom != null) {
             bottom.setPadding(dp(12), dp(4), dp(12), dp(10));
@@ -1166,7 +1172,7 @@ public class OverlayService extends Service {
         });
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(0xFFFFFFFF, 20, 0, 0));
+        card.setBackground(round(0xF0FFFFFF, 22, 0x66FFFFFF, 1));
         card.setPadding(dp(16), dp(14), dp(16), dp(12));
         card.setClickable(true);
         card.addView(label("新增键位", 16, 0xFF17171C, true));

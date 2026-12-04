@@ -430,6 +430,7 @@ public class MapService extends AccessibilityService {
     private final Runnable viewTick = new Runnable() {
         @Override public void run() {
             if (!joyDown || inj == null) return;
+            if (Cfg.antiOn(MapService.this) && activeSrc != 1) return;   // 已被另一套接管
             MapItem v = viewItem();
             if (v == null || v.viewMode != 0) return;
             float max = Math.min(getResources().getDisplayMetrics().widthPixels,

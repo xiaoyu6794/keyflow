@@ -83,7 +83,7 @@ public final class Ui {
 
     public static LinearLayout card(Context c) {
         LinearLayout v = col(c);
-        v.setBackground(round(CARD, 18, c, LINE, 1));
+        v.setBackground(round(0xF5FFFFFF, 18, c, 0x66FFFFFF, 1));
         v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
         return v;
     }
