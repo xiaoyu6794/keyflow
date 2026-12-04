@@ -51,6 +51,7 @@ public class DiagActivity extends Activity {
     };
 
     @Override protected void onCreate(Bundle b) {
+        Ui.applyTheme(this);
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);

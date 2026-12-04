@@ -28,6 +28,7 @@ public class AppKeysActivity extends Activity {
     private TextView countView;
 
     @Override protected void onCreate(Bundle b) {
+        Ui.applyTheme(this);
         super.onCreate(b);
         String p = getIntent().getStringExtra("pkg");
         pkg = p == null ? "" : p;

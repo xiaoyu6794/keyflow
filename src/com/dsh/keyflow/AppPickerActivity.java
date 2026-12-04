@@ -48,6 +48,7 @@ public class AppPickerActivity extends Activity {
     private boolean single;
 
     @Override protected void onCreate(Bundle b) {
+        Ui.applyTheme(this);
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
         single = getIntent().getBooleanExtra("single", false);

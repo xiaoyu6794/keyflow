@@ -574,7 +574,7 @@ public class OverlayService extends Service {
 
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackground(round(0xE8FFFFFF, 20, 0x66FFFFFF, 1));
+        shell.setBackground(round(0xD6FFFFFF, 22, 0x66FFFFFF, 1));
         shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
         if (bottom != null) {
             bottom.setPadding(dp(12), dp(4), dp(12), dp(10));
@@ -583,6 +583,12 @@ public class OverlayService extends Service {
         panel = shell;
         panelLp = lp(width, h, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                panelLp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+                panelLp.setBlurBehindRadius(dp(26));
+            } catch (Throwable ignored) {}
+        }
         int bx = bubbleLp.x, by = bubbleLp.y, bw = bubbleLp.width, bh = bubbleLp.height;
         int right = bx + bw + dp(10);
         int left = bx - width - dp(10);

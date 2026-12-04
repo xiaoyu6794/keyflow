@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     private static final int REQ_APP_PICK = 44;
 
     @Override protected void onCreate(Bundle b) {
+        Ui.applyTheme(this);
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Color.WHITE);
@@ -101,7 +102,7 @@ public class MainActivity extends Activity {
         sc.setClipToPadding(false);
         content = Ui.col(this);
         int pad = Ui.sidePad(this);
-        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 120));
+        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 170));
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new FrameLayout.LayoutParams(-1, -1));
 
@@ -131,6 +132,18 @@ public class MainActivity extends Activity {
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { tab = idx; render(); }
             });
+            item.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                    if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
+                        v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90).start();
+                    } else if (e.getAction() == android.view.MotionEvent.ACTION_UP
+                            || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(180)
+                                .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+                    }
+                    return false;
+                }
+            });
             nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
             navItems.add(item);
             navIcons.add(ic);
@@ -138,10 +151,17 @@ public class MainActivity extends Activity {
         }
         navBox.addView(nav, new FrameLayout.LayoutParams(-1, -1));
         int screenW = getResources().getDisplayMetrics().widthPixels;
-        int navW = Math.min(Ui.dp(this, 620), screenW - Ui.dp(this, 56));
-        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(navW, Ui.dp(this, 64),
+        int navW = Math.min(Ui.dp(this, 470), screenW - Ui.dp(this, 80));
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(navW, Ui.dp(this, 56),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        nlp.bottomMargin = Ui.dp(this, 20);
+        nlp.bottomMargin = Ui.dp(this, 18);
+        View scrim = new View(this);
+        android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{Ui.BG, Ui.BG & 0x00FFFFFF});
+        scrim.setBackground(sg);
+        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 170), Gravity.BOTTOM);
+        root.addView(scrim, slp);
         root.addView(navBox, nlp);
         return root;
     }
@@ -166,8 +186,8 @@ public class MainActivity extends Activity {
                         navIndicator.setLayoutParams(lp);
                     }
                     navIndicator.animate().translationX((float) tab * w)
-                            .setDuration(280)
-                            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                            .setDuration(340)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(1.25f))
                             .start();
                 }
             });
@@ -845,6 +865,28 @@ public class MainActivity extends Activity {
     private void pageSettings() {
         pagePad(900);
         header(content, "设置", "调到手感对的参数");
+
+        content.addView(Ui.section(this, "外观"));
+        LinearLayout look = Ui.card(this);
+        LinearLayout lrow = Ui.row(this);
+        LinearLayout lcol = Ui.col(this);
+        lcol.addView(Ui.text(this, "暗夜模式", 13.5f, Ui.INK, true));
+        TextView ls = Ui.text(this, "深色底 + 亮字，晚上玩不刺眼", 10, Ui.FAINT, false);
+        ls.setPadding(0, Ui.dp(this, 2), 0, 0);
+        lcol.addView(ls);
+        lrow.addView(lcol, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch lsw = new Switch(this);
+        Ui.tintSwitch(lsw);
+        lsw.setChecked(Cfg.dark(this));
+        lsw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                Cfg.setBool(MainActivity.this, "dark_mode", on);
+                recreate();
+            }
+        });
+        lrow.addView(lsw);
+        look.addView(lrow);
+        content.addView(look);
 
         content.addView(Ui.section(this, "时序"));
         LinearLayout tim = Ui.card(this);

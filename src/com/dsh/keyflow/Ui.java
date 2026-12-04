@@ -14,20 +14,57 @@ import android.widget.TextView;
 
 /** 统一的视觉：淡紫底、白卡片、粗黑标题。 */
 public final class Ui {
-    public static final int BG = 0xFFEDEBF6;
-    public static final int CARD = 0xFFFFFFFF;
-    public static final int INK = 0xFF17171C;
-    public static final int SUB = 0xFF6E6E7A;
-    public static final int FAINT = 0xFF8A8A98;
-    public static final int LINE = 0xFFE2DFF0;
-    public static final int ACCENT = 0xFF3D5AFE;
-    public static final int LAV = 0xFFF0EEFA;
-    public static final int GREEN = 0xFF1DB954;
-    public static final int GREEN_BG = 0xFFE7F8ED;
-    public static final int AMBER = 0xFFD98A00;
-    public static final int AMBER_BG = 0xFFFFF3DC;
-    public static final int RED = 0xFFE5484D;
-    public static final int RED_BG = 0xFFFDECEC;
+    public static int BG = 0xFFEDEBF6;
+    public static int CARD = 0xFFFFFFFF;
+    public static int INK = 0xFF17171C;
+    public static int SUB = 0xFF6E6E7A;
+    public static int FAINT = 0xFF8A8A98;
+    public static int LINE = 0xFFE2DFF0;
+    public static int ACCENT = 0xFF3D5AFE;
+    public static int LAV = 0xFFF0EEFA;
+    public static int GREEN = 0xFF1DB954;
+    public static int GREEN_BG = 0xFFE7F8ED;
+    public static int AMBER = 0xFFD98A00;
+    public static int AMBER_BG = 0xFFFFF3DC;
+    public static int RED = 0xFFE5484D;
+    public static int RED_BG = 0xFFFDECEC;
+    public static boolean dark = false;
+
+    /** 在建界面之前调用，按设置切亮/暗。 */
+    public static void applyTheme(Context c) {
+        dark = Cfg.dark(c);
+        if (dark) {
+            BG = 0xFF0E0E11;
+            CARD = 0xFF1A1A1F;
+            INK = 0xFFF3F3F8;
+            SUB = 0xFF9D9DAC;
+            FAINT = 0xFF76768A;
+            LINE = 0xFF2B2B33;
+            ACCENT = 0xFF6E8BFF;
+            LAV = 0xFF23232B;
+            GREEN = 0xFF34C759;
+            GREEN_BG = 0xFF12301D;
+            AMBER = 0xFFE3A63C;
+            AMBER_BG = 0xFF2E2617;
+            RED = 0xFFFF5A5F;
+            RED_BG = 0xFF2E1719;
+        } else {
+            BG = 0xFFEDEBF6;
+            CARD = 0xFFFFFFFF;
+            INK = 0xFF17171C;
+            SUB = 0xFF6E6E7A;
+            FAINT = 0xFF8A8A98;
+            LINE = 0xFFE2DFF0;
+            ACCENT = 0xFF3D5AFE;
+            LAV = 0xFFF0EEFA;
+            GREEN = 0xFF1DB954;
+            GREEN_BG = 0xFFE7F8ED;
+            AMBER = 0xFFD98A00;
+            AMBER_BG = 0xFFFFF3DC;
+            RED = 0xFFE5484D;
+            RED_BG = 0xFFFDECEC;
+        }
+    }
 
     private Ui() {}
 
@@ -84,9 +121,9 @@ public final class Ui {
     /** 液态玻璃：上浅下深的半透明白 + 细高光边。 */
     public static GradientDrawable glass(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFAFFFFFF, 0xE6F3F1FA});
+                dark ? new int[]{0xF21E1E25, 0xE00F0F13} : new int[]{0xFAFFFFFF, 0xE6F3F1FA});
         g.setCornerRadius(dp(c, radiusDp));
-        g.setStroke(Math.max(1, dp(c, 1)), 0x99FFFFFF);
+        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x22FFFFFF : 0x99FFFFFF);
         return g;
     }
 
