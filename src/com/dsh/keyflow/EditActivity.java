@@ -137,11 +137,15 @@ public class EditActivity extends Activity {
         hint.setPadding(0, Ui.dp(this, 14), 0, 0);
         hint.setLineSpacing(Ui.dp(this, 3), 1f);
 
-        if (kind != MapItem.KIND_VIEW) {
+        if (kind != MapItem.KIND_VIEW && kind != MapItem.KIND_WHEEL) {
             content.addView(Ui.section(this, "位置"));
             content.addView(positionCard());
             content.addView(Ui.section(this, "微调"));
             content.addView(fineCard());
+            content.addView(hint);
+        } else if (kind == MapItem.KIND_WHEEL) {
+            content.addView(Ui.section(this, "位置"));
+            content.addView(positionCard());
             content.addView(hint);
         } else if (item.vinput == 0) {
             content.addView(Ui.section(this, "位置"));

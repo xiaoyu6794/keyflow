@@ -456,8 +456,13 @@ public class OverlayService extends Service {
                 }
             }));
             if (mouse) {
-                card.addView(actionRow("▣", "接管鼠标", "点一下，移动鼠标转视角；返回键退出", new View.OnClickListener() {
-                    @Override public void onClick(View v) { startMouseCapture(); }
+                card.addView(actionRow("▣", mouseCaptured ? "取消接管" : "接管鼠标",
+                        mouseCaptured ? "鼠标正被键流接管，点一下还给系统" : "点一下，移动鼠标转视角",
+                        new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (mouseCaptured) stopMouseCapture();
+                        else startMouseCapture();
+                    }
                 }));
             }
         }
@@ -793,6 +798,20 @@ public class OverlayService extends Service {
         return null;
     }
 
+    private boolean mouseCaptured = false;
+
+    void stopMouseCapture() {
+        if (mousePad != null) {
+            try { mousePad.releasePointerCapture(); } catch (Throwable ignored) {}
+            try { mousePad.setPointerIcon(null); } catch (Throwable ignored) {}
+            remove(mousePad);
+            mousePad = null;
+        }
+        mouseCaptured = false;
+        Notif.toast(this, "已取消接管鼠标");
+        openPanel();
+    }
+
     /** 开一个可聚焦的小窗口承接指针捕获，之后鼠标移动就转视角。 */
     private void startMouseCapture() {
         MapItem v = findViewItem();
@@ -818,7 +837,9 @@ public class OverlayService extends Service {
                         mousePad.requestPointerCapture();
                         mousePad.setPointerIcon(android.view.PointerIcon.getSystemIcon(
                                 OverlayService.this, android.view.PointerIcon.TYPE_NULL));
-                        Notif.toast(OverlayService.this, "已接管鼠标：移动鼠标转视角，返回键退出");
+                        mousePad.setAlpha(0f);   // 接管后不再显示小圆块
+                        mouseCaptured = true;
+                        Notif.toast(OverlayService.this, "已接管鼠标：移动鼠标转视角");
                     } catch (Throwable t) {
                         Notif.toast(OverlayService.this, "这台设备不支持接管鼠标");
                     }

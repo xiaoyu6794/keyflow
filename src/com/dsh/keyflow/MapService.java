@@ -207,11 +207,19 @@ public class MapService extends AccessibilityService {
         CharSequence p = event.getPackageName();
         if (p == null) return;
         String s = p.toString();
-        if (s.length() == 0 || s.equals(getPackageName())) return;
+        if (s.length() == 0 || noisePkg(s) || s.equals(getPackageName())) return;
         boolean changed = !s.equals(lastPkg);
         lastPkg = s;
         Diag.lastFg = s;
         if (changed && OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(s);
+    }
+
+    /** 自己、系统界面这些不算"正在玩的游戏"。 */
+    static boolean noisePkg(String s) {
+        if (s == null || s.length() == 0) return true;
+        if (s.equals("android")) return true;
+        if (s.startsWith("com.android.systemui")) return true;
+        return false;
     }
 
     /** 当前前台包名，三层 fallback。 */
@@ -222,8 +230,7 @@ public class MapService extends AccessibilityService {
                 CharSequence p = root.getPackageName();
                 if (p != null && p.length() > 0) {
                     String s = p.toString();
-                    // 接管鼠标时焦点在自己窗口上，不能把自己当游戏
-                    if (!s.equals(getPackageName())) return s;
+                    if (!noisePkg(s)) return s;
                 }
             }
         } catch (Throwable ignored) {}
@@ -238,7 +245,7 @@ public class MapService extends AccessibilityService {
                         CharSequence p = r.getPackageName();
                         if (p != null && p.length() > 0) {
                             String s = p.toString();
-                            if (!s.equals(getPackageName())) return s;
+                            if (!noisePkg(s)) return s;
                         }
                     }
                 }
