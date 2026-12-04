@@ -417,7 +417,7 @@ public class AppKeysActivity extends Activity {
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
         col.addView(Ui.text(this, "防干扰", 15, Ui.INK, true));
-        TextView s = Ui.text(this, "中心轮盘和视野滑动同时按时，只响应先按住的那套；松开后立刻恢复", 10, Ui.SUB, false);
+        TextView s = Ui.text(this, "只对两边已识别的方向键生效：后按的那套接管，直到它全部松开，先按的才恢复响应", 10, Ui.SUB, false);
         s.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(s);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));

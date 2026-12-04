@@ -456,6 +456,7 @@ public class OverlayService extends Service {
             @Override public void onClick(View v) {
                 swView.setChecked(!swView.isChecked());
                 Cfg.setBool(OverlayService.this, "markers", swView.isChecked());
+                if (swView.isChecked()) Cfg.setBool(OverlayService.this, "marker_lock", true);
                 refreshMarkers();
             }
         });
@@ -1085,6 +1086,9 @@ public class OverlayService extends Service {
         }
         Cfg.upsert(this, item);
         if (MapService.I != null) MapService.I.reload();
+        if (Cfg.autoHideMarkers(this) && !Cfg.sp(this).getBoolean("marker_lock", false)) {
+            Cfg.setBool(this, "markers", false);
+        }
         closeCross();
         refreshAll();
         if (item.kind == MapItem.KIND_WHEEL) {
@@ -1162,10 +1166,10 @@ public class OverlayService extends Service {
         });
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
-        card.setPadding(dp(20), dp(18), dp(20), dp(16));
+        card.setBackground(round(0xFFFFFFFF, 20, 0, 0));
+        card.setPadding(dp(16), dp(14), dp(16), dp(12));
         card.setClickable(true);
-        card.addView(label("新增键位", 18, 0xFF17171C, true));
+        card.addView(label("新增键位", 16, 0xFF17171C, true));
         TextView s = label("先选一种添加方式", 11.5f, 0xFF8A8A98, false);
         s.setPadding(0, dp(4), 0, dp(12));
         card.addView(s);
@@ -1207,9 +1211,9 @@ public class OverlayService extends Service {
         clp2.topMargin = dp(6);
         card.addView(cancel, clp2);
 
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        clp.leftMargin = dp(14);
-        clp.rightMargin = dp(14);
+        int cw = Math.min(dp(320), sw - dp(40));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cw, -2,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         clp.bottomMargin = dp(18);
         root.addView(card, clp);
         sheet = root;
@@ -1226,10 +1230,10 @@ public class OverlayService extends Service {
     private LinearLayout choiceRow(String title, String sub) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setBackground(round(0xFFF6F5FC, 14, 0xFFE2DFF0, 1));
-        row.setPadding(dp(16), dp(12), dp(16), dp(12));
-        row.addView(label(title, 16, 0xFF17171C, true));
-        TextView t = label(sub, 10.5f, 0xFF8A8A98, false);
+        row.setBackground(round(0xFFF6F5FC, 12, 0xFFE2DFF0, 1));
+        row.setPadding(dp(14), dp(9), dp(14), dp(9));
+        row.addView(label(title, 14, 0xFF17171C, true));
+        TextView t = label(sub, 10, 0xFF8A8A98, false);
         t.setPadding(0, dp(3), 0, 0);
         row.addView(t);
         return row;

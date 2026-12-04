@@ -314,13 +314,6 @@ public class MapService extends AccessibilityService {
                 }
                 Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
             }
-            if (d > 0 && Cfg.antiOn(this)) {
-                MapItem other = src == 1 ? wl : vw;
-                if (other != null && sourceHeld(other)) {
-                    Diag.add("防干扰：忽略另一套方向键");
-                    return true;
-                }
-            }
             if (d > 0) {
                 if (it == null) {
                     it = new MapItem();
@@ -331,7 +324,14 @@ public class MapService extends AccessibilityService {
                 down.put(code, it);
                 Diag.downs++;
                 dirSrc = src;
-                dirItems[d] = it;
+                if (Cfg.antiOn(this)) {
+                    activeSrc = src;        // 后按的接管
+                    MapItem[] arr = src == 1 ? vDirItems : dirItems;
+                    arr[d] = it;
+                    dirSrcOf.put(code, src);
+                } else {
+                    dirItems[d] = it;
+                }
                 applyDirs();
                 return true;
             }
@@ -348,9 +348,20 @@ public class MapService extends AccessibilityService {
             Diag.ups++;
             stopRepeat(code);
             if (it.dir > 0) {
-                MapItem remain = null;
-                for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
-                dirItems[it.dir] = remain;
+                if (Cfg.antiOn(this)) {
+                    Integer s = dirSrcOf.remove(code);
+                    MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
+                    MapItem[] other = arr == vDirItems ? dirItems : vDirItems;
+                    MapItem remain = null;
+                    for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
+                    arr[it.dir] = remain;
+                    // 当前这套松完了、另一套还按着 → 交还给另一套
+                    if (!hasDir(arr) && hasDir(other)) activeSrc = (arr == vDirItems) ? 0 : 1;
+                } else {
+                    MapItem remain = null;
+                    for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
+                    dirItems[it.dir] = remain;
+                }
                 applyDirs();
             } else if (it.mode == MapItem.MODE_HOLD && inj != null) {
                 inj.release(it.id);
@@ -456,6 +467,11 @@ public class MapService extends AccessibilityService {
         return null;
     }
 
+    private boolean hasDir(MapItem[] arr) {
+        for (int i = 1; i < arr.length; i++) if (arr[i] != null) return true;
+        return false;
+    }
+
     /** 这套配置的四个方向键里，有没有正按着的。 */
     private boolean sourceHeld(MapItem cfg) {
         if (cfg == null) return false;
@@ -522,19 +538,22 @@ public class MapService extends AccessibilityService {
 
     private void applyDirs() {
         if (inj == null) return;
+        boolean anti = Cfg.antiOn(this);
+        MapItem[] arr = (anti && activeSrc == 1) ? vDirItems : dirItems;
+        boolean viewOn = anti ? (activeSrc == 1) : (dirSrc == 1);
         MapItem view = viewItem();
-        if (view != null && dirSrc == 1) {
-            int vdx = (dirItems[4] != null ? 1 : 0) - (dirItems[3] != null ? 1 : 0);
-            int vdy = (dirItems[2] != null ? 1 : 0) - (dirItems[1] != null ? 1 : 0);
+        if (view != null && viewOn) {
+            int vdx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
+            int vdy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
             applyView(view, vdx, vdy);
             return;
         }
-        MapItem up = usable(dirItems[1]);
-        MapItem dn = usable(dirItems[2]);
-        MapItem left = usable(dirItems[3]);
-        MapItem right = usable(dirItems[4]);
-        int dx = (dirItems[4] != null ? 1 : 0) - (dirItems[3] != null ? 1 : 0);
-        int dy = (dirItems[2] != null ? 1 : 0) - (dirItems[1] != null ? 1 : 0);
+        MapItem up = usable(arr[1]);
+        MapItem dn = usable(arr[2]);
+        MapItem left = usable(arr[3]);
+        MapItem right = usable(arr[4]);
+        int dx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
+        int dy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
         if (dx == 0 && dy == 0) {
             if (joyDown) {
                 inj.release(JOY_ID);
@@ -703,7 +722,9 @@ public class MapService extends AccessibilityService {
         repeaters.clear();
         down.clear();
         keyDown.clear();
-        for (int i = 0; i < dirItems.length; i++) dirItems[i] = null;
+        for (int i = 0; i < dirItems.length; i++) { dirItems[i] = null; vDirItems[i] = null; }
+        dirSrcOf.clear();
+        activeSrc = 0;
         joyDown = false;
         joyTouching = false;
         h.removeCallbacks(viewTick);
