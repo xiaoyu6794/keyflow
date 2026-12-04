@@ -137,8 +137,11 @@ public class MainActivity extends Activity {
             navLabels.add(tv);
         }
         navBox.addView(nav, new FrameLayout.LayoutParams(-1, -1));
-        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 62), Gravity.BOTTOM);
-        nlp.setMargins(Ui.dp(this, 28), 0, Ui.dp(this, 28), Ui.dp(this, 18));
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int navW = Math.min(Ui.dp(this, 620), screenW - Ui.dp(this, 56));
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(navW, Ui.dp(this, 64),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        nlp.bottomMargin = Ui.dp(this, 20);
         root.addView(navBox, nlp);
         return root;
     }
