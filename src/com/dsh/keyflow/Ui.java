@@ -174,7 +174,7 @@ public final class Ui {
     /** 开关：关灰色、开微信绿。 */
     public static void tintSwitch(Switch s) {
         Context c = s.getContext();
-        int trackH = dp(c, 36);
+        int trackH = dp(c, 28);
 
         GradientDrawable on = new GradientDrawable();
         on.setCornerRadius(trackH / 2f);
@@ -186,13 +186,13 @@ public final class Ui {
         android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
         track.addState(new int[]{android.R.attr.state_checked}, on);
         track.addState(new int[]{}, off);
-        track.setBounds(0, 0, dp(c, 66), trackH);
+        track.setBounds(0, 0, dp(c, 52), trackH);
 
         s.setShowText(false);
         s.setTrackDrawable(track);
-        s.setThumbDrawable(new Thumb(c, 36, 4));
-        s.setSwitchMinWidth(dp(c, 66));
-        s.setMinimumWidth(dp(c, 66));
+        s.setThumbDrawable(new Thumb(c, 28, 3));
+        s.setSwitchMinWidth(dp(c, 52));
+        s.setMinimumWidth(dp(c, 52));
         s.setMinimumHeight(trackH);
         s.setThumbTextPadding(0);
         s.setSwitchPadding(dp(c, 8));
