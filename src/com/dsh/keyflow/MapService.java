@@ -208,10 +208,12 @@ public class MapService extends AccessibilityService {
         if (p == null) return;
         String s = p.toString();
         if (s.length() == 0 || noisePkg(s) || s.equals(getPackageName())) return;
-        boolean changed = !s.equals(lastPkg);
-        lastPkg = s;
-        Diag.lastFg = s;
-        if (changed && OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(s);
+        String prev = lastPkg;
+        String ok = pickFg(s);
+        if (ok == null || ok.length() == 0) return;
+        boolean changed = !ok.equals(prev);
+        Diag.lastFg = ok;
+        if (changed && OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(ok);
     }
 
     /** 自己、系统界面这些不算"正在玩的游戏"。 */
@@ -223,6 +225,29 @@ public class MapService extends AccessibilityService {
         return false;
     }
 
+    private boolean hasConfig(String pkg) {
+        if (pkg == null || pkg.length() == 0) return false;
+        for (MapItem m : items) {
+            if (m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) {
+                if (m.matches(pkg)) return true;
+                continue;
+            }
+            if (m.matches(pkg)) return true;
+        }
+        return false;
+    }
+
+    /** 只认"有配置的应用"：输入法、游戏助手、系统弹窗都不改变当前应用。 */
+    private String pickFg(String candidate) {
+        if (candidate == null || candidate.length() == 0) return lastPkg;
+        if (noisePkg(candidate)) return lastPkg;
+        if (hasConfig(candidate)) {
+            lastPkg = candidate;
+            return candidate;
+        }
+        return lastPkg;
+    }
+
     /** 当前前台包名，三层 fallback。 */
     public String foreground() {
         try {
@@ -231,7 +256,8 @@ public class MapService extends AccessibilityService {
                 CharSequence p = root.getPackageName();
                 if (p != null && p.length() > 0) {
                     String s = p.toString();
-                    if (!noisePkg(s)) return s;
+                    String ok = pickFg(s);
+                    if (ok != null && ok.length() > 0) return ok;
                 }
             }
         } catch (Throwable ignored) {}
@@ -246,7 +272,8 @@ public class MapService extends AccessibilityService {
                         CharSequence p = r.getPackageName();
                         if (p != null && p.length() > 0) {
                             String s = p.toString();
-                            if (!noisePkg(s)) return s;
+                            String ok = pickFg(s);
+                    if (ok != null && ok.length() > 0) return ok;
                         }
                     }
                 }
