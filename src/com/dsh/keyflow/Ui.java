@@ -175,7 +175,7 @@ public final class Ui {
     public static void tintSwitch(Switch s) {
         Context c = s.getContext();
         int trackH = dp(c, 30);
-        int thumbD = dp(c, 26);
+        int thumbD = dp(c, 22);
 
         GradientDrawable on = new GradientDrawable();
         on.setCornerRadius(trackH / 2f);
@@ -195,7 +195,7 @@ public final class Ui {
         thumb.setSize(thumbD, thumbD);
 
         android.graphics.drawable.InsetDrawable in = new android.graphics.drawable.InsetDrawable(thumb,
-                dp(c, 2), dp(c, 2), dp(c, 2), dp(c, 2));
+                dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
         in.setBounds(0, 0, trackH, trackH);
 
         s.setShowText(false);

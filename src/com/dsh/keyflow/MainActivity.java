@@ -452,7 +452,7 @@ public class MainActivity extends Activity {
         } else {
             pad = Ui.sidePad(this);
         }
-        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 340));
+        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 110));
     }
 
     private void header(LinearLayout into, String title, String sub) {
