@@ -144,11 +144,25 @@ public final class Ui {
         s.setTrackTintList(new ColorStateList(states, new int[]{0x5507C160, 0x33000000}));
     }
 
+    /** 把颜色往白色提亮，用来做顶面高光。 */
+    public static int lighten(int color, float f) {
+        int a = (color >>> 24) & 0xFF;
+        int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
+        r = (int) (r + (255 - r) * f);
+        g = (int) (g + (255 - g) * f);
+        b = (int) (b + (255 - b) * f);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
     public static TextView keyBadge(Context c, String s, int color, int sizeDp, float sp) {
         TextView t = text(c, s, sp, Color.WHITE, true);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
-        t.setBackground(round(color, sizeDp * 0.3f, c, 0, 0));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{lighten(color, 0.30f), color});
+        g.setCornerRadius(dp(c, sizeDp * 0.3f));
+        g.setStroke(Math.max(1, dp(c, 1)), 0x77FFFFFF);
+        t.setBackground(g);
         t.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
         return t;
     }

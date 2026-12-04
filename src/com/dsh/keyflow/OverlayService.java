@@ -583,10 +583,21 @@ public class OverlayService extends Service {
         panel = shell;
         panelLp = lp(width, h, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        int px = bubbleLp.x + bubbleLp.width + dp(8);
-        if (px + width > sw - dp(8)) px = bubbleLp.x - width - dp(8);
+        int bx = bubbleLp.x, by = bubbleLp.y, bw = bubbleLp.width, bh = bubbleLp.height;
+        int right = bx + bw + dp(10);
+        int left = bx - width - dp(10);
+        int px, py = by;
+        if (right + width <= sw - dp(8)) {
+            px = right;
+        } else if (left >= dp(8)) {
+            px = left;
+        } else {
+            // 两侧都放不下：放到球的下面或上面，水平对齐球心，保证不压住球
+            px = bx + bw / 2 - width / 2;
+            if (by + bh + dp(10) + h <= sh - dp(8)) py = by + bh + dp(10);
+            else py = by - h - dp(10);
+        }
         px = Cfg.clamp(px, dp(8), Math.max(dp(8), sw - width - dp(8)));
-        int py = bubbleLp.y;
         panelLp.x = px;
         panelLp.y = Cfg.clamp(py, dp(8), Math.max(dp(8), sh - h - dp(8)));
         try {
@@ -764,7 +775,14 @@ public class OverlayService extends Service {
         TextView key = label(joy ? "摇" : m.title(), 12, 0xFFFFFFFF, true);
         key.setGravity(Gravity.CENTER);
         key.setSingleLine(true);
-        key.setBackground(round(joy ? 0xFF3D5AFE : (m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode)), 9, 0, 0));
+        // 顶面高光 + 细亮边
+        android.graphics.drawable.GradientDrawable kg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Ui.lighten(joy ? 0xFF3D5AFE : (m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode)), 0.30f),
+                        (joy ? 0xFF3D5AFE : (m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode)))});
+        kg.setCornerRadius(dp(9));
+        kg.setStroke(Math.max(1, dp(1)), 0x77FFFFFF);
+        key.setBackground(kg);
         row.addView(key, new LinearLayout.LayoutParams(dp(38), dp(32)));
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);

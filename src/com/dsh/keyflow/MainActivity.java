@@ -21,6 +21,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -88,8 +89,11 @@ public class MainActivity extends Activity {
         render();
     }
 
+    private FrameLayout navBox;
+    private View navIndicator;
+
     private View buildRoot() {
-        LinearLayout root = Ui.col(this);
+        FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Ui.BG);
 
         ScrollView sc = new ScrollView(this);
@@ -97,18 +101,20 @@ public class MainActivity extends Activity {
         sc.setClipToPadding(false);
         content = Ui.col(this);
         int pad = Ui.sidePad(this);
-        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 30));
+        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 120));
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
-        root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.addView(sc, new FrameLayout.LayoutParams(-1, -1));
 
-        LinearLayout navWrap = Ui.row(this);
-        navWrap.setGravity(Gravity.CENTER);
-        navWrap.setPadding(Ui.dp(this, 22), 0, Ui.dp(this, 22), Ui.dp(this, 16));
+        navBox = new FrameLayout(this);
+        navBox.setBackground(Ui.glass(this, 30));
+        navBox.setElevation(Ui.dp(this, 10));
+        navIndicator = new View(this);
+        navIndicator.setBackground(Ui.round(0x30FFFFFF, 24, this, 0x55FFFFFF, 1));
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Ui.dp(this, 10), -1);
+        ilp.setMargins(Ui.dp(this, 6), Ui.dp(this, 5), Ui.dp(this, 6), Ui.dp(this, 5));
+        navBox.addView(navIndicator, ilp);
 
         nav = Ui.row(this);
-        nav.setBackground(Ui.glass(this, 26));
-        nav.setElevation(Ui.dp(this, 8));
-        nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
         String[] names = {"键位", "悬浮窗", "设置"};
         int[] icons = {Ico.GRID, Ico.TARGET, Ico.SLIDERS};
         for (int i = 0; i < 3; i++) {
@@ -125,13 +131,15 @@ public class MainActivity extends Activity {
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { tab = idx; render(); }
             });
-            nav.addView(item, new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 1));
+            nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
             navItems.add(item);
             navIcons.add(ic);
             navLabels.add(tv);
         }
-        navWrap.addView(nav, new LinearLayout.LayoutParams(-1, -2));
-        root.addView(navWrap, new LinearLayout.LayoutParams(-1, -2));
+        navBox.addView(nav, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 62), Gravity.BOTTOM);
+        nlp.setMargins(Ui.dp(this, 28), 0, Ui.dp(this, 28), Ui.dp(this, 18));
+        root.addView(navBox, nlp);
         return root;
     }
 
@@ -141,6 +149,25 @@ public class MainActivity extends Activity {
             navIcons.get(i).color(on ? Ui.ACCENT : 0xFF9C99AF);
             navLabels.get(i).setTextColor(on ? Ui.ACCENT : 0xFF9C99AF);
             navLabels.get(i).setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+        if (navIndicator != null && nav != null) {
+            navIndicator.post(new Runnable() {
+                @Override public void run() {
+                    int total = nav.getWidth();
+                    if (total <= 0 || navItems.isEmpty()) return;
+                    int gap = Ui.dp(MainActivity.this, 12);
+                    int w = (total - gap) / navItems.size();
+                    ViewGroup.LayoutParams lp = navIndicator.getLayoutParams();
+                    if (lp.width != w) {
+                        lp.width = w;
+                        navIndicator.setLayoutParams(lp);
+                    }
+                    navIndicator.animate().translationX((float) tab * w)
+                            .setDuration(280)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                            .start();
+                }
+            });
         }
     }
 
