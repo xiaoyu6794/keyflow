@@ -29,8 +29,8 @@ public final class Cfg {
     public static int scanMs(Context c) { return clamp(sp(c).getInt("st_scan_ms", 150), 50, 1000); }
     public static boolean timeoutOn(Context c) { return sp(c).getBoolean("st_timeout", false); }
     public static int timeoutMs(Context c) { return clamp(sp(c).getInt("st_timeout_ms", 5000), 1000, 30000); }
-    public static boolean cleanOn(Context c) { return sp(c).getBoolean("st_clean", false); }
-    public static int cleanGapMs(Context c) { return clamp(sp(c).getInt("st_clean_ms", 24), 8, 80); }
+    public static boolean cleanOn(Context c) { return sp(c).getBoolean("st_clean", true); }
+    public static int cleanGapMs(Context c) { return clamp(sp(c).getInt("st_clean_ms", 16), 8, 80); }
     public static boolean debounceOn(Context c) { return sp(c).getBoolean("st_db", true); }
     public static int debounceMs(Context c) { return clamp(sp(c).getInt("st_db_ms", 40), 0, 300); }
     public static int holdStyle(Context c) { return sp(c).getInt("hold_style", 0); }

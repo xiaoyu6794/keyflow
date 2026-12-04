@@ -24,6 +24,8 @@ public class MapService extends AccessibilityService {
 
     public static volatile MapService I;
     public static volatile KeyCapture capture;
+    /** 连续捕获：悬浮窗「连续配置」时，每按一个键都会回调，直到置空。 */
+    public static volatile KeyCapture liveCapture;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<Integer, MapItem> down = new LinkedHashMap<>();
@@ -265,6 +267,11 @@ public class MapService extends AccessibilityService {
             if (cap != null && event.getRepeatCount() == 0) {
                 capture = null;
                 try { cap.onCaptured(code); } catch (Throwable ignored) {}
+                return true;
+            }
+            KeyCapture live = liveCapture;
+            if (live != null && event.getRepeatCount() == 0) {
+                try { live.onCaptured(code); } catch (Throwable ignored) {}
                 return true;
             }
             Diag.key(code, "");

@@ -145,6 +145,10 @@ public class OverlayService extends Service {
         Diag.add("悬浮球关闭");
         Cfg.setBool(this, "overlay_on", false);
         if (MapService.capture != null) MapService.capture = null;
+        MapService.liveCapture = null;
+        remove(multi); multi = null;
+        multiCanvas = null;
+        chips.clear();
         remove(bubble); bubble = null;
         remove(panel); panel = null;
         remove(cross); cross = null;
@@ -377,8 +381,8 @@ public class OverlayService extends Service {
         dlp.topMargin = dp(6); dlp.bottomMargin = dp(4);
         card.addView(div, dlp);
 
-        card.addView(actionRow("＋", "新增键位", "按一个键，接着定位", new View.OnClickListener() {
-            @Override public void onClick(View v) { startCapture(); }
+        card.addView(actionRow("＋", "新增键位", "单键 / 连续，两种方式", new View.OnClickListener() {
+            @Override public void onClick(View v) { showAddChoiceSheet(); }
         }));
 
         final Switch swView = new Switch(this);
@@ -402,6 +406,13 @@ public class OverlayService extends Service {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
                 closePanel();
+            }
+        }));
+
+        card.addView(actionRow("⟲", "复位：松开全部", "卡键时点一下，清掉屏幕上的手指", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (MapService.I != null) MapService.I.releaseAll();
+                Notif.toast(OverlayService.this, "已松开全部手指");
             }
         }));
 
@@ -783,11 +794,6 @@ public class OverlayService extends Service {
         }
         Diag.add("定位保存 " + item.title() + " -> " + x + "," + y);
         pendingId = -1;
-        if (item.kind == MapItem.KIND_KEY && MapService.I != null) {
-            h.postDelayed(new Runnable() {
-                @Override public void run() { startCapture(); }
-            }, 700);
-        }
     }
 
     private void closeCross() {
@@ -842,6 +848,278 @@ public class OverlayService extends Service {
         closePanel();
         startPositioning(m.id);
         Notif.toast(this, "摇杆已添加，半径可在键流里调");
+    }
+
+    // ---------------- 新增键位：单独 / 连续 ----------------
+
+    private void showAddChoiceSheet() {
+        closePanel();
+        closeSheet();
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x88000000);
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); }
+        });
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
+        card.setPadding(dp(20), dp(18), dp(20), dp(16));
+        card.setClickable(true);
+        card.addView(label("新增键位", 18, 0xFF17171C, true));
+        TextView s = label("先选一种添加方式", 11.5f, 0xFF8A8A98, false);
+        s.setPadding(0, dp(4), 0, dp(12));
+        card.addView(s);
+
+        LinearLayout one = choiceRow("单独配置", "只配置一个键位");
+        one.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); startCapture(); }
+        });
+        card.addView(one, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout many = choiceRow("连续配置", "一次配置多个键位");
+        many.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); startMultiCapture(); }
+        });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+        mlp.topMargin = dp(10);
+        card.addView(many, mlp);
+
+        TextView cancel = sheetRow("取消", 0xFF6E6E7A, new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); }
+        });
+        LinearLayout.LayoutParams clp2 = new LinearLayout.LayoutParams(-1, -2);
+        clp2.topMargin = dp(6);
+        card.addView(cancel, clp2);
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        clp.leftMargin = dp(14);
+        clp.rightMargin = dp(14);
+        clp.bottomMargin = dp(18);
+        root.addView(card, clp);
+        sheet = root;
+        sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        try {
+            wm.addView(sheet, sheetLp);
+        } catch (Throwable e) {
+            sheet = null;
+        }
+    }
+
+    private LinearLayout choiceRow(String title, String sub) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackground(round(0xFFF6F5FC, 14, 0xFFE2DFF0, 1));
+        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.addView(label(title, 16, 0xFF17171C, true));
+        TextView t = label(sub, 10.5f, 0xFF8A8A98, false);
+        t.setPadding(0, dp(3), 0, 0);
+        row.addView(t);
+        return row;
+    }
+
+    private static final class Chip {
+        int code;
+        TextView view;
+    }
+
+    private View multi;
+    private FrameLayout multiCanvas;
+    private final List<Chip> chips = new ArrayList<>();
+
+    private void startMultiCapture() {
+        if (MapService.I == null) {
+            Notif.toast(this, "无障碍服务未开启");
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (Throwable ignored) {}
+            return;
+        }
+        closePanel();
+        closeCross();
+        chips.clear();
+
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x44000000);
+
+        LinearLayout hint = new LinearLayout(this);
+        hint.setOrientation(LinearLayout.VERTICAL);
+        hint.setBackground(round(0xCC151520, 14, 0x26FFFFFF, 0));
+        hint.setPadding(dp(14), dp(8), dp(14), dp(8));
+        hint.addView(label("连续配置", 13, 0xFFFFFFFF, true));
+        hint.addView(label("按键加入 · 拖动摆放 · 长按删除", 10, 0xFFC9C6DC, false));
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        hlp.topMargin = dp(10);
+        root.addView(hint, hlp);
+
+        FrameLayout canvas = new FrameLayout(this);
+        root.addView(canvas, new FrameLayout.LayoutParams(-1, -1));
+        multiCanvas = canvas;
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(round(0xE6151520, 18, 0x33FFFFFF, 0));
+        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
+        TextView cancel = label("取消", 14, 0xFFE4E1F2, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(round(0x24FFFFFF, 12, 0, 0));
+        TextView save = label("保存", 14, 0xFFFFFFFF, true);
+        save.setGravity(Gravity.CENTER);
+        save.setBackground(round(0xFF3D5AFE, 12, 0, 0));
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(44), 1);
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(44), 2);
+        c2.leftMargin = dp(8);
+        bar.addView(cancel, c1);
+        bar.addView(save, c2);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        blp.leftMargin = dp(14);
+        blp.rightMargin = dp(14);
+        blp.bottomMargin = dp(16);
+        root.addView(bar, blp);
+
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { stopMulti(); }
+        });
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { saveMulti(); }
+        });
+
+        multi = root;
+        MapService.liveCapture = new MapService.KeyCapture() {
+            @Override public void onCaptured(final int code) {
+                h.post(new Runnable() {
+                    @Override public void run() { if (multi != null) addChip(code); }
+                });
+            }
+        };
+        try {
+            wm.addView(root, lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS));
+        } catch (Throwable t) {
+            multi = null;
+            MapService.liveCapture = null;
+            Diag.add("连续配置面板失败 " + t);
+            Notif.toast(this, "面板显示失败");
+            return;
+        }
+        Diag.add("连续配置开始");
+    }
+
+    private void addChip(int code) {
+        if (code == KeyEvent.KEYCODE_BACK) {
+            stopMulti();
+            return;
+        }
+        for (Chip c : chips) if (c.code == code) return;
+
+        final Chip c = new Chip();
+        c.code = code;
+        final TextView v = label(Keys.name(code), 12, 0xFF17171C, true);
+        v.setGravity(Gravity.CENTER);
+        v.setBackground(round(0xFFFFFFFF, 12, 0xFFC9C5E2, 1));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(60), dp(44));
+        int cols = Math.max(4, sw / dp(68));
+        int index = chips.size();
+        lp.leftMargin = dp(10) + (index % cols) * dp(68);
+        lp.topMargin = dp(56) + (index / cols) * dp(52);
+        v.setLayoutParams(lp);
+        c.view = v;
+        chips.add(c);
+
+        v.setOnTouchListener(new View.OnTouchListener() {
+            float downX, downY;
+            int startX, startY;
+            boolean moved;
+            final Runnable del = new Runnable() {
+                @Override public void run() { removeChip(c); }
+            };
+            @Override public boolean onTouch(View view, MotionEvent e) {
+                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) view.getLayoutParams();
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        startX = p.leftMargin;
+                        startY = p.topMargin;
+                        moved = false;
+                        h.postDelayed(del, 700);
+                        view.setAlpha(0.75f);
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = e.getRawX() - downX;
+                        float dy = e.getRawY() - downY;
+                        if (!moved && Math.hypot(dx, dy) > dp(6)) {
+                            moved = true;
+                            h.removeCallbacks(del);
+                        }
+                        if (moved) {
+                            p.leftMargin = Cfg.clamp(startX + (int) dx, 0, Math.max(0, sw - p.width));
+                            p.topMargin = Cfg.clamp(startY + (int) dy, 0, Math.max(0, sh - p.height));
+                            view.setLayoutParams(p);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        h.removeCallbacks(del);
+                        view.setAlpha(1f);
+                        return true;
+                }
+                return false;
+            }
+        });
+        multiCanvas.addView(v);
+    }
+
+    private void removeChip(Chip c) {
+        chips.remove(c);
+        if (multiCanvas != null) multiCanvas.removeView(c.view);
+        Notif.toast(this, Keys.name(c.code) + " 已移除");
+    }
+
+    private void saveMulti() {
+        if (chips.isEmpty()) {
+            Notif.toast(this, "还没有按键");
+            return;
+        }
+        String fg = MapService.fgStatic();
+        int n = 0;
+        for (Chip c : chips) {
+            MapItem m = new MapItem();
+            m.id = Cfg.nextId(this);
+            m.keyCode = c.code;
+            m.mode = MapItem.MODE_HOLD;
+            if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) {
+                m.pkgs = fg;
+                m.layout = Cfg.activeLayout(this, fg);
+            }
+            int[] loc = new int[2];
+            c.view.getLocationOnScreen(loc);
+            m.x = loc[0] + c.view.getWidth() / 2;
+            m.y = loc[1] + c.view.getHeight() / 2;
+            m.screenW = sw;
+            m.screenH = sh;
+            Cfg.upsert(this, m);
+            n++;
+        }
+        if (MapService.I != null) MapService.I.reload();
+        stopMulti();
+        refreshAll();
+        Notif.toast(this, "已添加 " + n + " 个键位，可到键流里改模式");
+        Diag.add("连续配置保存 " + n + " 个");
+    }
+
+    private void stopMulti() {
+        MapService.liveCapture = null;
+        if (multi != null) {
+            remove(multi);
+            multi = null;
+        }
+        multiCanvas = null;
+        chips.clear();
+        refreshMarkers();
     }
 
     private void startCapture() {
@@ -1056,6 +1334,7 @@ public class OverlayService extends Service {
                 if (MapService.I != null) MapService.I.reload();
                 closeSheet();
                 refreshAll();
+                if (panel != null) openPanel();
                 Notif.toast(OverlayService.this, name + " 已删除");
             }
         }));

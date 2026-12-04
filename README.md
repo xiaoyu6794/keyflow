@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-2.4-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.5-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,13 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.5 更新
+
+- **新增键位分两种**：单独配置（只配一个）/ 连续配置（按一堆键，屏幕上按顺序出现按键块，拖动摆位、长按删除、一次保存）。
+- 长按删除后面板立即刷新。
+- 悬浮球面板加「复位：松开全部」。
+- 卡键策略五「干净重建」默认开启：加按键时先正常抬起再按下，避免 Flash/AIR 游戏把 CANCEL 当成没抬手（代价是按住中的技能会被打断一瞬）。
 
 ## v2.4 更新
 
