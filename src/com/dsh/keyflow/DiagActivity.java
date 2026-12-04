@@ -12,25 +12,41 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-/** 诊断页：服务状态、按键码、注入结果，以及触摸测试区。 */
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+
+/** 诊断页：键盘/手柄按键实时高亮、外设列表、服务状态、触摸测试和日志。 */
 public class DiagActivity extends Activity {
     private TextView status;
     private TextView log;
     private TextView touchLog;
+    private LinearLayout devBox;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final StringBuilder events = new StringBuilder();
     private Pad pad;
 
+    private final LinkedHashMap<Integer, TextView> keyViews = new LinkedHashMap<>();
+    private final LinkedHashMap<Integer, TextView> padViews = new LinkedHashMap<>();
+    private final HashSet<Integer> lit = new HashSet<>();
+    private int ticks = 0;
+
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            update();
-            h.postDelayed(this, 700);
+            paintKeys();
+            ticks++;
+            if (ticks % 5 == 0) update();
+            if (ticks % 20 == 0) fillDevices();
+            h.postDelayed(this, 120);
         }
     };
 
@@ -84,6 +100,18 @@ public class DiagActivity extends Activity {
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        content.addView(Ui.section(this, "键盘"));
+        content.addView(keyboardCard());
+
+        content.addView(Ui.section(this, "手柄"));
+        content.addView(gamepadCard());
+
+        content.addView(Ui.section(this, "外设"));
+        LinearLayout devCard = Ui.card(this);
+        devBox = Ui.col(this);
+        devCard.addView(devBox);
+        content.addView(devCard);
+
         content.addView(Ui.section(this, "状态"));
         LinearLayout st = Ui.card(this);
         status = Ui.text(this, "读取中…", 11.5f, Ui.INK, false);
@@ -98,7 +126,7 @@ public class DiagActivity extends Activity {
         tip.setLineSpacing(Ui.dp(this, 3), 1f);
         test.addView(tip);
         pad = new Pad(this);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 150));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 130));
         plp.topMargin = Ui.dp(this, 10);
         test.addView(pad, plp);
         LinearLayout btns = Ui.row(this);
@@ -137,6 +165,155 @@ public class DiagActivity extends Activity {
         content.addView(lg);
 
         return root;
+    }
+
+    private LinearLayout keyboardCard() {
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
+
+        int[] d1 = {KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4,
+                KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8,
+                KeyEvent.KEYCODE_9, KeyEvent.KEYCODE_0};
+        String[] l1 = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
+        addRow(card, d1, l1, keyViews);
+
+        addLetters(card, "QWERTYUIOP");
+        addLetters(card, "ASDFGHJKL");
+        addLetters(card, "ZXCVBNM");
+
+        int[] d5 = {KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SPACE,
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_CTRL_LEFT,
+                KeyEvent.KEYCODE_ALT_LEFT};
+        String[] l5 = {"Tab", "Shift", "空格", "回车", "Esc", "Ctrl", "Alt"};
+        addRow(card, d5, l5, keyViews);
+
+        int[] d6 = {KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT};
+        String[] l6 = {"↑", "↓", "←", "→"};
+        addRow(card, d6, l6, keyViews);
+
+        TextView hint = Ui.text(this, "按下键盘上的键，对应的方块会变深蓝；松开会恢复。", 9.5f, Ui.FAINT, false);
+        hint.setPadding(0, Ui.dp(this, 6), 0, 0);
+        card.addView(hint);
+        return card;
+    }
+
+    private LinearLayout gamepadCard() {
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
+
+        int[] d1 = {KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X,
+                KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
+                KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2};
+        String[] l1 = {"A", "B", "X", "Y", "L1", "R1", "L2", "R2"};
+        addRow(card, d1, l1, padViews);
+
+        int[] d2 = {KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
+                KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT};
+        String[] l2 = {"L3", "R3", "Start", "Select"};
+        addRow(card, d2, l2, padViews);
+
+        TextView hint = Ui.text(this, "蓝牙手柄的按键也会被拦截；这里能看到它到底有没有把按下/抬起传上来。", 9.5f, Ui.FAINT, false);
+        hint.setPadding(0, Ui.dp(this, 6), 0, 0);
+        card.addView(hint);
+        return card;
+    }
+
+    private void addLetters(LinearLayout card, String letters) {
+        int n = letters.length();
+        int[] codes = new int[n];
+        String[] labels = new String[n];
+        for (int i = 0; i < n; i++) {
+            char ch = letters.charAt(i);
+            codes[i] = KeyEvent.KEYCODE_A + (ch - 'A');
+            labels[i] = String.valueOf(ch);
+        }
+        addRow(card, codes, labels, keyViews);
+    }
+
+    private void addRow(LinearLayout card, int[] codes, String[] labels,
+                        LinkedHashMap<Integer, TextView> into) {
+        LinearLayout row = Ui.row(this);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.topMargin = Ui.dp(this, 4);
+        row.setLayoutParams(rlp);
+        for (int i = 0; i < codes.length; i++) {
+            TextView t = Ui.text(this, labels[i], 9.5f, Ui.SUB, true);
+            t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            t.setBackground(Ui.round(0xFFF3F1FA, 7, this, 0, 0));
+            LinearLayout.LayoutParams lp =
+                    new LinearLayout.LayoutParams(0, Ui.dp(this, 30), 1f);
+            lp.rightMargin = Ui.dp(this, 3);
+            row.addView(t, lp);
+            into.put(codes[i], t);
+        }
+        card.addView(row);
+    }
+
+    private void paintKeys() {
+        MapService s = MapService.I;
+        HashSet<Integer> on = new HashSet<>();
+        if (s != null) {
+            try {
+                List<Integer> ks = s.pressedKeys();
+                if (ks != null) on.addAll(ks);
+            } catch (Throwable ignored) {}
+        }
+        if (on.equals(lit) && !keyViews.isEmpty()) return;
+        lit.clear();
+        lit.addAll(on);
+        paint(keyViews, on);
+        paint(padViews, on);
+    }
+
+    private void paint(LinkedHashMap<Integer, TextView> map, HashSet<Integer> on) {
+        for (Integer code : map.keySet()) {
+            TextView t = map.get(code);
+            if (t == null) continue;
+            boolean down = on.contains(code);
+            t.setTextColor(down ? Color.WHITE : Ui.SUB);
+            t.setBackground(Ui.round(down ? 0xFF2F49E0 : 0xFFF3F1FA, 7, this, 0, 0));
+        }
+    }
+
+    private void fillDevices() {
+        if (devBox == null) return;
+        devBox.removeAllViews();
+        int n = 0;
+        try {
+            android.hardware.input.InputManager im =
+                    (android.hardware.input.InputManager) getSystemService(Context.INPUT_SERVICE);
+            if (im != null) {
+                for (int id : im.getInputDeviceIds()) {
+                    InputDevice d = im.getInputDevice(id);
+                    if (d == null || d.isVirtual()) continue;
+                    int src = d.getSources();
+                    String kind = null;
+                    if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) kind = "手柄";
+                    else if ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) kind = "手柄";
+                    else if ((src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) kind = "鼠标";
+                    else if ((src & InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD) kind = "触控板";
+                    else if ((src & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD) kind = "键盘";
+                    if (kind == null) continue;
+                    n++;
+                    LinearLayout row = Ui.row(this);
+                    row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+                    row.addView(Ui.pill(this, kind, 0xFF2F49E0, 0xFFEAEDFF));
+                    TextView name = Ui.text(this, "  " + d.getName(), 11.5f, Ui.INK, false);
+                    name.setSingleLine(true);
+                    row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+                    row.addView(Ui.text(this, "#" + id, 10, Ui.FAINT, false));
+                    devBox.addView(row);
+                }
+            }
+        } catch (Throwable t) {
+            devBox.addView(Ui.text(this, "读取外设失败：" + t, 10.5f, Ui.AMBER, false));
+            return;
+        }
+        if (n == 0) {
+            devBox.addView(Ui.text(this, "没有识别到外接键盘 / 鼠标 / 手柄（手机自带触摸屏不算）。", 10.5f, Ui.FAINT, false));
+        }
     }
 
     private void inject(boolean hold) {

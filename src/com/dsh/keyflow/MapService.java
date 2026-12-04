@@ -36,6 +36,7 @@ public class MapService extends AccessibilityService {
     private int lastJoyY = Integer.MIN_VALUE;
     private String curFg = "";
     private final LinkedHashMap<Integer, Runnable> repeaters = new LinkedHashMap<>();
+    private final LinkedHashMap<Integer, Long> keyDown = new LinkedHashMap<>();
     private Injector inj;
     private List<MapItem> items = new ArrayList<>();
     private long lastKeyAt = 0;
@@ -57,12 +58,12 @@ public class MapService extends AccessibilityService {
     /** 守卫：屏幕上还按着、但按键早就抬起的触点，每 250ms 补一次松开。 */
     private final Runnable sweeper = new Runnable() {
         @Override public void run() {
-            sweepGhosts();
+            reconcile();
             h.postDelayed(this, 150);
         }
     };
 
-    private void sweepGhosts() {
+    private void reconcile() {
         Injector in = inj;
         if (in == null) return;
         boolean anyDir = false;
@@ -76,6 +77,13 @@ public class MapService extends AccessibilityService {
             Diag.add("守卫：方向键都已抬起，收回摇杆");
         }
         List<Integer> ids = in.heldIds();
+        // 按着但触点没了 → 补按。方向键共用摇杆触点，不在这里处理。
+        for (MapItem m : down.values()) {
+            if (m.mode != MapItem.MODE_HOLD || m.dir > 0 || !m.positioned()) continue;
+            if (ids.contains(m.id)) continue;
+            in.hold(m.id, px(m), py(m));
+            Diag.add("守卫：补按 " + m.title());
+        }
         if (ids.isEmpty()) return;
         for (int id : ids) {
             if (id == JOY_ID) {
@@ -89,7 +97,7 @@ public class MapService extends AccessibilityService {
             if (id < -2) continue;   // 诊断用的临时手指
             boolean alive = false;
             for (MapItem m : down.values()) {
-                if (m.id == id) { alive = true; break; }
+                if (m.id == id && m.mode == MapItem.MODE_HOLD && m.dir == 0) { alive = true; break; }
             }
             if (alive) continue;
             long now = SystemClock.uptimeMillis();
@@ -227,6 +235,7 @@ public class MapService extends AccessibilityService {
 
         if (action == KeyEvent.ACTION_DOWN) {
             lastKeyAt = now;
+            keyDown.put(code, now);
             KeyCapture cap = capture;
             if (cap != null && event.getRepeatCount() == 0) {
                 capture = null;
@@ -255,6 +264,7 @@ public class MapService extends AccessibilityService {
         }
 
         if (action == KeyEvent.ACTION_UP) {
+            keyDown.remove(code);
             MapItem it = down.remove(code);
             if (it == null) return false;
             Diag.ups++;
@@ -483,6 +493,7 @@ public class MapService extends AccessibilityService {
         for (Runnable r : repeaters.values()) h.removeCallbacks(r);
         repeaters.clear();
         down.clear();
+        keyDown.clear();
         for (int i = 0; i < dirItems.length; i++) dirItems[i] = null;
         joyDown = false;
         joyTouching = false;
@@ -530,6 +541,11 @@ public class MapService extends AccessibilityService {
         h.postDelayed(new Runnable() {
             @Override public void run() { if (inj != null) inj.release(-999); }
         }, Math.max(50, ms));
+    }
+
+    /** 当前按着的物理按键，诊断页画键盘用。 */
+    public List<Integer> pressedKeys() {
+        return new ArrayList<>(keyDown.keySet());
     }
 
     public String chain() {

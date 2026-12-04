@@ -21,6 +21,7 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class EditActivity extends Activity {
@@ -302,13 +303,20 @@ public class EditActivity extends Activity {
         card.addView(s);
 
         for (int d = 1; d <= 4; d++) {
+            final int dd = d;
             LinearLayout row = Ui.row(this);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
             row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
             TextView name = Ui.text(this, dirName(d), 13, Ui.INK, true);
-            row.addView(name, new LinearLayout.LayoutParams(Ui.dp(this, 40), -2));
+            row.addView(name, new LinearLayout.LayoutParams(Ui.dp(this, 36), -2));
             dirStatus[d] = Ui.text(this, "", 12, Ui.ACCENT, true);
             row.addView(dirStatus[d], new LinearLayout.LayoutParams(0, -2, 1));
+            TextView pick = Ui.text(this, "选择", 12, Ui.ACCENT, true);
+            pick.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
+            row.addView(pick);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { pickDir(dd); }
+            });
             card.addView(row);
         }
 
@@ -320,10 +328,62 @@ public class EditActivity extends Activity {
         alp.topMargin = Ui.dp(this, 10);
         card.addView(auto, alp);
 
-        TextView hint = Ui.text(this, "四个方向就是键位列表里 W/A/S/D 的「摇杆方向」；没有的话先去键位页添加。", 10, Ui.FAINT, false);
+        TextView hint = Ui.text(this, "点任意一行可以手动指定用哪个键；自动识别只认 W/A/S/D 和方向键。没有键位先去键位页添加。", 10, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 6), 0, 0);
         card.addView(hint);
         return card;
+    }
+
+    /** 手动指定某个方向用哪个键。 */
+    private void pickDir(final int d) {
+        final List<MapItem> keys = new ArrayList<>();
+        String p = item.pkgs == null ? "" : item.pkgs.trim();
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind != MapItem.KIND_KEY) continue;
+            boolean inScope = p.length() == 0
+                    ? (m.pkgs == null || m.pkgs.trim().length() == 0)
+                    : m.matches(p);
+            if (inScope) keys.add(m);
+        }
+        if (keys.isEmpty()) {
+            Notif.toast(this, "先去键位页添加要用的按键");
+            return;
+        }
+        String[] names = new String[keys.size() + 1];
+        names[0] = "不使用（清空）";
+        for (int i = 0; i < keys.size(); i++) {
+            MapItem m = keys.get(i);
+            names[i + 1] = m.title() + "   " + (m.positioned() ? m.x + ", " + m.y : "未定位");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("「" + dirName(d) + "」用哪个键")
+                .setItems(names, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dlg, int which) {
+                        assignDir(d, which == 0 ? null : keys.get(which - 1));
+                    }
+                })
+                .show();
+    }
+
+    private void assignDir(int d, MapItem key) {
+        List<MapItem> all = Cfg.items(this);
+        String p = item.pkgs == null ? "" : item.pkgs.trim();
+        for (MapItem m : all) {
+            if (m.kind != MapItem.KIND_KEY) continue;
+            boolean inScope = p.length() == 0
+                    ? (m.pkgs == null || m.pkgs.trim().length() == 0)
+                    : m.matches(p);
+            if (!inScope || m.id == item.id) continue;
+            if (m.dir == d && (key == null || m.id != key.id)) m.dir = 0;
+            if (key != null && m.id == key.id) {
+                m.dir = d;
+                m.mode = MapItem.MODE_HOLD;
+            }
+        }
+        Cfg.saveItems(this, all);
+        if (MapService.I != null) MapService.I.reload();
+        refreshDirStatus();
+        Notif.toast(this, key == null ? "已清空「" + dirName(d) + "」" : dirName(d) + " → " + key.title());
     }
 
     private void refreshDirStatus() {

@@ -24,8 +24,8 @@ public class Injector {
     private int dispatched = 0;
     private int pivotX = Integer.MIN_VALUE;
     private int pivotY = Integer.MIN_VALUE;
-    /** 上一手势真正开始的时间点；在这之前续接会被系统丢掉。 */
-    private long readyAt = 0;
+    /** 手势序号：用来区分「被新手势替换」和「被系统丢掉」。 */
+    private int seq = 0;
 
     private final Runnable renew = new Runnable() {
         @Override public void run() {
@@ -106,9 +106,6 @@ public class Injector {
     public synchronized void release(final int id) {
         Press p = held.get(id);
         if (p == null) return;
-        if (defer(new Runnable() {
-            @Override public void run() { release(id); }
-        })) return;
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>(held);
         try {
@@ -152,10 +149,6 @@ public class Injector {
             hold(id, x, y);
             return;
         }
-        final int dms = ms;
-        if (defer(new Runnable() {
-            @Override public void run() { move(id, x, y, dms); }
-        })) return;
         if (p.x == x && p.y == y) return;
         if (ms < 10) ms = 10;
         GestureDescription.Builder b = new GestureDescription.Builder();
@@ -204,10 +197,6 @@ public class Injector {
             return;
         }
         if (xs.length == 0) return;
-        final int dms = ms;
-        if (defer(new Runnable() {
-            @Override public void run() { movePath(id, xs, ys, dms); }
-        })) return;
         if (ms < 10) ms = 10;
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
@@ -374,20 +363,25 @@ public class Injector {
         return true;
     }
 
-    /** 手势还没真正开始就先排队，等一帧再续接。 */
-    private boolean defer(Runnable r) {
-        long wait = readyAt - SystemClock.uptimeMillis();
-        if (wait <= 0) return false;
-        h.postDelayed(r, wait);
-        return true;
-    }
+    /** 当前手势被系统丢掉时，按记录重建一次，避免出现「还按着」的假象。 */
+    private final Runnable resync = new Runnable() {
+        @Override public void run() {
+            if (held.isEmpty()) return;
+            apply(new LinkedHashMap<>(held), "重同步");
+        }
+    };
 
     private boolean dispatch(GestureDescription g, String why) {
         boolean ok;
+        final int my = ++seq;
         try {
             ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
                 @Override public void onCompleted(GestureDescription d) { }
-                @Override public void onCancelled(GestureDescription d) { }
+                @Override public void onCancelled(GestureDescription d) {
+                    if (my != seq) return;
+                    Diag.add("手势被系统取消，重同步");
+                    h.post(resync);
+                }
             }, h);
         } catch (Throwable t) {
             Diag.fails++;
@@ -396,7 +390,6 @@ public class Injector {
             return false;
         }
         dispatched++;
-        readyAt = SystemClock.uptimeMillis() + Math.max(24, Cfg.rebuildMs(svc) + 14);
         Diag.lastInject = why + (ok ? " · 已提交" : " · 被拒绝");
         if (!ok) { Diag.fails++; Diag.lastError = "dispatch 返回 false"; }
         Diag.add("注入 " + why + (ok ? "  OK" : "  被拒"));

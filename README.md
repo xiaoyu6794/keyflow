@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-2.1-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.2-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,12 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.2 更新
+
+- **松开后还按着**：2.1 给松开加的「等手势开始再发」会在连续按键时被一直往后推，已去掉；改为手势被系统取消时自动重同步，外加每 150ms 的状态对账（补按 / 补松 / 收摇杆）。
+- **中心轮盘方向**：保留「自动识别 W/A/S/D」，新增点方向行手动指定上/下/左/右用哪个键。
+- **诊断页重做**：键盘实时高亮（按下的键变深蓝）、手柄按键、外接键盘 / 鼠标 / 手柄列表。
 
 ## v2.1 修复
 
