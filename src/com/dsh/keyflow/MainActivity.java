@@ -49,13 +49,20 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
+        tab = lastTab;
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        if (b != null) tab = b.getInt("tab", 0);
         setContentView(buildRoot());
         render();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", tab);
     }
 
     @Override protected void onResume() {
@@ -92,6 +99,8 @@ public class MainActivity extends Activity {
 
     private FrameLayout navBox;
     private View navIndicator;
+    /** 切暗色模式会重建页面，用它把当前标签留住。 */
+    private static int lastTab = 0;
 
     private View buildRoot() {
         FrameLayout root = new FrameLayout(this);
@@ -144,7 +153,7 @@ public class MainActivity extends Activity {
             tv.setPadding(0, Ui.dp(this, 2), 0, 0);
             item.addView(tv);
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { tab = idx; render(); }
+                @Override public void onClick(View v) { tab = idx; lastTab = idx; render(); }
             });
 
             nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
@@ -443,7 +452,7 @@ public class MainActivity extends Activity {
         } else {
             pad = Ui.sidePad(this);
         }
-        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 30));
+        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 340));
     }
 
     private void header(LinearLayout into, String title, String sub) {
@@ -451,7 +460,7 @@ public class MainActivity extends Activity {
         t.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
         into.addView(t);
         LinearLayout tag = Ui.row(this);
-        tag.setBackground(Ui.round(0xFFFFFFFF, 7, this, 0, 0));
+        tag.setBackground(Ui.round(Ui.dark ? 0xFF2A2A33 : 0xFFFFFFFF, 7, this, 0, 0));
         TextView s = Ui.text(this, sub, 10.5f, 0xFF6C6A86, true);
         s.setLetterSpacing(0.03f);
         s.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));

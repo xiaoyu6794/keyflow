@@ -173,12 +173,39 @@ public final class Ui {
 
     /** 开关：关灰色、开微信绿。 */
     public static void tintSwitch(Switch s) {
-        int[][] states = new int[][]{
-                new int[]{android.R.attr.state_checked},
-                new int[]{}
-        };
-        s.setThumbTintList(new ColorStateList(states, new int[]{0xFF07C160, 0xFFBFC3CC}));
-        s.setTrackTintList(new ColorStateList(states, new int[]{0x5507C160, 0x33000000}));
+        Context c = s.getContext();
+        int trackH = dp(c, 30);
+        int thumbD = dp(c, 26);
+
+        GradientDrawable on = new GradientDrawable();
+        on.setCornerRadius(trackH / 2f);
+        on.setColor(0xFF34C759);
+        GradientDrawable off = new GradientDrawable();
+        off.setCornerRadius(trackH / 2f);
+        off.setColor(dark ? 0xFF3A3A44 : 0xFFDCDAE7);
+
+        android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
+        track.addState(new int[]{android.R.attr.state_checked}, on);
+        track.addState(new int[]{}, off);
+        track.setBounds(0, 0, dp(c, 54), trackH);
+
+        GradientDrawable thumb = new GradientDrawable();
+        thumb.setShape(GradientDrawable.OVAL);
+        thumb.setColor(0xFFFFFFFF);
+        thumb.setSize(thumbD, thumbD);
+
+        android.graphics.drawable.InsetDrawable in = new android.graphics.drawable.InsetDrawable(thumb,
+                dp(c, 2), dp(c, 2), dp(c, 2), dp(c, 2));
+        in.setBounds(0, 0, trackH, trackH);
+
+        s.setShowText(false);
+        s.setTrackDrawable(track);
+        s.setThumbDrawable(in);
+        s.setSwitchMinWidth(dp(c, 54));
+        s.setMinimumWidth(dp(c, 54));
+        s.setMinimumHeight(trackH);
+        s.setThumbTextPadding(0);
+        s.setSwitchPadding(dp(c, 8));
     }
 
     /** 把颜色往白色提亮，用来做顶面高光。 */
