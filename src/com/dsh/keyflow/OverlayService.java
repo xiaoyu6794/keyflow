@@ -258,7 +258,7 @@ public class OverlayService extends Service {
     private void addBubble() {
         final Bubble v = new Bubble(this);
         bubble = v;
-        bubbleLp = lp(dp(58), dp(58), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        bubbleLp = lp(dp(44), dp(44), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
         int x = Cfg.bubbleX(this);
         int y = Cfg.bubbleY(this);

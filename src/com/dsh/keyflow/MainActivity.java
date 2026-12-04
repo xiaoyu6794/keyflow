@@ -121,7 +121,7 @@ public class MainActivity extends Activity {
         navIndicator = new View(this);
         navIndicator.setBackground(Ui.dark
                 ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
-                : Ui.round(0x66BFC3CC, 20, this, 0x22FFFFFF, 1));
+                : Ui.round(0x66BFC3CC, 20, this, 0x99FFFFFF, 2));
         FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Ui.dp(this, 10), -1);
         ilp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         navBox.addView(navIndicator, ilp);

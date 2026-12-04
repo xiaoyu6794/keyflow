@@ -174,8 +174,7 @@ public final class Ui {
     /** 开关：关灰色、开微信绿。 */
     public static void tintSwitch(Switch s) {
         Context c = s.getContext();
-        int trackH = dp(c, 30);
-        int thumbD = dp(c, 22);
+        int trackH = dp(c, 36);
 
         GradientDrawable on = new GradientDrawable();
         on.setCornerRadius(trackH / 2f);
@@ -187,25 +186,42 @@ public final class Ui {
         android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
         track.addState(new int[]{android.R.attr.state_checked}, on);
         track.addState(new int[]{}, off);
-        track.setBounds(0, 0, dp(c, 54), trackH);
-
-        GradientDrawable thumb = new GradientDrawable();
-        thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(0xFFFFFFFF);
-        thumb.setSize(thumbD, thumbD);
-
-        android.graphics.drawable.InsetDrawable in = new android.graphics.drawable.InsetDrawable(thumb,
-                dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
-        in.setBounds(0, 0, trackH, trackH);
+        track.setBounds(0, 0, dp(c, 66), trackH);
 
         s.setShowText(false);
         s.setTrackDrawable(track);
-        s.setThumbDrawable(in);
-        s.setSwitchMinWidth(dp(c, 54));
-        s.setMinimumWidth(dp(c, 54));
+        s.setThumbDrawable(new Thumb(c, 36, 4));
+        s.setSwitchMinWidth(dp(c, 66));
+        s.setMinimumWidth(dp(c, 66));
         s.setMinimumHeight(trackH);
         s.setThumbTextPadding(0);
         s.setSwitchPadding(dp(c, 8));
+    }
+
+    /** 开关滑块：整块底上画一个内缩的白色圆，保证四周能看到绿边。 */
+    static class Thumb extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int size;
+        private final int inset;
+
+        Thumb(Context c, int sizeDp, int insetDp) {
+            size = dp(c, sizeDp);
+            inset = dp(c, insetDp);
+            p.setColor(0xFFFFFFFF);
+        }
+
+        @Override public void draw(android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            float r = Math.min(b.width(), b.height()) / 2f - inset;
+            if (r <= 0) return;
+            canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), r, p);
+        }
+
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        @Override public int getIntrinsicWidth() { return size; }
+        @Override public int getIntrinsicHeight() { return size; }
     }
 
     /** 把颜色往白色提亮，用来做顶面高光。 */
