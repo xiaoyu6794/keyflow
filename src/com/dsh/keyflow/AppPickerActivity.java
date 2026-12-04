@@ -112,7 +112,7 @@ public class AppPickerActivity extends Activity {
         bar.addView(t);
         root.addView(bar);
 
-        TextView tip = Ui.text(this, single ? "选择一个应用，进去添加键位" : "只在勾选的应用里生效；不选就是全部应用", 11.5f, Ui.SUB, false);
+        TextView tip = Ui.text(this, single ? "点一个应用，直接跳进去并打开悬浮球" : "只在勾选的应用里生效；不选就是全部应用", 11.5f, Ui.SUB, false);
         tip.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), Ui.dp(this, 10));
         root.addView(tip);
 
@@ -142,10 +142,7 @@ public class AppPickerActivity extends Activity {
             @Override public void onItemClick(AdapterView<?> p, View v, int pos, long id) {
                 App a = shown.get(pos);
                 if (single) {
-                    Intent out = new Intent();
-                    out.putExtra(EXTRA_PKGS, a.pkg);
-                    setResult(RESULT_OK, out);
-                    finish();
+                    jumpTo(a.pkg);
                     return;
                 }
                 if (!sel.add(a.pkg)) sel.remove(a.pkg);
@@ -196,6 +193,26 @@ public class AppPickerActivity extends Activity {
         return root;
     }
 
+    /** 直接跳到这个应用，并把悬浮球打开，进去就能定位。 */
+    private void jumpTo(String pkg) {
+        Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (i == null) {
+            Notif.toast(this, "这个应用打不开");
+            return;
+        }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            OverlayService.start(this);
+        } catch (Throwable ignored) {}
+        try {
+            startActivity(i);
+            Notif.toast(this, "已跳转，点悬浮球添加键位");
+        } catch (Throwable t) {
+            Notif.toast(this, "启动失败：" + t);
+        }
+        finish();
+    }
+
     private void updateCount() {
         if (count == null) return;
         count.setText(sel.isEmpty() ? "全部应用" : "确定 · " + sel.size() + " 个");
@@ -227,11 +244,18 @@ public class AppPickerActivity extends Activity {
             mid.addView(n);
             mid.addView(p);
             row.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
-            CheckBox cb = new CheckBox(AppPickerActivity.this);
-            cb.setChecked(sel.contains(a.pkg));
-            cb.setClickable(false);
-            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-            row.addView(cb);
+            if (single) {
+                TextView go = Ui.text(AppPickerActivity.this, "跳转 ›", 12.5f, Ui.ACCENT, true);
+                go.setPadding(Ui.dp(AppPickerActivity.this, 8), 0, Ui.dp(AppPickerActivity.this, 4), 0);
+                row.addView(go);
+            } else {
+                CheckBox cb = new CheckBox(AppPickerActivity.this);
+                cb.setChecked(sel.contains(a.pkg));
+                cb.setClickable(false);
+                cb.setFocusable(false);
+                cb.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+                row.addView(cb);
+            }
             return row;
         }
     }

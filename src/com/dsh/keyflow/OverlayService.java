@@ -960,23 +960,22 @@ public class OverlayService extends Service {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackground(round(0xE6151520, 18, 0x33FFFFFF, 0));
-        bar.setPadding(dp(8), dp(8), dp(8), dp(8));
-        TextView cancel = label("取消", 14, 0xFFE4E1F2, true);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(round(0xE6151520, 22, 0x33FFFFFF, 0));
+        bar.setPadding(dp(7), dp(6), dp(7), dp(6));
+        TextView cancel = label("✕", 15, 0xFFE4E1F2, true);
         cancel.setGravity(Gravity.CENTER);
-        cancel.setBackground(round(0x24FFFFFF, 12, 0, 0));
-        TextView save = label("保存", 14, 0xFFFFFFFF, true);
+        cancel.setBackground(round(0x24FFFFFF, 18, 0, 0));
+        TextView save = label("✓", 17, 0xFFFFFFFF, true);
         save.setGravity(Gravity.CENTER);
-        save.setBackground(round(0xFF3D5AFE, 12, 0, 0));
-        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(44), 1);
-        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(44), 2);
-        c2.leftMargin = dp(8);
+        save.setBackground(round(0xFF3D5AFE, 18, 0, 0));
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(dp(36), dp(34));
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(dp(42), dp(34));
+        c2.leftMargin = dp(2);
         bar.addView(cancel, c1);
         bar.addView(save, c2);
-        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        blp.leftMargin = dp(14);
-        blp.rightMargin = dp(14);
-        blp.bottomMargin = dp(16);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        blp.bottomMargin = dp(14);
         root.addView(bar, blp);
 
         cancel.setOnClickListener(new View.OnClickListener() {
@@ -1017,14 +1016,14 @@ public class OverlayService extends Service {
 
         final Chip c = new Chip();
         c.code = code;
-        final TextView v = label(Keys.name(code), 12, 0xFF17171C, true);
+        final TextView v = label(Keys.name(code), 12, 0xFF2F49E0, true);
         v.setGravity(Gravity.CENTER);
-        v.setBackground(round(0xFFFFFFFF, 12, 0xFFC9C5E2, 1));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(60), dp(44));
-        int cols = Math.max(4, sw / dp(68));
+        v.setBackground(round(0xB3FFFFFF, 999, 0, 0));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(54), dp(54));
+        int cols = Math.max(4, sw / dp(64));
         int index = chips.size();
-        lp.leftMargin = dp(10) + (index % cols) * dp(68);
-        lp.topMargin = dp(56) + (index / cols) * dp(52);
+        lp.leftMargin = dp(10) + (index % cols) * dp(64);
+        lp.topMargin = dp(56) + (index / cols) * dp(60);
         v.setLayoutParams(lp);
         c.view = v;
         chips.add(c);
