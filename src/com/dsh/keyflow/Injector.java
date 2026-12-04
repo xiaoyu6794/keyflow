@@ -16,7 +16,7 @@ public class Injector {
     /** 摇杆手指的编号，必须与 MapService.JOY_ID 一致。 */
     static final int PIVOT_ID = -1;
     /** 重建手势时摇杆从圆心滑到目标点用的时间。 */
-    private static final long PIVOT_MS = 18L;
+    private static final long PIVOT_MS = 10L;
 
     private final AccessibilityService svc;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -74,8 +74,9 @@ public class Injector {
         if (p.id == PIVOT_ID && pivotX != Integer.MIN_VALUE) {
             double d = Math.hypot(p.x - pivotX, p.y - pivotY);
             if (d > 8) {
+                // 从「六成的位置」滑回目标点：重建时游戏始终能收到位移，不会以为摇杆回中了
                 Path pt = new Path();
-                pt.moveTo(pivotX, pivotY);
+                pt.moveTo(pivotX + (p.x - pivotX) * 0.62f, pivotY + (p.y - pivotY) * 0.62f);
                 pt.lineTo(p.x, p.y);
                 return new GestureDescription.StrokeDescription(pt, start, PIVOT_MS, true);
             }

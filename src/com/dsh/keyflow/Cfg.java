@@ -31,7 +31,7 @@ public final class Cfg {
     public static int timeoutMs(Context c) { return clamp(sp(c).getInt("st_timeout_ms", 5000), 1000, 30000); }
     public static boolean antiOn(Context c) { return sp(c).getBoolean("anti_dir", true); }
     public static int resetKey(Context c) { return sp(c).getInt("reset_key", -1); }
-    public static boolean cleanOn(Context c) { return sp(c).getBoolean("st_clean", true); }
+    public static boolean cleanOn(Context c) { return sp(c).getBoolean("st_clean", false); }
     public static int cleanGapMs(Context c) { return clamp(sp(c).getInt("st_clean_ms", 16), 8, 80); }
     public static boolean debounceOn(Context c) { return sp(c).getBoolean("st_db", true); }
     public static int debounceMs(Context c) { return clamp(sp(c).getInt("st_db_ms", 40), 0, 300); }

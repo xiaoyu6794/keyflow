@@ -325,6 +325,14 @@ public class MapService extends AccessibilityService {
                 Diag.downs++;
                 dirSrc = src;
                 if (Cfg.antiOn(this)) {
+                    if (activeSrc != src && joyDown) {
+                        // 另一套接管：先松开摇杆，让它回中心，再由新的一套重新滑出
+                        inj.release(JOY_ID);
+                        joyDown = false;
+                        h.removeCallbacks(viewTick);
+                        lastJoyX = Integer.MIN_VALUE;
+                        Diag.add("切换方向来源，摇杆回中心");
+                    }
                     activeSrc = src;        // 后按的接管
                     MapItem[] arr = src == 1 ? vDirItems : dirItems;
                     arr[d] = it;
