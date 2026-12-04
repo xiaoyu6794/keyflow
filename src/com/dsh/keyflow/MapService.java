@@ -220,7 +220,11 @@ public class MapService extends AccessibilityService {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root != null) {
                 CharSequence p = root.getPackageName();
-                if (p != null && p.length() > 0) return p.toString();
+                if (p != null && p.length() > 0) {
+                    String s = p.toString();
+                    // 接管鼠标时焦点在自己窗口上，不能把自己当游戏
+                    if (!s.equals(getPackageName())) return s;
+                }
             }
         } catch (Throwable ignored) {}
         try {
@@ -232,7 +236,10 @@ public class MapService extends AccessibilityService {
                     AccessibilityNodeInfo r = w.getRoot();
                     if (r != null) {
                         CharSequence p = r.getPackageName();
-                        if (p != null && p.length() > 0) return p.toString();
+                        if (p != null && p.length() > 0) {
+                            String s = p.toString();
+                            if (!s.equals(getPackageName())) return s;
+                        }
                     }
                 }
             }

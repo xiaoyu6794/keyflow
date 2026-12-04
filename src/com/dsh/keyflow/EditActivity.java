@@ -133,16 +133,21 @@ public class EditActivity extends Activity {
         content.addView(Ui.section(this, "范围"));
         content.addView(targetCard());
 
-        content.addView(Ui.section(this, "位置"));
-        if (kind != MapItem.KIND_VIEW || item.vinput == 0) content.addView(positionCard());
-
-        content.addView(Ui.section(this, "微调"));
-        if (kind != MapItem.KIND_VIEW) content.addView(fineCard());
-
         TextView hint = Ui.text(this, "定位用屏幕像素，不做比例换算；换设备或改分辨率后要重新定位。", 10.5f, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 14), 0, 0);
         hint.setLineSpacing(Ui.dp(this, 3), 1f);
-        content.addView(hint);
+
+        if (kind != MapItem.KIND_VIEW) {
+            content.addView(Ui.section(this, "位置"));
+            content.addView(positionCard());
+            content.addView(Ui.section(this, "微调"));
+            content.addView(fineCard());
+            content.addView(hint);
+        } else if (item.vinput == 0) {
+            content.addView(Ui.section(this, "位置"));
+            content.addView(positionCard());
+            content.addView(hint);
+        }
 
         root.addView(bottomBar());
         return root;
