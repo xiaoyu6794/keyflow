@@ -313,7 +313,13 @@ public class EditActivity extends Activity {
         TextView switchBtn = Ui.text(this, "模式切换", 12.5f, Ui.ACCENT, true);
         switchBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
         switchBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showInputSheet(); }
+            @Override public void onClick(View v) {
+                item.vinput = item.vinput == 1 ? 0 : 1;
+                Cfg.upsert(EditActivity.this, item);
+                if (MapService.I != null) MapService.I.reload();
+                updateViewRows();
+                Notif.toast(EditActivity.this, item.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
+            }
         });
         vhead.addView(switchBtn);
         card.addView(vhead);
@@ -412,7 +418,9 @@ public class EditActivity extends Activity {
 
         TextView dt = Ui.text(this, "方向键", 13, Ui.INK, true);
         dt.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 2));
-        card.addView(dt);
+        LinearLayout dirBox = Ui.col(this);
+        dirBox.addView(dt);
+        card.addView(dirBox);
         for (int d = 1; d <= 4; d++) {
             final int dd = d;
             LinearLayout row = Ui.row(this);
@@ -426,7 +434,7 @@ public class EditActivity extends Activity {
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { captureDir(dd); }
             });
-            card.addView(row);
+            dirBox.addView(row);
         }
 
         TextView auto = Ui.button(this, "自动识别 ↑↓←→", false, 44);
@@ -435,11 +443,40 @@ public class EditActivity extends Activity {
         });
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
         alp.topMargin = Ui.dp(this, 10);
-        card.addView(auto, alp);
+        dirBox.addView(auto, alp);
 
         TextView hint = Ui.text(this, "点方向行按一个键就能设置，可以重复点替换；方向键不用定位，只需要在游戏里定视野中心。", 10, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 8), 0, 0);
-        card.addView(hint);
+        dirBox.addView(hint);
+
+        final TextView sensVal = Ui.text(this, item.vsens + " %", 13, Ui.ACCENT, true);
+        LinearLayout sensRow = Ui.row(this);
+        sensRow.setPadding(0, Ui.dp(this, 16), 0, 0);
+        sensRow.addView(Ui.text(this, "灵敏度", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView sm = smallBtn("−");
+        TextView sp2 = smallBtn("＋");
+        sensRow.addView(sm);
+        sensRow.addView(sensVal);
+        sensRow.addView(sp2);
+        card.addView(sensRow);
+        vSensRow = sensRow;
+        final TextView sensHint = Ui.text(this, "鼠标移动同样距离时，屏幕滑动的多少；数值越大转得越快。", 10, Ui.FAINT, false);
+        sensHint.setPadding(0, Ui.dp(this, 8), 0, 0);
+        card.addView(sensHint);
+        vSensHint = sensHint;
+        sm.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.vsens = Math.max(20, item.vsens - 10);
+                sensVal.setText(item.vsens + " %");
+            }
+        });
+        sp2.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.vsens = Math.min(400, item.vsens + 10);
+                sensVal.setText(item.vsens + " %");
+            }
+        });
+        vDirBox = dirBox;
         updateViewRows();
         return card;
     }
@@ -489,9 +526,16 @@ public class EditActivity extends Activity {
         d.show();
     }
 
+    private LinearLayout vDirBox, vSensRow;
+    private TextView vSensHint;
+
     private void updateViewRows() {
-        if (vDistRow != null) vDistRow.setVisibility(item.viewMode == 1 ? View.VISIBLE : View.GONE);
-        if (vSpeedRow != null) vSpeedRow.setVisibility(item.viewMode == 0 ? View.VISIBLE : View.GONE);
+        boolean mouse = item.vinput == 1;
+        if (vDirBox != null) vDirBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
+        if (vSensRow != null) vSensRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
+        if (vSensHint != null) vSensHint.setVisibility(mouse ? View.VISIBLE : View.GONE);
+        if (vDistRow != null) vDistRow.setVisibility(!mouse && item.viewMode == 1 ? View.VISIBLE : View.GONE);
+        if (vSpeedRow != null) vSpeedRow.setVisibility(!mouse && item.viewMode == 0 ? View.VISIBLE : View.GONE);
     }
 
     private View wheelCard() {
