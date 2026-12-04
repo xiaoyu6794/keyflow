@@ -441,6 +441,26 @@ public class OverlayService extends Service {
         dlp.topMargin = dp(6); dlp.bottomMargin = dp(4);
         card.addView(div, dlp);
 
+        final MapItem viewItem = findViewItem();
+        if (scoped && viewItem != null) {
+            final boolean mouse = viewItem.vinput == 1;
+            card.addView(actionRow("⇄", "滑动模式：" + (mouse ? "鼠标滑动" : "键盘滑动"),
+                    "点一下切换键盘 / 鼠标", new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    viewItem.vinput = viewItem.vinput == 1 ? 0 : 1;
+                    Cfg.upsert(OverlayService.this, viewItem);
+                    if (MapService.I != null) MapService.I.reload();
+                    openPanel();
+                    Notif.toast(OverlayService.this,
+                            viewItem.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
+                }
+            }));
+            if (mouse) {
+                card.addView(actionRow("▣", "接管鼠标", "点一下，移动鼠标转视角；返回键退出", new View.OnClickListener() {
+                    @Override public void onClick(View v) { startMouseCapture(); }
+                }));
+            }
+        }
         if (scoped) {
             card.addView(actionRow("＋", "新增键位", "普通按键 / 中心轮盘 / 视野滑动", new View.OnClickListener() {
                 @Override public void onClick(View v) { showAddChoiceSheet(); }
@@ -611,6 +631,10 @@ public class OverlayService extends Service {
         refreshMousePad();
     }
 
+    void refreshAllAndPad() {
+        refreshMousePad();
+    }
+
     private void startView() {
         String fg = MapService.fgStatic();
         MapItem v = null;
@@ -740,7 +764,7 @@ public class OverlayService extends Service {
 
     /** 有鼠标模式的视野滑动时，显示一个「鼠」小圆块，点一下接管鼠标。 */
     void refreshMousePad() {
-        MapItem v = MapService.I != null ? MapService.I.mouseView() : null;
+        MapItem v = null;   // 由面板「接管鼠标」触发，不再常驻小圆块
         if (v == null) {
             remove(mousePad);
             mousePad = null;
@@ -757,6 +781,49 @@ public class OverlayService extends Service {
         try {
             wm.addView(pad, p);
             mousePad = pad;
+        } catch (Throwable ignored) {}
+    }
+
+    private MapItem findViewItem() {
+        String fg = MapService.fgStatic();
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_VIEW && m.enabled && m.matches(fg)) return m;
+        }
+        return null;
+    }
+
+    /** 开一个可聚焦的小窗口承接指针捕获，之后鼠标移动就转视角。 */
+    private void startMouseCapture() {
+        MapItem v = findViewItem();
+        if (v == null) {
+            Notif.toast(this, "先添加视野滑动");
+            return;
+        }
+        closePanel();
+        if (mousePad != null) return;
+        MousePadView pad = new MousePadView(this);
+        WindowManager.LayoutParams p = lp(dp(40), dp(40),
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        p.x = sw - dp(56);
+        p.y = sh / 2 - dp(20);
+        try {
+            wm.addView(pad, p);
+            mousePad = pad;
+            pad.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (mousePad == null) return;
+                    try {
+                        mousePad.requestPointerCapture();
+                        mousePad.setPointerIcon(android.view.PointerIcon.getSystemIcon(
+                                OverlayService.this, android.view.PointerIcon.TYPE_NULL));
+                        Notif.toast(OverlayService.this, "已接管鼠标：移动鼠标转视角，返回键退出");
+                    } catch (Throwable t) {
+                        Notif.toast(OverlayService.this, "这台设备不支持接管鼠标");
+                    }
+                }
+            }, 260);
         } catch (Throwable ignored) {}
     }
 

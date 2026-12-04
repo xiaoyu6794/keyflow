@@ -498,10 +498,12 @@ public class MapService extends AccessibilityService {
         @Override public void run() {
             flushQueued = false;
             if (inj == null) return;
-            MapItem v = viewItem();
-            if (v == null || v.vinput != 1) { accX = 0; accY = 0; return; }
-            int cx = v.x + Cfg.offsetX(MapService.this) + v.ox;
-            int cy = v.y + Cfg.offsetY(MapService.this) + v.oy;
+            MapItem v = mouseView();
+            if (v == null) { accX = 0; accY = 0; return; }
+            int cx = v.positioned() ? v.x + Cfg.offsetX(MapService.this) + v.ox
+                    : getResources().getDisplayMetrics().widthPixels / 2;
+            int cy = v.positioned() ? v.y + Cfg.offsetY(MapService.this) + v.oy
+                    : getResources().getDisplayMetrics().heightPixels / 2;
             float k = Math.max(0.2f, v.vsens / 100f);
             int dx = (int) Math.max(-260, Math.min(260, accX * k * 2.2f));
             int dy = (int) Math.max(-260, Math.min(260, accY * k * 2.2f));
@@ -530,8 +532,18 @@ public class MapService extends AccessibilityService {
     }
 
     public MapItem mouseView() {
-        MapItem v = viewItem();
-        return v != null && v.vinput == 1 ? v : null;
+        String fg = curFg;
+        if (fg == null || fg.length() == 0) fg = lastPkg;
+        if (fg == null || fg.length() == 0) {
+            try { fg = foreground(); } catch (Throwable ignored) {}
+        }
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
+        for (MapItem m : items) {
+            if (m.kind != MapItem.KIND_VIEW || !m.enabled || m.vinput != 1) continue;
+            if (!Cfg.active(m, this, fg)) continue;
+            return m;
+        }
+        return null;
     }
 
     private boolean dirOn(int i) {
