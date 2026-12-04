@@ -199,7 +199,7 @@ public class MainActivity extends Activity {
                         navIndicator.setLayoutParams(lp);
                     }
                     navIndicator.animate().translationX((float) tab * w)
-                            .setDuration(220)
+                            .setDuration(150)
                             .setInterpolator(new android.view.animation.OvershootInterpolator(1.25f))
                             .start();
                 }
