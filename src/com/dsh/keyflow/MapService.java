@@ -33,6 +33,9 @@ public class MapService extends AccessibilityService {
     private static final int JOY_TOUCH_ID = -2;
     public volatile boolean joyTouching = false;
     private final MapItem[] dirItems = new MapItem[5];
+    private final MapItem[] vDirItems = new MapItem[5];
+    private final LinkedHashMap<Integer, Integer> dirSrcOf = new LinkedHashMap<>();
+    private int activeSrc = 0;
     private boolean joyDown = false;
     private int lastJoyX = Integer.MIN_VALUE;
     private int lastJoyY = Integer.MIN_VALUE;
@@ -275,6 +278,12 @@ public class MapService extends AccessibilityService {
                 return true;
             }
             Diag.key(code, "");
+            if (code == Cfg.resetKey(this) && event.getRepeatCount() == 0) {
+                Diag.add("复位热键");
+                releaseAll();
+                Notif.toast(this, "已复位：松开全部");
+                return true;
+            }
             if (event.getRepeatCount() > 0) {
                 // 长按重复事件：只当心跳，绝不重复触发
                 return down.containsKey(code) || resolve(code, foreground()) != null;
@@ -304,6 +313,13 @@ public class MapService extends AccessibilityService {
                     return true;
                 }
                 Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
+            }
+            if (d > 0 && Cfg.antiOn(this)) {
+                MapItem other = src == 1 ? wl : vw;
+                if (other != null && sourceHeld(other)) {
+                    Diag.add("防干扰：忽略另一套方向键");
+                    return true;
+                }
             }
             if (d > 0) {
                 if (it == null) {
@@ -438,6 +454,16 @@ public class MapService extends AccessibilityService {
             return m;
         }
         return null;
+    }
+
+    /** 这套配置的四个方向键里，有没有正按着的。 */
+    private boolean sourceHeld(MapItem cfg) {
+        if (cfg == null) return false;
+        for (int i = 1; i <= 4; i++) {
+            int code = cfg.dirKey(i);
+            if (code >= 0 && down.containsKey(code)) return true;
+        }
+        return false;
     }
 
     private boolean dirOn(int i) {

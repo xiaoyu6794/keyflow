@@ -25,6 +25,7 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -318,7 +319,13 @@ public class OverlayService extends Service {
     }
 
     private void togglePanel() {
-        if (panel != null) { closePanel(); return; }
+        if (panel != null) {
+            panelLayout = null;
+            panelSelect = false;
+            panelSel.clear();
+            closePanel();
+            return;
+        }
         openPanel();
     }
 
@@ -342,16 +349,18 @@ public class OverlayService extends Service {
         head.addView(dot);
         head.addView(t1);
         head.addView(t2, new LinearLayout.LayoutParams(0, -2, 1));
-        View trash = new TrashView(this);
-        trash.setPadding(dp(6), dp(2), dp(2), dp(2));
-        trash.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                panelSelect = !panelSelect;
-                if (!panelSelect) panelSel.clear();
-                openPanel();
-            }
-        });
-        head.addView(trash, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        if (panelLayout != null) {
+            View trash = new TrashView(this);
+            trash.setPadding(dp(6), dp(2), dp(2), dp(2));
+            trash.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    panelSelect = !panelSelect;
+                    if (!panelSelect) panelSel.clear();
+                    openPanel();
+                }
+            });
+            head.addView(trash, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        }
         card.addView(head);
 
         TextView sub = label("只显示当前应用的键位；点一个定位；长按换模式或删除摇杆", 10.5f, 0xFF8A8A98, false);
@@ -366,30 +375,64 @@ public class OverlayService extends Service {
                 : "已配置的应用，点一行直接跳过去");
         if (!scoped) {
             card.addView(appListRows());
-        }
-        List<MapItem> items = new ArrayList<>();
-        if (scoped) {
-            for (MapItem m : Cfg.items(this)) {
-                if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
-                if (Cfg.active(m, this, fgNow)) items.add(m);
+        } else if (panelLayout == null) {
+            for (final String ly : layers) {
+                int cnt = 0;
+                for (MapItem m : Cfg.items(this)) {
+                    if (m.kind != MapItem.KIND_KEY || !Cfg.active(m, this, fgNow)) continue;
+                    if (ly.equals(m.layout)) cnt++;
+                }
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(10), dp(12), dp(10), dp(12));
+                row.setBackground(round(ly.equals(actLayer) ? 0x1A3D5AFE : 0x0A000000, 10, 0, 0));
+                TextView t = label(ly, 14, 0xFF17171C, true);
+                row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+                if (ly.equals(actLayer)) row.addView(label("当前  ", 10, 0xFF1DB954, true));
+                row.addView(label(cnt + " 个 ›", 11, 0xFF8A8A98, false));
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        panelLayout = ly;
+                        panelSelect = false;
+                        panelSel.clear();
+                        openPanel();
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+                lp.bottomMargin = dp(6);
+                card.addView(row, lp);
             }
-        }
-        if (layers != null && layers.size() > 1) {
-            card.addView(actionRow("▤", "方案：" + actLayer, "共 " + layers.size() + " 套，点一下换下一套", new View.OnClickListener() {
+            TextView tip = label("点一套方案进去看键位，底部可以选它当当前方案", 10, 0xFF8A8A98, false);
+            tip.setPadding(dp(4), dp(6), 0, 0);
+            card.addView(tip);
+        } else {
+            TextView back = label("‹ 方案列表", 12, 0xFF3D5AFE, true);
+            back.setPadding(dp(4), dp(4), 0, dp(8));
+            back.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    int i = layers.indexOf(actLayer);
-                    String next = layers.get((i + 1) % layers.size());
-                    Cfg.switchLayout(OverlayService.this, fgNow, next);
+                    panelLayout = null;
+                    panelSelect = false;
+                    panelSel.clear();
                     openPanel();
                 }
-            }));
-        }
-        if (scoped && items.isEmpty()) {
-            TextView empty = label("这个应用还没有键位", 12, 0xFF8A8A98, false);
-            empty.setPadding(dp(4), dp(8), 0, dp(8));
-            card.addView(empty);
-        } else if (scoped) {
-            for (final MapItem m : items) card.addView(keyRow(m));
+            });
+            card.addView(back);
+            List<MapItem> items = new ArrayList<>();
+            for (MapItem m : Cfg.items(this)) {
+                if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL
+                        || m.kind == MapItem.KIND_VIEW || !m.enabled) continue;
+                if (!m.matches(fgNow)) continue;
+                if (!panelLayout.equals(m.layout)) continue;
+                items.add(m);
+            }
+            if (items.isEmpty()) {
+                TextView empty = label("这套方案还没有键位", 12, 0xFF8A8A98, false);
+                empty.setPadding(dp(4), dp(8), 0, dp(8));
+                card.addView(empty);
+            } else {
+                for (final MapItem m : items) card.addView(keyRow(m));
+            }
         }
 
         View div = new View(this);
@@ -399,11 +442,8 @@ public class OverlayService extends Service {
         card.addView(div, dlp);
 
         if (scoped) {
-            card.addView(actionRow("＋", "新增键位", "单键 / 连续，两种方式", new View.OnClickListener() {
+            card.addView(actionRow("＋", "新增键位", "普通按键 / 中心轮盘 / 视野滑动", new View.OnClickListener() {
                 @Override public void onClick(View v) { showAddChoiceSheet(); }
-            }));
-            card.addView(actionRow("◎", "中心轮盘", "定圆心，方向键从圆心滑出", new View.OnClickListener() {
-                @Override public void onClick(View v) { startWheel(); }
             }));
         }
 
@@ -432,13 +472,6 @@ public class OverlayService extends Service {
             }
         }));
 
-        card.addView(actionRow("⟲", "复位：松开全部", "卡键时点一下，清掉屏幕上的手指", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (MapService.I != null) MapService.I.releaseAll();
-                Notif.toast(OverlayService.this, "已松开全部手指");
-            }
-        }));
-
         card.addView(actionRow("×", "关闭悬浮窗", "游戏里就不会再显示这个球", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Cfg.setBool(OverlayService.this, "overlay_on", false);
@@ -448,6 +481,7 @@ public class OverlayService extends Service {
 
         selBar = null;
         selDel = null;
+        pickBar = null;
         selBoxes.clear();
         if (panelSelect) {
             LinearLayout sel = new LinearLayout(this);
@@ -490,6 +524,40 @@ public class OverlayService extends Service {
             });
         }
 
+        if (panelLayout != null && !panelSelect && scoped) {
+            LinearLayout bar = new LinearLayout(this);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            TextView cancel = label("取消", 13, 0xFF6E6E7A, true);
+            cancel.setGravity(Gravity.CENTER);
+            cancel.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+            final String ly = panelLayout;
+            final boolean cur = ly.equals(actLayer);
+            TextView pick = label(cur ? "当前方案" : "选择此方案", 13, 0xFFFFFFFF, true);
+            pick.setGravity(Gravity.CENTER);
+            pick.setBackground(round(cur ? 0xFF9AA0B5 : 0xFF3D5AFE, 12, 0, 0));
+            LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(42), 1);
+            LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(42), 2);
+            c2.leftMargin = dp(8);
+            bar.addView(cancel, c1);
+            bar.addView(pick, c2);
+            cancel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    panelLayout = null;
+                    openPanel();
+                }
+            });
+            if (!cur) {
+                pick.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Cfg.switchLayout(OverlayService.this, fgNow, ly);
+                        Notif.toast(OverlayService.this, "已切换到「" + ly + "」");
+                        openPanel();
+                    }
+                });
+            }
+            pickBar = bar;
+        }
+
         ScrollView sv = new ScrollView(this);
         sv.setVerticalScrollBarEnabled(true);
         sv.setScrollbarFadingEnabled(false);
@@ -499,16 +567,17 @@ public class OverlayService extends Service {
                 View.MeasureSpec.UNSPECIFIED);
         int maxH = Math.max(dp(200), sh - dp(24));
         int contentH = card.getMeasuredHeight();
-        int barH = selBar != null ? dp(58) : 0;
+        final LinearLayout bottom = selBar != null ? selBar : pickBar;
+        int barH = bottom != null ? dp(58) : 0;
         int h = (contentH > 0 ? Math.min(contentH + barH, maxH) : maxH);
 
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(round(0xFFFFFFFF, 20, 0xFFE2DFF0, 1));
         shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (selBar != null) {
-            selBar.setPadding(dp(12), dp(4), dp(12), dp(10));
-            shell.addView(selBar, new LinearLayout.LayoutParams(-1, -2));
+        if (bottom != null) {
+            bottom.setPadding(dp(12), dp(4), dp(12), dp(10));
+            shell.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
         }
         panel = shell;
         panelLp = lp(width, h, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -526,6 +595,33 @@ public class OverlayService extends Service {
             panel = null;
         }
         refreshMarkers();
+    }
+
+    private void startView() {
+        String fg = MapService.fgStatic();
+        MapItem v = null;
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind != MapItem.KIND_VIEW) continue;
+            if (fg != null && fg.length() > 0 && !m.matches(fg)) continue;
+            v = m;
+            break;
+        }
+        if (v == null) {
+            v = new MapItem();
+            v.id = Cfg.nextId(this);
+            v.kind = MapItem.KIND_VIEW;
+            v.keyCode = -1;
+            v.mode = MapItem.MODE_HOLD;
+            if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) {
+                v.pkgs = fg;
+                v.layout = Cfg.activeLayout(this, fg);
+            }
+            Cfg.upsert(this, v);
+            if (MapService.I != null) MapService.I.reload();
+        }
+        closePanel();
+        startPositioning(v.id);
+        Notif.toast(this, "把准星拖到视野中心");
     }
 
     private void closePanel() {
@@ -618,9 +714,11 @@ public class OverlayService extends Service {
         return row;
     }
 
+    private String panelLayout = null;
+    private LinearLayout pickBar;
     private boolean panelSelect = false;
     private final java.util.HashSet<Integer> panelSel = new java.util.HashSet<>();
-    private final java.util.HashMap<Integer, TextView> selBoxes = new java.util.HashMap<>();
+    private final java.util.HashMap<Integer, CheckBox> selBoxes = new java.util.HashMap<>();
     private LinearLayout selBar;
     private TextView selDel;
 
@@ -653,10 +751,13 @@ public class OverlayService extends Service {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(6), dp(6), dp(6), dp(6));
         if (panelSelect) {
-            TextView box = label(panelSel.contains(m.id) ? "☑" : "☐", 16,
-                    panelSel.contains(m.id) ? 0xFF3D5AFE : 0xFFB9B6CD, false);
-            selBoxes.put(m.id, box);
-            row.addView(box, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            CheckBox cb = new CheckBox(this);
+            cb.setChecked(panelSel.contains(m.id));
+            cb.setClickable(false);
+            cb.setFocusable(false);
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));
+            selBoxes.put(m.id, cb);
+            row.addView(cb, new LinearLayout.LayoutParams(dp(32), dp(32)));
         }
         boolean joy = m.kind == MapItem.KIND_JOY;
         TextView key = label(joy ? "摇" : m.title(), 12, 0xFFFFFFFF, true);
@@ -681,11 +782,8 @@ public class OverlayService extends Service {
             @Override public void onClick(View v) {
                 if (panelSelect) {
                     if (!panelSel.add(m.id)) panelSel.remove(m.id);
-                    TextView box = selBoxes.get(m.id);
-                    if (box != null) {
-                        box.setText(panelSel.contains(m.id) ? "☑" : "☐");
-                        box.setTextColor(panelSel.contains(m.id) ? 0xFF3D5AFE : 0xFFB9B6CD);
-                    }
+                    CheckBox box = selBoxes.get(m.id);
+                    if (box != null) box.setChecked(panelSel.contains(m.id));
                     if (selDel != null) selDel.setText("删除 " + panelSel.size());
                     return;
                 }
@@ -987,15 +1085,12 @@ public class OverlayService extends Service {
         }
         Cfg.upsert(this, item);
         if (MapService.I != null) MapService.I.reload();
-        boolean auto = Cfg.autoHideMarkers(this);
-        if (auto) Cfg.setBool(this, "markers", false);
         closeCross();
         refreshAll();
         if (item.kind == MapItem.KIND_WHEEL) {
             Notif.toast(this, "轮盘中心已保存；确认 W/A/S/D 已设方向");
         } else {
-            Notif.toast(this, item.title() + " 已定位到 " + x + ", " + y
-                    + (auto ? "，键位点已隐藏" : ""));
+            Notif.toast(this, item.title() + " 已定位到 " + x + ", " + y);
         }
         Diag.add("定位保存 " + item.title() + " -> " + x + "," + y);
         pendingId = -1;
@@ -1088,6 +1183,22 @@ public class OverlayService extends Service {
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
         mlp.topMargin = dp(10);
         card.addView(many, mlp);
+
+        LinearLayout wheel = choiceRow("中心轮盘", "定圆心，方向键从圆心滑出");
+        wheel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); startWheel(); }
+        });
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
+        wlp.topMargin = dp(10);
+        card.addView(wheel, wlp);
+
+        LinearLayout view = choiceRow("视野滑动", "方向键模拟手指从视野中心外移");
+        view.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSheet(); startView(); }
+        });
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2);
+        vlp.topMargin = dp(10);
+        card.addView(view, vlp);
 
         TextView cancel = sheetRow("取消", 0xFF6E6E7A, new View.OnClickListener() {
             @Override public void onClick(View v) { closeSheet(); }

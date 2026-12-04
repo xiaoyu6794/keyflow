@@ -887,6 +887,10 @@ public class MainActivity extends Activity {
         content.addView(Ui.section(this, "更多"));
         LinearLayout more = Ui.card(this);
         more.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        more.addView(moreRow("复位热键", Cfg.resetKey(this) < 0 ? "未设置" : Keys.name(Cfg.resetKey(this)), new View.OnClickListener() {
+            @Override public void onClick(View v) { captureReset(); }
+        }));
+        more.addView(divider());
         more.addView(moreRow("卡键解决", "对账 / 兜底释放 / 防抖 / 状态转储", new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, StuckActivity.class)); }
         }));
@@ -905,6 +909,25 @@ public class MainActivity extends Activity {
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, Ui.dp(this, 22), 0, 0);
         content.addView(v);
+    }
+
+    private void captureReset() {
+        if (MapService.I == null) {
+            Notif.toast(this, "先开启无障碍服务");
+            return;
+        }
+        Notif.toast(this, "按一个键，设为复位热键");
+        MapService.capture = new MapService.KeyCapture() {
+            @Override public void onCaptured(final int code) {
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        Cfg.setInt(MainActivity.this, "reset_key", code);
+                        render();
+                        Notif.toast(MainActivity.this, "复位热键：" + Keys.name(code));
+                    }
+                });
+            }
+        };
     }
 
     private View joyCard() {

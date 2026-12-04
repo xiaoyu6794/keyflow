@@ -145,6 +145,7 @@ public class AppKeysActivity extends Activity {
         listCol.addView(layoutBar());
         listCol.addView(wheelCard());
         listCol.addView(viewCard());
+        listCol.addView(antiCard());
         listCol.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
         if (items.isEmpty()) {
             LinearLayout empty = Ui.card(this);
@@ -408,6 +409,30 @@ public class AppKeysActivity extends Activity {
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openWheel(); }
         });
+        return card;
+    }
+
+    private View antiCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout row = Ui.row(this);
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, "防干扰", 15, Ui.INK, true));
+        TextView s = Ui.text(this, "中心轮盘和视野滑动同时按时，只响应先按住的那套；松开后立刻恢复", 10, Ui.SUB, false);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(s);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        final android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setChecked(Cfg.antiOn(this));
+        Ui.tintSwitch(sw);
+        row.addView(sw);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean on = !sw.isChecked();
+                sw.setChecked(on);
+                Cfg.setBool(AppKeysActivity.this, "anti_dir", on);
+            }
+        });
+        card.addView(row);
         return card;
     }
 
