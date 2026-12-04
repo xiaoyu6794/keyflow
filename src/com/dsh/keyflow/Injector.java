@@ -247,6 +247,30 @@ public class Injector {
         apply(next, "强制松开 " + id);
     }
 
+    /** 滑动按键：从起点按下，滑到终点抬起；按住的手指会先收起，滑完再按回来。 */
+    public synchronized void swipe(int x0, int y0, int x1, int y1, int ms) {
+        final LinkedHashMap<Integer, Press> keep = new LinkedHashMap<>(held);
+        if (!keep.isEmpty()) releaseAll();
+        final long dur = Math.max(70, ms);
+        try {
+            Path p = new Path();
+            p.moveTo(x0, y0);
+            p.lineTo(x1, y1);
+            GestureDescription g = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(p, 0, dur, false))
+                    .build();
+            dispatch(g, "滑动按键");
+        } catch (Throwable t) {
+            Diag.add("滑动按键失败 " + t);
+            Diag.lastError = "滑动按键失败";
+        }
+        if (!keep.isEmpty()) {
+            h.postDelayed(new Runnable() {
+                @Override public void run() { apply(keep, "滑动后恢复"); }
+            }, dur + 60);
+        }
+    }
+
     public synchronized void releaseAll() {
         if (held.isEmpty()) return;
         GestureDescription.Builder b = new GestureDescription.Builder();

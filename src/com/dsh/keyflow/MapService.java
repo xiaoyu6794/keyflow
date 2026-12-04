@@ -498,6 +498,12 @@ public class MapService extends AccessibilityService {
         }
         int x = it.x + Cfg.offsetX(this) + it.ox;
         int y = it.y + Cfg.offsetY(this) + it.oy;
+        if (it.isSwipe()) {
+            int sx = it.sx + Cfg.offsetX(this) + it.ox;
+            int sy = it.sy + Cfg.offsetY(this) + it.oy;
+            inj.swipe(sx, sy, x, y, 130);
+            return;
+        }
         if (it.mode == MapItem.MODE_TAP) {
             inj.tap(x, y, Cfg.tapMs(this));
         } else if (it.mode == MapItem.MODE_REPEAT) {

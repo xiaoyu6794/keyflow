@@ -349,13 +349,20 @@ public class OverlayService extends Service {
         card.addView(sub);
 
         final String fgNow = MapService.fgStatic();
-        boolean scoped = fgNow != null && fgNow.length() > 0 && !fgNow.equals(getPackageName());
+        final boolean scoped = fgNow != null && fgNow.length() > 0 && !fgNow.equals(getPackageName());
         final List<String> layers = scoped ? Cfg.layouts(this, fgNow) : null;
         final String actLayer = scoped ? Cfg.activeLayout(this, fgNow) : "";
+        sub.setText(scoped ? "点一个键位定位；长按换模式 / 删除"
+                : "已配置的应用，点一行直接跳过去");
+        if (!scoped) {
+            card.addView(appListRows());
+        }
         List<MapItem> items = new ArrayList<>();
-        for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
-            if (!scoped || Cfg.active(m, this, fgNow)) items.add(m);
+        if (scoped) {
+            for (MapItem m : Cfg.items(this)) {
+                if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
+                if (Cfg.active(m, this, fgNow)) items.add(m);
+            }
         }
         if (layers != null && layers.size() > 1) {
             card.addView(actionRow("▤", "方案：" + actLayer, "共 " + layers.size() + " 套，点一下换下一套", new View.OnClickListener() {
@@ -367,11 +374,11 @@ public class OverlayService extends Service {
                 }
             }));
         }
-        if (items.isEmpty()) {
+        if (scoped && items.isEmpty()) {
             TextView empty = label("这个应用还没有键位", 12, 0xFF8A8A98, false);
             empty.setPadding(dp(4), dp(8), 0, dp(8));
             card.addView(empty);
-        } else {
+        } else if (scoped) {
             for (final MapItem m : items) card.addView(keyRow(m));
         }
 
@@ -381,14 +388,21 @@ public class OverlayService extends Service {
         dlp.topMargin = dp(6); dlp.bottomMargin = dp(4);
         card.addView(div, dlp);
 
-        card.addView(actionRow("＋", "新增键位", "单键 / 连续，两种方式", new View.OnClickListener() {
-            @Override public void onClick(View v) { showAddChoiceSheet(); }
-        }));
+        if (scoped) {
+            card.addView(actionRow("＋", "新增键位", "单键 / 连续，两种方式", new View.OnClickListener() {
+                @Override public void onClick(View v) { showAddChoiceSheet(); }
+            }));
+            card.addView(actionRow("◎", "中心轮盘", "定圆心，方向键从圆心滑出", new View.OnClickListener() {
+                @Override public void onClick(View v) { startWheel(); }
+            }));
+            card.addView(actionRow("↗", "滑动按键", "选起点和终点，做一个滑动手势", new View.OnClickListener() {
+                @Override public void onClick(View v) { captureSwipe = true; startCapture(); }
+            }));
+        }
 
         final Switch swView = new Switch(this);
         swView.setChecked(Cfg.showMarkers(this));
-        swView.setThumbTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));
-        swView.setTrackTintList(android.content.res.ColorStateList.valueOf(0xFFD9D5EE));
+        Ui.tintSwitch(swView);
         LinearLayout swRow = actionRow("◉", "显示键位点", "在屏幕上标出已定位的键位", null);
         swRow.addView(swView, new LinearLayout.LayoutParams(-2, -2));
         swRow.setOnClickListener(new View.OnClickListener() {
@@ -417,7 +431,10 @@ public class OverlayService extends Service {
         }));
 
         card.addView(actionRow("×", "关闭悬浮窗", "游戏里就不会再显示这个球", new View.OnClickListener() {
-            @Override public void onClick(View v) { stopSelf(); }
+            @Override public void onClick(View v) {
+                Cfg.setBool(OverlayService.this, "overlay_on", false);
+                stopSelf();
+            }
         }));
 
         ScrollView sv = new ScrollView(this);
@@ -458,6 +475,63 @@ public class OverlayService extends Service {
         refreshJoysticks();
     }
 
+    /** 在键流自己界面里点悬浮球：列已配置的应用，点一个就跳过去。 */
+    private View appListRows() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        java.util.LinkedHashMap<String, Integer> apps = new java.util.LinkedHashMap<>();
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) continue;
+            String p = (m.pkgs == null || m.pkgs.trim().length() == 0) ? "" : m.pkgs.trim();
+            Integer c = apps.get(p);
+            apps.put(p, c == null ? 1 : c + 1);
+        }
+        if (apps.isEmpty()) {
+            TextView empty = label("还没有配置过键位", 12, 0xFF8A8A98, false);
+            empty.setPadding(dp(4), dp(8), 0, dp(8));
+            box.addView(empty);
+            return box;
+        }
+        for (final String p : apps.keySet()) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(10), dp(8), dp(10));
+            row.setBackground(round(0x0F3D5AFE, 10, 0, 0));
+            TextView t = label(p.length() == 0 ? "全部应用" : appName(p), 13, 0xFF17171C, true);
+            t.setSingleLine(true);
+            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(label(apps.get(p) + " 个", 10.5f, 0xFF8A8A98, false));
+            row.addView(label("  跳转 ›", 11, 0xFF3D5AFE, true));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { jumpApp(p); }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = dp(6);
+            box.addView(row, lp);
+        }
+        return box;
+    }
+
+    private void jumpApp(String pkg) {
+        closePanel();
+        if (pkg.length() == 0) {
+            Notif.toast(this, "「全部应用」不限应用，直接去游戏里用");
+            return;
+        }
+        try {
+            Intent i = getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) {
+                Notif.toast(this, "打不开这个应用");
+                return;
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Throwable t) {
+            Notif.toast(this, "启动失败");
+        }
+    }
+
     private LinearLayout actionRow(String glyph, String title, String sub, View.OnClickListener l) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -491,7 +565,7 @@ public class OverlayService extends Service {
         TextView key = label(joy ? "摇" : m.title(), 12, 0xFFFFFFFF, true);
         key.setGravity(Gravity.CENTER);
         key.setSingleLine(true);
-        key.setBackground(round(joy ? 0xFF3D5AFE : modeColor(m.mode), 9, 0, 0));
+        key.setBackground(round(joy ? 0xFF3D5AFE : (m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode)), 9, 0, 0));
         row.addView(key, new LinearLayout.LayoutParams(dp(38), dp(32)));
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
@@ -499,7 +573,7 @@ public class OverlayService extends Service {
         TextView t = label(m.title(), 13, 0xFF17171C, true);
         String where = m.positioned() ? (m.x + "," + m.y) : "未定位";
         String info = joy ? ("半径 " + m.radius + " · " + where)
-                : (Keys.modeName(m.mode) + " · " + where + " · " + (m.pkgCount() == 0 ? "全部应用" : m.pkgCount() + " 个应用"));
+                : ((m.isSwipe() ? "滑动" : Keys.modeName(m.mode)) + " · " + where + " · " + (m.pkgCount() == 0 ? "全部应用" : m.pkgCount() + " 个应用"));
         TextView s = label(info, 10, 0xFF8A8A98, false);
         mid.addView(t);
         mid.addView(s);
@@ -642,7 +716,12 @@ public class OverlayService extends Service {
 
     // ---------- 定位准星 ----------
 
-    public void startPositioning(int id) {
+    private int posMode = 0;   // 0 普通；1 滑动起点；2 滑动终点
+
+    public void startPositioning(int id) { startPositioning(id, 0); }
+
+    public void startPositioning(int id, int mode) {
+        posMode = mode;
         MapItem it = Cfg.find(this, id);
         if (it == null) {
             Notif.toast(this, "键位不存在");
@@ -672,6 +751,10 @@ public class OverlayService extends Service {
             hintText = " · 半径 " + item.radius + "    拖动圆心到游戏摇杆";
         } else if (item.kind == MapItem.KIND_WHEEL) {
             hintText = " · 拖到游戏轮盘中心";
+        } else if (posMode == 1) {
+            hintText = " · 滑动起点    拖到滑动开始的位置";
+        } else if (posMode == 2) {
+            hintText = " · 滑动终点    拖到滑动结束的位置";
         } else {
             hintText = " · " + Keys.modeName(item.mode) + "    拖动屏幕移动准星";
         }
@@ -764,8 +847,21 @@ public class OverlayService extends Service {
     private void savePosition(MapItem item, CrossView cv) {
         int[] loc = new int[2];
         cv.getLocationOnScreen(loc);
-        int x = Math.round(cv.cx) + loc[0];
-        int y = Math.round(cv.cy) + loc[1];
+        final int x = Math.round(cv.cx) + loc[0];
+        final int y = Math.round(cv.cy) + loc[1];
+        if (posMode == 1) {
+            item.sx = x;
+            item.sy = y;
+            Cfg.upsert(this, item);
+            final int id = item.id;
+            closeCross();
+            Notif.toast(this, "起点已保存，接着拖到终点");
+            h.postDelayed(new Runnable() {
+                @Override public void run() { startPositioning(id, 2); }
+            }, 600);
+            return;
+        }
+        posMode = 0;
         item.x = x;
         item.y = y;
         item.screenW = sw;
@@ -1176,7 +1272,12 @@ public class OverlayService extends Service {
                     @Override public void run() {
                         hideCapture();
                         if (code == KeyEvent.KEYCODE_BACK) {
+                            captureSwipe = false;
                             refreshMarkers();
+                            return;
+                        }
+                        if (captureSwipe) {
+                            createSwipeKey(code);
                             return;
                         }
                         showNewKeySheet(code);
@@ -1185,6 +1286,27 @@ public class OverlayService extends Service {
             }
         };
         Diag.add("等待按键捕获");
+    }
+
+    private boolean captureSwipe = false;
+
+    /** 滑动按键：先定起点，再定终点。 */
+    private void createSwipeKey(int code) {
+        captureSwipe = false;
+        MapItem m = new MapItem();
+        m.id = Cfg.nextId(this);
+        m.keyCode = code;
+        m.mode = MapItem.MODE_HOLD;
+        String fg = MapService.fgStatic();
+        if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) {
+            m.pkgs = fg;
+            m.layout = Cfg.activeLayout(this, fg);
+        }
+        Cfg.upsert(this, m);
+        if (MapService.I != null) MapService.I.reload();
+        closeSheet();
+        startPositioning(m.id, 1);
+        Notif.toast(this, "先拖到滑动起点");
     }
 
     private void hideCapture() {
@@ -1325,6 +1447,25 @@ public class OverlayService extends Service {
                 }
             });
             card.addView(c);
+        }
+        card.addView(sheetRow(m.isSwipe() ? "重新设置起点 / 终点" : "改为滑动按键", 0xFF8B5CF6, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeSheet();
+                startPositioning(m.id, 1);
+            }
+        }));
+        if (m.isSwipe()) {
+            card.addView(sheetRow("改回普通按键", 0xFF6E6E7A, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    m.sx = -1;
+                    m.sy = -1;
+                    Cfg.upsert(OverlayService.this, m);
+                    if (MapService.I != null) MapService.I.reload();
+                    closeSheet();
+                    refreshAll();
+                    Notif.toast(OverlayService.this, "已改回普通按键");
+                }
+            }));
         }
         card.addView(sheetRow("删除按键", 0xFFE5484D, new View.OnClickListener() {
             @Override public void onClick(View v) {

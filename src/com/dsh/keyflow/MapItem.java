@@ -21,6 +21,8 @@ public class MapItem {
     public int mode = MODE_HOLD;
     public int dir = 0;             // 0 普通键；1 上 2 下 3 左 4 右（摇杆方向）
     public int x = -1, y = -1;
+    /** 滑动按键的起点；-1 表示不是滑动键。终点用 x,y。 */
+    public int sx = -1, sy = -1;
     public int repeatMs = 90;
     public int ox = 0, oy = 0;
     public int screenW = 0, screenH = 0;
@@ -36,6 +38,9 @@ public class MapItem {
     }
 
     public boolean positioned() { return x >= 0 && y >= 0; }
+
+    /** 滑动按键：按下去，从起点滑到终点再抬起。 */
+    public boolean isSwipe() { return sx >= 0 && sy >= 0; }
 
     public boolean matches(String pkg) {
         if (pkgs == null || pkgs.trim().length() == 0) return true;
@@ -68,6 +73,8 @@ public class MapItem {
             o.put("dir", dir);
             o.put("x", x);
             o.put("y", y);
+            o.put("sx", sx);
+            o.put("sy", sy);
             o.put("rep", repeatMs);
             o.put("ox", ox);
             o.put("oy", oy);
@@ -96,6 +103,8 @@ public class MapItem {
             m.dir = o.optInt("dir", 0);
             m.x = o.optInt("x", -1);
             m.y = o.optInt("y", -1);
+            m.sx = o.optInt("sx", -1);
+            m.sy = o.optInt("sy", -1);
             m.repeatMs = o.optInt("rep", 90);
             m.ox = o.optInt("ox", 0);
             m.oy = o.optInt("oy", 0);

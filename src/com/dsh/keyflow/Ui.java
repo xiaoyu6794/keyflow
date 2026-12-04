@@ -125,9 +125,14 @@ public final class Ui {
         return t;
     }
 
+    /** 开关：关灰色、开微信绿。 */
     public static void tintSwitch(Switch s) {
-        s.setThumbTintList(ColorStateList.valueOf(ACCENT));
-        s.setTrackTintList(ColorStateList.valueOf(0xFFD9D5EE));
+        int[][] states = new int[][]{
+                new int[]{android.R.attr.state_checked},
+                new int[]{}
+        };
+        s.setThumbTintList(new ColorStateList(states, new int[]{0xFF07C160, 0xFFBFC3CC}));
+        s.setTrackTintList(new ColorStateList(states, new int[]{0x5507C160, 0x33000000}));
     }
 
     public static TextView keyBadge(Context c, String s, int color, int sizeDp, float sp) {

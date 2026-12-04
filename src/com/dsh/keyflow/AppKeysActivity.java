@@ -83,6 +83,31 @@ public class AppKeysActivity extends Activity {
         col.addView(t);
         col.addView(countView);
         bar.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+
+        TextView clear = Ui.text(this, "清空", 12, Ui.RED, true);
+        clear.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
+        clear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(AppKeysActivity.this)
+                        .setTitle("清空这个应用的键位？")
+                        .setMessage((pkg.length() == 0 ? "全部应用" : label()) + " 下的键位会全部删除，不可恢复。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("清空", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                List<MapItem> all = Cfg.items(AppKeysActivity.this);
+                                for (int i = all.size() - 1; i >= 0; i--) {
+                                    if (Cfg.inPkg(all.get(i), pkg)) all.remove(i);
+                                }
+                                Cfg.saveItems(AppKeysActivity.this, all);
+                                if (MapService.I != null) MapService.I.reload();
+                                fill();
+                                Notif.toast(AppKeysActivity.this, "已清空");
+                            }
+                        })
+                        .show();
+            }
+        });
+        bar.addView(clear);
         return bar;
     }
 
@@ -90,6 +115,7 @@ public class AppKeysActivity extends Activity {
         LinearLayout box = Ui.col(this);
         box.setBackgroundColor(Color.WHITE);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 14));
+        LinearLayout row = Ui.row(this);
         TextView add = Ui.button(this, "＋ 添加键位", true, 52);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -98,7 +124,21 @@ public class AppKeysActivity extends Activity {
                         .putExtra("pkgs", pkg), REQ_EDIT);
             }
         });
-        box.addView(add);
+        TextView swipe = Ui.button(this, "↗ 滑动按键", false, 52);
+        swipe.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(AppKeysActivity.this, EditActivity.class)
+                        .putExtra("id", -1)
+                        .putExtra("swipe", true)
+                        .putExtra("pkgs", pkg), REQ_EDIT);
+            }
+        });
+        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1.2f);
+        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 52), 1f);
+        l2.leftMargin = Ui.dp(this, 8);
+        row.addView(add, l1);
+        row.addView(swipe, l2);
+        box.addView(row);
         return box;
     }
 
@@ -453,16 +493,20 @@ public class AppKeysActivity extends Activity {
         lp.bottomMargin = Ui.dp(this, 8);
         card.setLayoutParams(lp);
         LinearLayout row = Ui.row(this);
-        TextView key = Ui.keyBadge(this, m.title(), modeColor(m.mode), 44, m.title().length() > 3 ? 12 : 16);
+        TextView key = Ui.keyBadge(this, m.title(), m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode), 44, m.title().length() > 3 ? 12 : 16);
         row.addView(key);
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
         TextView t = Ui.text(this, m.title(), 15, Ui.INK, true);
         LinearLayout subRow = Ui.row(this);
         subRow.setPadding(0, Ui.dp(this, 3), 0, 0);
-        subRow.addView(Ui.pill(this, Keys.modeName(m.mode),
-                m.mode == MapItem.MODE_HOLD ? 0xFF2F49E0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
-                m.mode == MapItem.MODE_HOLD ? 0xFFEAEDFF : (m.mode == MapItem.MODE_TAP ? Ui.GREEN_BG : Ui.AMBER_BG)));
+        if (m.isSwipe()) {
+            subRow.addView(Ui.pill(this, "滑动", 0xFF8B5CF6, 0xFFF1EBFE));
+        } else {
+            subRow.addView(Ui.pill(this, Keys.modeName(m.mode),
+                    m.mode == MapItem.MODE_HOLD ? 0xFF2F49E0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
+                    m.mode == MapItem.MODE_HOLD ? 0xFFEAEDFF : (m.mode == MapItem.MODE_TAP ? Ui.GREEN_BG : Ui.AMBER_BG)));
+        }
         String where = m.positioned() ? m.x + ", " + m.y : "未定位";
         String dirTag = m.dir > 0 ? "方向·" + dirName(m.dir) + " · " : "";
         TextView s = Ui.text(this, "  " + dirTag + where, 10, m.positioned() ? Ui.SUB : Ui.AMBER, false);
@@ -482,11 +526,41 @@ public class AppKeysActivity extends Activity {
         });
         card.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
-                askDelete(m);
+                askActions(m);
                 return true;
             }
         });
         return card;
+    }
+
+    private void askActions(final MapItem m) {
+        final String[] ops = m.isSwipe()
+                ? new String[]{"改回普通按键", "删除"}
+                : new String[]{"设为滑动按键", "删除"};
+        new AlertDialog.Builder(this)
+                .setTitle("「" + m.title() + "」")
+                .setItems(ops, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int i) {
+                        if (i == 0) toggleSwipe(m);
+                        else askDelete(m);
+                    }
+                })
+                .show();
+    }
+
+    private void toggleSwipe(MapItem m) {
+        if (m.isSwipe()) {
+            m.sx = -1;
+            m.sy = -1;
+            Notif.toast(this, "已改回普通按键");
+        } else {
+            m.sx = -2;
+            m.sy = -2;
+            Notif.toast(this, "已设为滑动，去游戏里长按这个键设置起点和终点");
+        }
+        Cfg.upsert(this, m);
+        if (MapService.I != null) MapService.I.reload();
+        fill();
     }
 
     private void askDelete(final MapItem m) {

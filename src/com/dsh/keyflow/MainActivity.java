@@ -311,6 +311,27 @@ public class MainActivity extends Activity {
                 startActivity(new Intent(MainActivity.this, AppKeysActivity.class).putExtra("pkg", pkg));
             }
         });
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("删除「" + (pkg.length() == 0 ? "全部应用" : appLabel(pkg)) + "」的所有键位？")
+                        .setMessage("只删这个应用下的键位，其他应用不受影响。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                List<MapItem> all = Cfg.items(MainActivity.this);
+                                for (int i = all.size() - 1; i >= 0; i--) {
+                                    if (Cfg.inPkg(all.get(i), pkg)) all.remove(i);
+                                }
+                                Cfg.saveItems(MainActivity.this, all);
+                                if (MapService.I != null) MapService.I.reload();
+                                render();
+                            }
+                        })
+                        .show();
+                return true;
+            }
+        });
         return card;
     }
 
@@ -684,9 +705,6 @@ public class MainActivity extends Activity {
         show.addView(arow);
         content.addView(show);
 
-        content.addView(Ui.section(this, "校准偏移"));
-        content.addView(offsetCard());
-
         content.addView(Ui.section(this, "怎么用"));
         LinearLayout steps = Ui.card(this);
         steps.addView(stepRow("1", "打开目标游戏", "键流退到后台也没关系"));
@@ -829,9 +847,6 @@ public class MainActivity extends Activity {
         hold.addView(chips);
         content.addView(hold);
 
-        content.addView(Ui.section(this, "摇杆方向"));
-        content.addView(joyCard());
-
         content.addView(Ui.section(this, "服务"));
         LinearLayout svc = Ui.card(this);
         LinearLayout arow = Ui.row(this);
@@ -870,22 +885,7 @@ public class MainActivity extends Activity {
         more.addView(moreRow("关于键流", "v2.3 · 无障碍按键映射", new View.OnClickListener() {
             @Override public void onClick(View v) { about(); }
         }));
-        more.addView(divider());
-        more.addView(moreRow("清空所有键位", "不可恢复", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("清空所有键位？")
-                        .setMessage("所有定位和映射都会被删除。")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("清空", new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int w) {
-                                Cfg.saveItems(MainActivity.this, new ArrayList<MapItem>());
-                                if (MapService.I != null) MapService.I.reload();
-                                render();
-                            }
-                        }).show();
-            }
-        }));
+
         content.addView(more);
 
         TextView v = Ui.text(this, "键流 v2.3 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);

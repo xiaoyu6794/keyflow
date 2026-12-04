@@ -61,6 +61,10 @@ public class EditActivity extends Activity {
         if (isNew) {
             String p = getIntent().getStringExtra("pkgs");
             if (p != null) item.pkgs = p;
+            if (getIntent().getBooleanExtra("swipe", false)) {
+                item.sx = -2;   // 标记：滑动按键，起终点去悬浮球面板里设置
+                item.sy = -2;
+            }
         }
         int extraKind = getIntent().getIntExtra("kind", 0);
         if (isNew) {
