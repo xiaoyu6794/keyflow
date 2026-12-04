@@ -23,6 +23,14 @@ public final class Cfg {
     public static int repeatMs(Context c) { return clamp(sp(c).getInt("rep_ms", 90), 35, 400); }
     public static int watchdogSec(Context c) { return clamp(sp(c).getInt("dog_s", 90), 20, 600); }
     public static int rebuildMs(Context c) { return clamp(sp(c).getInt("rebuild_ms", 0), 0, 80); }
+
+    // ---- 卡键策略 ----
+    public static boolean scanOn(Context c) { return sp(c).getBoolean("st_scan", true); }
+    public static int scanMs(Context c) { return clamp(sp(c).getInt("st_scan_ms", 150), 50, 1000); }
+    public static boolean timeoutOn(Context c) { return sp(c).getBoolean("st_timeout", false); }
+    public static int timeoutMs(Context c) { return clamp(sp(c).getInt("st_timeout_ms", 5000), 1000, 30000); }
+    public static boolean debounceOn(Context c) { return sp(c).getBoolean("st_db", true); }
+    public static int debounceMs(Context c) { return clamp(sp(c).getInt("st_db_ms", 40), 0, 300); }
     public static int holdStyle(Context c) { return sp(c).getInt("hold_style", 0); }
     public static int offsetX(Context c) { return sp(c).getInt("off_x", 0); }
     public static int offsetY(Context c) { return sp(c).getInt("off_y", 0); }

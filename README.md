@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-2.2-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.3-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,11 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.3 更新
+
+- **大屏两栏**：平板横屏时首页左边是状态、权限、悬浮窗，右边是应用和键位，两边都用上；其他页面按 900dp 居中。
+- **卡键解决**（设置 → 更多）：四种策略可单独开关 —— 定期对账（间隔可调）、超时兜底释放、重复按下防抖、状态转储。
 
 ## v2.2 更新
 

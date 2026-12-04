@@ -58,10 +58,34 @@ public class MapService extends AccessibilityService {
     /** 守卫：屏幕上还按着、但按键早就抬起的触点，每 250ms 补一次松开。 */
     private final Runnable sweeper = new Runnable() {
         @Override public void run() {
-            reconcile();
-            h.postDelayed(this, 150);
+            if (Cfg.timeoutOn(MapService.this)) timeoutScan();
+            if (Cfg.scanOn(MapService.this)) reconcile();
+            h.postDelayed(this, Cfg.scanMs(MapService.this));
         }
     };
+
+    /** 策略二：按下超过设定时间还没收到抬手，兜底释放。 */
+    private void timeoutScan() {
+        long now = SystemClock.uptimeMillis();
+        long limit = Cfg.timeoutMs(this);
+        List<Integer> dead = new ArrayList<>();
+        for (Map.Entry<Integer, Long> e : keyDown.entrySet()) {
+            Long t = e.getValue();
+            if (t != null && now - t > limit) dead.add(e.getKey());
+        }
+        for (int code : dead) {
+            MapItem it = down.remove(code);
+            keyDown.remove(code);
+            Diag.add("兜底释放 " + Keys.name(code) + "（" + (limit / 1000) + " 秒没等到抬手）");
+            if (it == null) continue;
+            if (it.dir > 0) {
+                for (int i = 1; i < dirItems.length; i++) if (dirItems[i] == it) dirItems[i] = null;
+                applyDirs();
+            } else if (it.mode == MapItem.MODE_HOLD && inj != null) {
+                inj.release(it.id);
+            }
+        }
+    }
 
     private void reconcile() {
         Injector in = inj;
@@ -235,6 +259,7 @@ public class MapService extends AccessibilityService {
 
         if (action == KeyEvent.ACTION_DOWN) {
             lastKeyAt = now;
+            Long prevDown = keyDown.get(code);
             keyDown.put(code, now);
             KeyCapture cap = capture;
             if (cap != null && event.getRepeatCount() == 0) {
@@ -251,7 +276,13 @@ public class MapService extends AccessibilityService {
             curFg = fg;
             MapItem it = resolve(code, fg);
             if (it == null) return false;
-            if (down.containsKey(code)) Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
+            if (down.containsKey(code)) {
+                if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
+                    Diag.add("防抖：忽略重复按下 " + Keys.name(code));
+                    return true;
+                }
+                Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
+            }
             down.put(code, it);
             Diag.downs++;
             if (it.dir > 0) {
@@ -551,6 +582,25 @@ public class MapService extends AccessibilityService {
     public String chain() {
         if (inj == null) return "—";
         return inj.activeCount() + "  " + inj.chainInfo();
+    }
+
+    /** 策略四：一键转储内部按键状态表。 */
+    /** 策略四：一键转储内部按键状态表。 */
+    public String stateDump() {
+        StringBuilder b = new StringBuilder();
+        long now = SystemClock.uptimeMillis();
+        b.append("按键表 ").append(keyDown.size()).append(" 个\n");
+        for (Map.Entry<Integer, Long> e : keyDown.entrySet()) {
+            b.append("  ").append(Keys.name(e.getKey()))
+                    .append("   已按 ").append((now - e.getValue()) / 1000).append(" 秒\n");
+        }
+        b.append("映射中 ").append(down.size()).append(" 个\n");
+        for (MapItem m : down.values()) {
+            b.append("  ").append(m.title()).append("  id=").append(m.id).append('\n');
+        }
+        b.append("屏幕手指 ").append(inj == null ? "—" : inj.chainInfo()).append('\n');
+        b.append("摇杆     ").append(joyDown ? "按住 " + lastJoyX + "," + lastJoyY : "未按");
+        return b.toString();
     }
 
     public String diagText() {

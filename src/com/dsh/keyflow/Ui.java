@@ -38,8 +38,13 @@ public final class Ui {
     /** 平板/横屏时把内容收在中间，别拉成一条超宽的行。 */
     public static int sidePad(Context c) {
         int sw = c.getResources().getDisplayMetrics().widthPixels;
-        int max = dp(c, 640);
+        int max = dp(c, wide(c) ? 900 : 640);
         return Math.max(dp(c, 20), (sw - max) / 2);
+    }
+
+    /** 宽屏（平板横屏）走两栏。 */
+    public static boolean wide(Context c) {
+        return c.getResources().getConfiguration().screenWidthDp >= 840;
     }
 
     public static GradientDrawable round(int color, float radiusDp, Context c, int strokeColor, float strokeDp) {

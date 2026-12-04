@@ -142,7 +142,26 @@ public class MainActivity extends Activity {
     // ---------------- 键位页 ----------------
 
     private void pageKeys() {
-        header("键位", "按住即按住 · 松开即松开");
+        pagePad(1400);
+        boolean wide = Ui.wide(this);
+        LinearLayout left = Ui.col(this);
+        LinearLayout right = Ui.col(this);
+        if (wide) {
+            LinearLayout wrap = Ui.row(this);
+            wrap.setGravity(Gravity.TOP);
+            LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, -2, 1f);
+            LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, -2, 1f);
+            l2.leftMargin = Ui.dp(this, 16);
+            wrap.addView(left, l1);
+            wrap.addView(right, l2);
+            content.addView(wrap, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            content.addView(left, new LinearLayout.LayoutParams(-1, -2));
+        }
+        LinearLayout a = left;
+        LinearLayout b = wide ? right : left;
+
+        header(a, "键位", "按住即按住 · 松开即松开");
         boolean a11y = a11yOn();
         boolean ov = Settings.canDrawOverlays(this);
         boolean no = notifOn();
@@ -167,13 +186,13 @@ public class MainActivity extends Activity {
         bcol.addView(bs);
         brow.addView(bcol, new LinearLayout.LayoutParams(0, -2, 1));
         banner.addView(brow);
-        content.addView(banner, new LinearLayout.LayoutParams(-1, -2));
+        a.addView(banner, new LinearLayout.LayoutParams(-1, -2));
 
-        content.addView(permsCard(a11y, ov, no));
-        if (!a11y) content.addView(restrictedHint());
+        a.addView(permsCard(a11y, ov, no));
+        if (!a11y) a.addView(restrictedHint());
 
-        content.addView(Ui.section(this, "悬浮窗"));
-        content.addView(overlayQuickCard());
+        a.addView(Ui.section(this, "悬浮窗"));
+        a.addView(overlayQuickCard());
 
         List<MapItem> all = Cfg.items(this);
         Map<String, List<MapItem>> groups = new LinkedHashMap<>();
@@ -196,7 +215,7 @@ public class MainActivity extends Activity {
                 return appLabel(a).compareToIgnoreCase(appLabel(b));
             }
         });
-        content.addView(Ui.section(this, groups.isEmpty() ? "应用" : "应用 · " + groups.size()));
+        b.addView(Ui.section(this, groups.isEmpty() ? "应用" : "应用 · " + groups.size()));
         if (groups.isEmpty()) {
             LinearLayout empty = Ui.card(this);
             empty.setGravity(Gravity.CENTER);
@@ -211,9 +230,9 @@ public class MainActivity extends Activity {
             s.setPadding(0, Ui.dp(this, 3), 0, 0);
             empty.addView(t);
             empty.addView(s);
-            content.addView(empty);
+            b.addView(empty);
         } else {
-            for (String p : order) content.addView(appGroupCard(p, groups.get(p)));
+            for (String p : order) b.addView(appGroupCard(p, groups.get(p)));
         }
 
         LinearLayout addRow = Ui.row(this);
@@ -227,12 +246,12 @@ public class MainActivity extends Activity {
         addRow.addView(addApp, new LinearLayout.LayoutParams(-1, Ui.dp(this, 52)));
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
         alp.topMargin = Ui.dp(this, 14);
-        content.addView(addRow, alp);
+        b.addView(addRow, alp);
 
         TextView tip = Ui.text(this, "定位：切到游戏 → 点悬浮球 → 拖动准星 → 保存。所见即所得，不做比例换算。", 10.5f, Ui.FAINT, false);
         tip.setPadding(0, Ui.dp(this, 14), 0, 0);
         tip.setLineSpacing(Ui.dp(this, 3), 1f);
-        content.addView(tip);
+        b.addView(tip);
     }
 
 
@@ -325,10 +344,22 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void header(String title, String sub) {
+    /** 大屏时按最大宽度留白，手机沿用原来的居中列。 */
+    private void pagePad(int maxDp) {
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int pad;
+        if (Ui.wide(this)) {
+            pad = Math.max(Ui.dp(this, 20), (sw - Ui.dp(this, maxDp)) / 2);
+        } else {
+            pad = Ui.sidePad(this);
+        }
+        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 30));
+    }
+
+    private void header(LinearLayout into, String title, String sub) {
         TextView t = Ui.text(this, title, 34, Ui.INK, true);
         t.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
-        content.addView(t);
+        into.addView(t);
         LinearLayout tag = Ui.row(this);
         tag.setBackground(Ui.round(0xFFFFFFFF, 7, this, 0, 0));
         TextView s = Ui.text(this, sub, 10.5f, 0xFF6C6A86, true);
@@ -338,7 +369,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.topMargin = Ui.dp(this, 2);
         lp.bottomMargin = Ui.dp(this, 18);
-        content.addView(tag, lp);
+        into.addView(tag, lp);
     }
 
     private View permsCard(boolean a11y, boolean ov, boolean no) {
@@ -565,7 +596,8 @@ public class MainActivity extends Activity {
     // ---------------- 悬浮窗页 ----------------
 
     private void pageOverlay() {
-        header("悬浮窗", "在游戏里所见即所得地定位");
+        pagePad(900);
+        header(content, "悬浮窗", "在游戏里所见即所得地定位");
 
         LinearLayout hero = Ui.card(this);
         LinearLayout top = Ui.row(this);
@@ -748,7 +780,8 @@ public class MainActivity extends Activity {
     // ---------------- 设置页 ----------------
 
     private void pageSettings() {
-        header("设置", "调到手感对的参数");
+        pagePad(900);
+        header(content, "设置", "调到手感对的参数");
 
         content.addView(Ui.section(this, "时序"));
         LinearLayout tim = Ui.card(this);
@@ -826,11 +859,15 @@ public class MainActivity extends Activity {
         content.addView(Ui.section(this, "更多"));
         LinearLayout more = Ui.card(this);
         more.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        more.addView(moreRow("诊断", "服务状态、按键码、注入结果、触摸测试", new View.OnClickListener() {
+        more.addView(moreRow("卡键解决", "对账 / 兜底释放 / 防抖 / 状态转储", new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, StuckActivity.class)); }
+        }));
+        more.addView(divider());
+        more.addView(moreRow("诊断", "键盘高亮、外设、注入结果、触摸测试", new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, DiagActivity.class)); }
         }));
         more.addView(divider());
-        more.addView(moreRow("关于键流", "v1.0 · 无障碍按键映射", new View.OnClickListener() {
+        more.addView(moreRow("关于键流", "v2.3 · 无障碍按键映射", new View.OnClickListener() {
             @Override public void onClick(View v) { about(); }
         }));
         more.addView(divider());
@@ -851,7 +888,7 @@ public class MainActivity extends Activity {
         }));
         content.addView(more);
 
-        TextView v = Ui.text(this, "键流 v1.6 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
+        TextView v = Ui.text(this, "键流 v2.3 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, Ui.dp(this, 22), 0, 0);
         content.addView(v);
