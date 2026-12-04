@@ -769,7 +769,8 @@ public class OverlayService extends Service {
 
     /** 有鼠标模式的视野滑动时，显示一个「鼠」小圆块，点一下接管鼠标。 */
     void refreshMousePad() {
-        MapItem v = null;   // 由面板「接管鼠标」触发，不再常驻小圆块
+        if (true) return;   // 接管窗口只由「接管鼠标」创建，打开面板不销毁
+        MapItem v = null;
         if (v == null) {
             remove(mousePad);
             mousePad = null;

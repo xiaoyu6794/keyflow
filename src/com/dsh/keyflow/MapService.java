@@ -215,8 +215,9 @@ public class MapService extends AccessibilityService {
     }
 
     /** 自己、系统界面这些不算"正在玩的游戏"。 */
-    static boolean noisePkg(String s) {
+    boolean noisePkg(String s) {
         if (s == null || s.length() == 0) return true;
+        if (s.equals(getPackageName())) return true;
         if (s.equals("android")) return true;
         if (s.startsWith("com.android.systemui")) return true;
         return false;
