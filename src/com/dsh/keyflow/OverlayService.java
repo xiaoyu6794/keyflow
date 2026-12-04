@@ -801,6 +801,29 @@ public class OverlayService extends Service {
 
     private boolean mouseCaptured = false;
 
+    /** 离开目标应用就自动放开鼠标，绝不把整台手机的输入占住。 */
+    void onForegroundChangedForCapture(String fg) {
+        if (!mouseCaptured) return;
+        MapItem v = findViewItem2(fg);
+        if (v == null) {
+            if (mousePad != null) {
+                try { mousePad.releasePointerCapture(); } catch (Throwable ignored) {}
+                remove(mousePad);
+                mousePad = null;
+            }
+            mouseCaptured = false;
+            Diag.add("离开目标应用，自动释放鼠标");
+        }
+    }
+
+    private MapItem findViewItem2(String fg) {
+        if (fg == null || fg.length() == 0) return null;
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_VIEW && m.vinput == 1 && m.enabled && m.matches(fg)) return m;
+        }
+        return null;
+    }
+
     void stopMouseCapture() {
         if (mousePad != null) {
             try { mousePad.releasePointerCapture(); } catch (Throwable ignored) {}
@@ -824,7 +847,8 @@ public class OverlayService extends Service {
         if (mousePad != null) return;
         MousePadView pad = new MousePadView(this);
         WindowManager.LayoutParams p = lp(dp(40), dp(40),
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
         p.gravity = Gravity.TOP | Gravity.LEFT;
         p.x = sw - dp(56);
         p.y = sh / 2 - dp(20);
@@ -986,6 +1010,7 @@ public class OverlayService extends Service {
     }
 
     public void onForegroundMaybeChanged(String pkg) {
+        onForegroundChangedForCapture(pkg);
         long now = System.currentTimeMillis();
         if (now - lastMarkerAt < 600) return;
         lastMarkerAt = now;
