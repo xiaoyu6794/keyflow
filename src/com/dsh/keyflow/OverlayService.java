@@ -144,6 +144,12 @@ public class OverlayService extends Service {
 
     @Override public void onDestroy() {
         Diag.add("悬浮球关闭");
+        if (mousePad != null) {
+            try { mousePad.releasePointerCapture(); } catch (Throwable ignored) {}
+            remove(mousePad);
+            mousePad = null;
+        }
+        mouseCaptured = false;
         Cfg.setBool(this, "overlay_on", false);
         if (MapService.capture != null) MapService.capture = null;
         MapService.liveCapture = null;
@@ -847,8 +853,7 @@ public class OverlayService extends Service {
         if (mousePad != null) return;
         MousePadView pad = new MousePadView(this);
         WindowManager.LayoutParams p = lp(dp(40), dp(40),
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-                        | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
         p.gravity = Gravity.TOP | Gravity.LEFT;
         p.x = sw - dp(56);
         p.y = sh / 2 - dp(20);
