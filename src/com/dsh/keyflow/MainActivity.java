@@ -101,13 +101,14 @@ public class MainActivity extends Activity {
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        View hair = new View(this);
-        hair.setBackgroundColor(0xFFE6E3F2);
-        root.addView(hair, new LinearLayout.LayoutParams(-1, 1));
+        LinearLayout navWrap = Ui.row(this);
+        navWrap.setGravity(Gravity.CENTER);
+        navWrap.setPadding(Ui.dp(this, 22), 0, Ui.dp(this, 22), Ui.dp(this, 16));
 
         nav = Ui.row(this);
-        nav.setBackgroundColor(Color.WHITE);
-        nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 8));
+        nav.setBackground(Ui.glass(this, 26));
+        nav.setElevation(Ui.dp(this, 8));
+        nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6));
         String[] names = {"键位", "悬浮窗", "设置"};
         int[] icons = {Ico.GRID, Ico.TARGET, Ico.SLIDERS};
         for (int i = 0; i < 3; i++) {
@@ -129,7 +130,8 @@ public class MainActivity extends Activity {
             navIcons.add(ic);
             navLabels.add(tv);
         }
-        root.addView(nav, new LinearLayout.LayoutParams(-1, -2));
+        navWrap.addView(nav, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(navWrap, new LinearLayout.LayoutParams(-1, -2));
         return root;
     }
 

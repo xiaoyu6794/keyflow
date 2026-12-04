@@ -81,9 +81,18 @@ public final class Ui {
         return v;
     }
 
+    /** 液态玻璃：上浅下深的半透明白 + 细高光边。 */
+    public static GradientDrawable glass(Context c, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFAFFFFFF, 0xE6F3F1FA});
+        g.setCornerRadius(dp(c, radiusDp));
+        g.setStroke(Math.max(1, dp(c, 1)), 0x99FFFFFF);
+        return g;
+    }
+
     public static LinearLayout card(Context c) {
         LinearLayout v = col(c);
-        v.setBackground(round(0xF5FFFFFF, 18, c, 0x66FFFFFF, 1));
+        v.setBackground(glass(c, 18));
         v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
         return v;
     }

@@ -201,12 +201,6 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams lp(int w, int h, int flags) {
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h, type(), flags, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                p.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                p.setBlurBehindRadius(dp(20));
-            } catch (Throwable ignored) {}
-        }
         return p;
     }
 
