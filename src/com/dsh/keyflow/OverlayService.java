@@ -608,6 +608,7 @@ public class OverlayService extends Service {
             panel = null;
         }
         refreshMarkers();
+        refreshMousePad();
     }
 
     private void startView() {
@@ -734,6 +735,63 @@ public class OverlayService extends Service {
     private final java.util.HashMap<Integer, CheckBox> selBoxes = new java.util.HashMap<>();
     private LinearLayout selBar;
     private TextView selDel;
+
+    private View mousePad;
+
+    /** 有鼠标模式的视野滑动时，显示一个「鼠」小圆块，点一下接管鼠标。 */
+    void refreshMousePad() {
+        MapItem v = MapService.I != null ? MapService.I.mouseView() : null;
+        if (v == null) {
+            remove(mousePad);
+            mousePad = null;
+            return;
+        }
+        if (mousePad != null) return;
+        MousePadView pad = new MousePadView(this);
+        WindowManager.LayoutParams p = lp(dp(46), dp(46),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        p.x = sw - dp(62);
+        p.y = sh / 2 - dp(23);
+        try {
+            wm.addView(pad, p);
+            mousePad = pad;
+        } catch (Throwable ignored) {}
+    }
+
+    class MousePadView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        MousePadView(Context c) { super(c); }
+        @Override protected void onDraw(Canvas canvas) {
+            float r = Math.min(getWidth(), getHeight()) / 2f;
+            p.setColor(0xCC3D5AFE);
+            canvas.drawCircle(r, r, r, p);
+            p.setColor(0xFFFFFFFF);
+            p.setTextSize(r * 0.85f);
+            p.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText("鼠", r, r + r * 0.3f, p);
+        }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (e.getAction() == MotionEvent.ACTION_UP) {
+                try {
+                    requestPointerCapture();
+                    setPointerIcon(android.view.PointerIcon.getSystemIcon(getContext(),
+                            android.view.PointerIcon.TYPE_NULL));
+                    Notif.toast(getContext(), "已接管鼠标，移动鼠标转视角；按返回键退出");
+                } catch (Throwable t) {
+                    Notif.toast(getContext(), "这台设备不支持接管鼠标");
+                }
+            }
+            return true;
+        }
+        @Override public boolean onCapturedPointerEvent(MotionEvent e) {
+            float dx = e.getAxisValue(MotionEvent.AXIS_RELATIVE_X);
+            float dy = e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y);
+            if (MapService.I != null) MapService.I.mousePan(dx, dy);
+            return true;
+        }
+    }
 
     /** 平面红色垃圾桶。 */
     static class TrashView extends View {

@@ -491,6 +491,49 @@ public class MapService extends AccessibilityService {
         return false;
     }
 
+    private float accX = 0, accY = 0;
+    private boolean flushQueued = false;
+
+    private final Runnable mouseFlush = new Runnable() {
+        @Override public void run() {
+            flushQueued = false;
+            if (inj == null) return;
+            MapItem v = viewItem();
+            if (v == null || v.vinput != 1) { accX = 0; accY = 0; return; }
+            int cx = v.x + Cfg.offsetX(MapService.this) + v.ox;
+            int cy = v.y + Cfg.offsetY(MapService.this) + v.oy;
+            float k = Math.max(0.2f, v.vsens / 100f);
+            int dx = (int) Math.max(-260, Math.min(260, accX * k * 2.2f));
+            int dy = (int) Math.max(-260, Math.min(260, accY * k * 2.2f));
+            accX = 0;
+            accY = 0;
+            if (dx == 0 && dy == 0) return;
+            int tx = cx + dx, ty = cy + dy;
+            if (inj.holdPath(JOY_ID, cx, cy, tx, ty, 8)) {
+                h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (inj != null) inj.release(JOY_ID);
+                    }
+                }, 22);
+            }
+        }
+    };
+
+    /** 鼠标移动 -> 视角转动：按灵敏度换算成一次从视野中心出发的小拖动。 */
+    public void mousePan(float dx, float dy) {
+        accX += dx;
+        accY += dy;
+        if (!flushQueued) {
+            flushQueued = true;
+            h.postDelayed(mouseFlush, 16);
+        }
+    }
+
+    public MapItem mouseView() {
+        MapItem v = viewItem();
+        return v != null && v.vinput == 1 ? v : null;
+    }
+
     private boolean dirOn(int i) {
         MapItem m = dirItems[i];
         return m != null && m.enabled;
