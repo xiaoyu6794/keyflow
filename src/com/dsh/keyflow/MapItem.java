@@ -21,12 +21,15 @@ public class MapItem {
     public String label = "";
     public int mode = MODE_HOLD;
     public int dir = 0;             // 0 普通键；1 上 2 下 3 左 4 右（摇杆方向）
+    /** 轮盘 / 视野滑动自己的四个方向键（直接存键码，不需要先在键位里建）。 */
+    public int ku = -1, kd = -1, kl = -1, kr = -1;
     public int x = -1, y = -1;
     /** 滑动按键的起点；-1 表示不是滑动键。终点用 x,y。 */
     public int sx = -1, sy = -1;
     /** 视野滑动：0 平滑（按住持续外移）；1 间隔（点一次滑一段）。 */
     public int viewMode = 0;
     public int vdist = 260;
+    public int vspeed = 900;
     public int repeatMs = 90;
     public int ox = 0, oy = 0;
     public int screenW = 0, screenH = 0;
@@ -46,6 +49,35 @@ public class MapItem {
 
     /** 滑动按键：按下去，从起点滑到终点再抬起。 */
     public boolean isSwipe() { return sx >= 0 && sy >= 0; }
+
+    public int dirFor(int code) {
+        if (code < 0) return 0;
+        if (code == ku) return 1;
+        if (code == kd) return 2;
+        if (code == kl) return 3;
+        if (code == kr) return 4;
+        return 0;
+    }
+
+    public int dirKey(int d) {
+        switch (d) {
+            case 1: return ku;
+            case 2: return kd;
+            case 3: return kl;
+            case 4: return kr;
+            default: return -1;
+        }
+    }
+
+    public void setDirKey(int d, int code) {
+        switch (d) {
+            case 1: ku = code; break;
+            case 2: kd = code; break;
+            case 3: kl = code; break;
+            case 4: kr = code; break;
+            default: break;
+        }
+    }
 
     public boolean matches(String pkg) {
         if (pkgs == null || pkgs.trim().length() == 0) return true;
@@ -82,6 +114,11 @@ public class MapItem {
             o.put("sy", sy);
             o.put("vm", viewMode);
             o.put("vd", vdist);
+            o.put("vs", vspeed);
+            o.put("ku", ku);
+            o.put("kd", kd);
+            o.put("kl", kl);
+            o.put("kr", kr);
             o.put("rep", repeatMs);
             o.put("ox", ox);
             o.put("oy", oy);
@@ -114,6 +151,11 @@ public class MapItem {
             m.sy = o.optInt("sy", -1);
             m.viewMode = o.optInt("vm", 0);
             m.vdist = o.optInt("vd", 260);
+            m.vspeed = o.optInt("vs", 900);
+            m.ku = o.optInt("ku", -1);
+            m.kd = o.optInt("kd", -1);
+            m.kl = o.optInt("kl", -1);
+            m.kr = o.optInt("kr", -1);
             m.repeatMs = o.optInt("rep", 90);
             m.ox = o.optInt("ox", 0);
             m.oy = o.optInt("oy", 0);

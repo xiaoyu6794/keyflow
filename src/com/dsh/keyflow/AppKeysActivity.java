@@ -8,6 +8,7 @@ import android.graphics.Color;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -483,6 +484,12 @@ public class AppKeysActivity extends Activity {
     }
 
     private MapItem dirKey(int d) {
+        MapItem w = wheelFor();
+        if (w != null && w.dirKey(d) >= 0) {
+            MapItem stub = new MapItem();
+            stub.keyCode = w.dirKey(d);
+            return stub;
+        }
         for (MapItem m : Cfg.items(this)) {
             if (m.kind != MapItem.KIND_KEY || m.dir != d) continue;
             if (!inLayout(m)) continue;
@@ -504,25 +511,18 @@ public class AppKeysActivity extends Activity {
     }
 
     private void autoTagDirs() {
-        List<MapItem> all = Cfg.items(this);
-        int n = 0;
-        for (MapItem m : all) {
-            if (m.kind != MapItem.KIND_KEY) continue;
-            if (!targets(m)) continue;
-            int d = dirForKey(m.keyCode);
-            if (d > 0) {
-                m.dir = d;
-                m.mode = MapItem.MODE_HOLD;
-                n++;
-            }
-        }
-        if (n == 0) {
-            Notif.toast(this, "没有找到 W/A/S/D 或方向键");
+        MapItem w = wheelFor();
+        if (w == null) {
+            Notif.toast(this, "先设置轮盘中心");
             return;
         }
-        Cfg.saveItems(this, all);
+        w.ku = KeyEvent.KEYCODE_W;
+        w.kd = KeyEvent.KEYCODE_S;
+        w.kl = KeyEvent.KEYCODE_A;
+        w.kr = KeyEvent.KEYCODE_D;
+        Cfg.upsert(this, w);
         if (MapService.I != null) MapService.I.reload();
-        Notif.toast(this, "已标记 " + n + " 个方向键");
+        Notif.toast(this, "已识别 W/A/S/D");
         fill();
     }
 

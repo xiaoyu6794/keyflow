@@ -342,8 +342,8 @@ public class OverlayService extends Service {
         head.addView(dot);
         head.addView(t1);
         head.addView(t2, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView trash = label("🗑", 15, 0xFFE5484D, false);
-        trash.setPadding(dp(8), dp(2), dp(2), dp(2));
+        View trash = new TrashView(this);
+        trash.setPadding(dp(6), dp(2), dp(2), dp(2));
         trash.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 panelSelect = !panelSelect;
@@ -351,7 +351,7 @@ public class OverlayService extends Service {
                 openPanel();
             }
         });
-        head.addView(trash);
+        head.addView(trash, new LinearLayout.LayoutParams(dp(34), dp(34)));
         card.addView(head);
 
         TextView sub = label("只显示当前应用的键位；点一个定位；长按换模式或删除摇杆", 10.5f, 0xFF8A8A98, false);
@@ -427,6 +427,8 @@ public class OverlayService extends Service {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
                 closePanel();
+                Cfg.setBool(OverlayService.this, "overlay_on", false);
+                stopSelf();
             }
         }));
 
@@ -444,6 +446,9 @@ public class OverlayService extends Service {
             }
         }));
 
+        selBar = null;
+        selDel = null;
+        selBoxes.clear();
         if (panelSelect) {
             LinearLayout sel = new LinearLayout(this);
             sel.setOrientation(LinearLayout.HORIZONTAL);
@@ -458,9 +463,8 @@ public class OverlayService extends Service {
             c2.leftMargin = dp(8);
             sel.addView(cancelSel, c1);
             sel.addView(del, c2);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-            slp.topMargin = dp(10);
-            card.addView(sel, slp);
+            selBar = sel;
+            selDel = del;
             cancelSel.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     panelSelect = false;
@@ -487,7 +491,6 @@ public class OverlayService extends Service {
         }
 
         ScrollView sv = new ScrollView(this);
-        sv.setBackground(round(0xFFFFFFFF, 20, 0xFFE2DFF0, 1));
         sv.setVerticalScrollBarEnabled(true);
         sv.setScrollbarFadingEnabled(false);
         sv.setClipToPadding(false);
@@ -496,8 +499,18 @@ public class OverlayService extends Service {
                 View.MeasureSpec.UNSPECIFIED);
         int maxH = Math.max(dp(200), sh - dp(24));
         int contentH = card.getMeasuredHeight();
-        int h = contentH > 0 ? Math.min(contentH, maxH) : maxH;
-        panel = sv;
+        int barH = selBar != null ? dp(58) : 0;
+        int h = (contentH > 0 ? Math.min(contentH + barH, maxH) : maxH);
+
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(round(0xFFFFFFFF, 20, 0xFFE2DFF0, 1));
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (selBar != null) {
+            selBar.setPadding(dp(12), dp(4), dp(12), dp(10));
+            shell.addView(selBar, new LinearLayout.LayoutParams(-1, -2));
+        }
+        panel = shell;
         panelLp = lp(width, h, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
         int px = bubbleLp.x + bubbleLp.width + dp(8);
@@ -607,6 +620,32 @@ public class OverlayService extends Service {
 
     private boolean panelSelect = false;
     private final java.util.HashSet<Integer> panelSel = new java.util.HashSet<>();
+    private final java.util.HashMap<Integer, TextView> selBoxes = new java.util.HashMap<>();
+    private LinearLayout selBar;
+    private TextView selDel;
+
+    /** 平面红色垃圾桶。 */
+    static class TrashView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        TrashView(Context c) { super(c); }
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            p.setColor(0xFFFF2D2D);
+            p.setStyle(Paint.Style.FILL);
+            float bw = w * 0.52f, bh = h * 0.56f;
+            float l = (w - bw) / 2, r = l + bw;
+            float top = h * 0.34f, bottom = top + bh;
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(l, top);
+            path.lineTo(r, top);
+            path.lineTo(r - bw * 0.12f, bottom);
+            path.lineTo(l + bw * 0.12f, bottom);
+            path.close();
+            canvas.drawPath(path, p);
+            canvas.drawRect(l - w * 0.08f, top - h * 0.08f, r + w * 0.08f, top, p);
+            canvas.drawRect(w * 0.36f, top - h * 0.16f, w * 0.64f, top - h * 0.08f, p);
+        }
+    }
 
     private View keyRow(final MapItem m) {
         LinearLayout row = new LinearLayout(this);
@@ -616,6 +655,7 @@ public class OverlayService extends Service {
         if (panelSelect) {
             TextView box = label(panelSel.contains(m.id) ? "☑" : "☐", 16,
                     panelSel.contains(m.id) ? 0xFF3D5AFE : 0xFFB9B6CD, false);
+            selBoxes.put(m.id, box);
             row.addView(box, new LinearLayout.LayoutParams(dp(26), dp(26)));
         }
         boolean joy = m.kind == MapItem.KIND_JOY;
@@ -641,7 +681,12 @@ public class OverlayService extends Service {
             @Override public void onClick(View v) {
                 if (panelSelect) {
                     if (!panelSel.add(m.id)) panelSel.remove(m.id);
-                    openPanel();
+                    TextView box = selBoxes.get(m.id);
+                    if (box != null) {
+                        box.setText(panelSel.contains(m.id) ? "☑" : "☐");
+                        box.setTextColor(panelSel.contains(m.id) ? 0xFF3D5AFE : 0xFFB9B6CD);
+                    }
+                    if (selDel != null) selDel.setText("删除 " + panelSel.size());
                     return;
                 }
                 startPositioning(m.id);

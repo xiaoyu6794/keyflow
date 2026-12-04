@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-2.8-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.9-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,13 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.9 更新
+
+- 轮盘和视野滑动各自独立的方向键，可以同时配置、互不影响。
+- 方向键点一下直接按键设置，可重复替换；轮盘认 W/A/S/D，视野滑动认 ↑↓←→。
+- 视野滑动：平滑模式调速度，间隔模式调距离。
+- 面板垃圾桶变平面红色图标，勾选不跳顶，取消/删除固定在底部，打开键流即关闭悬浮窗。
 
 ## v2.8 更新
 

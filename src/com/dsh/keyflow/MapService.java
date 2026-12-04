@@ -282,7 +282,22 @@ public class MapService extends AccessibilityService {
             String fg = foreground();
             curFg = fg;
             MapItem it = resolve(code, fg);
-            if (it == null) return false;
+            MapItem vw = viewItem();
+            MapItem wl = wheelItem();
+            int d = 0, src = 0;
+            if (vw != null) {
+                int k = vw.dirFor(code);
+                if (k > 0) { d = k; src = 1; }
+            }
+            if (d == 0 && wl != null) {
+                int k = wl.dirFor(code);
+                if (k > 0) { d = k; src = 0; }
+            }
+            if (d == 0 && it != null && it.dir > 0) {
+                d = it.dir;
+                src = 0;
+            }
+            if (d == 0 && it == null) return false;
             if (down.containsKey(code)) {
                 if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
                     Diag.add("防抖：忽略重复按下 " + Keys.name(code));
@@ -290,14 +305,23 @@ public class MapService extends AccessibilityService {
                 }
                 Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
             }
+            if (d > 0) {
+                if (it == null) {
+                    it = new MapItem();
+                    it.keyCode = code;
+                    it.dir = d;
+                    it.enabled = true;
+                }
+                down.put(code, it);
+                Diag.downs++;
+                dirSrc = src;
+                dirItems[d] = it;
+                applyDirs();
+                return true;
+            }
             down.put(code, it);
             Diag.downs++;
-            if (it.dir > 0) {
-                dirItems[it.dir] = it;
-                applyDirs();
-            } else {
-                fire(it);
-            }
+            fire(it);
             return true;
         }
 
@@ -375,7 +399,7 @@ public class MapService extends AccessibilityService {
             if (v == null || v.viewMode != 0) return;
             float max = Math.min(getResources().getDisplayMetrics().widthPixels,
                     getResources().getDisplayMetrics().heightPixels) * 0.45f;
-            viewDist += 30f;
+            viewDist += Math.max(1, v.vspeed) * 0.04f;
             if (viewDist > max) viewDist = max;
             int tx = viewCx + (int) Math.round(viewUx * viewDist);
             int ty = viewCy + (int) Math.round(viewUy * viewDist);
@@ -385,6 +409,21 @@ public class MapService extends AccessibilityService {
             h.postDelayed(this, 40);
         }
     };
+
+    private MapItem wheelItem() {
+        String fg = curFg;
+        if (fg == null || fg.length() == 0) fg = lastPkg;
+        if (fg == null || fg.length() == 0) {
+            try { fg = foreground(); } catch (Throwable ignored) {}
+        }
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
+        for (MapItem m : items) {
+            if (m.kind != MapItem.KIND_WHEEL || !m.enabled || !m.positioned()) continue;
+            if (!Cfg.active(m, this, fg)) continue;
+            return m;
+        }
+        return null;
+    }
 
     private MapItem viewItem() {
         String fg = curFg;
@@ -453,12 +492,14 @@ public class MapService extends AccessibilityService {
         }
     }
 
+    private int dirSrc = 0;   // 0 中心轮盘；1 视野滑动
+
     private void applyDirs() {
         if (inj == null) return;
         MapItem view = viewItem();
-        if (view != null) {
-            int vdx = (dirOn(4) ? 1 : 0) - (dirOn(3) ? 1 : 0);
-            int vdy = (dirOn(2) ? 1 : 0) - (dirOn(1) ? 1 : 0);
+        if (view != null && dirSrc == 1) {
+            int vdx = (dirItems[4] != null ? 1 : 0) - (dirItems[3] != null ? 1 : 0);
+            int vdy = (dirItems[2] != null ? 1 : 0) - (dirItems[1] != null ? 1 : 0);
             applyView(view, vdx, vdy);
             return;
         }
@@ -466,8 +507,8 @@ public class MapService extends AccessibilityService {
         MapItem dn = usable(dirItems[2]);
         MapItem left = usable(dirItems[3]);
         MapItem right = usable(dirItems[4]);
-        int dx = (right != null ? 1 : 0) - (left != null ? 1 : 0);
-        int dy = (dn != null ? 1 : 0) - (up != null ? 1 : 0);
+        int dx = (dirItems[4] != null ? 1 : 0) - (dirItems[3] != null ? 1 : 0);
+        int dy = (dirItems[2] != null ? 1 : 0) - (dirItems[1] != null ? 1 : 0);
         if (dx == 0 && dy == 0) {
             if (joyDown) {
                 inj.release(JOY_ID);
@@ -488,21 +529,23 @@ public class MapService extends AccessibilityService {
             cy = dirCenterY(up, dn, left, right);
         }
 
+        // 目标点：有定位的键位就用键位坐标，没有就用圆心 ∓ 默认半径
+        int R = 170;
+        int xL = left != null ? px(left) : cx - R;
+        int xR = right != null ? px(right) : cx + R;
+        int yU = up != null ? py(up) : cy - R;
+        int yD = dn != null ? py(dn) : cy + R;
         int tx, ty;
         if (dx != 0 && dy != 0) {
-            MapItem hk = dx < 0 ? left : right;
-            MapItem vt = dy < 0 ? up : dn;
-            // 斜向取两条方向线的交点：x 与横向键同距，y 与纵向键同距。
-            tx = px(hk);
-            ty = py(vt);
+            // 斜向取两条方向线的交点
+            tx = dx < 0 ? xL : xR;
+            ty = dy < 0 ? yU : yD;
         } else if (dx != 0) {
-            MapItem h = dx < 0 ? left : right;
-            tx = px(h);
-            ty = py(h);
+            tx = dx < 0 ? xL : xR;
+            ty = cy;
         } else {
-            MapItem v = dy < 0 ? up : dn;
-            tx = px(v);
-            ty = py(v);
+            tx = cx;
+            ty = dy < 0 ? yU : yD;
         }
 
         if (!joyDown) {

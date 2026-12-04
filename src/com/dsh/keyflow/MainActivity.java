@@ -61,6 +61,18 @@ public class MainActivity extends Activity {
         render();
     }
 
+    private boolean lastOv = false;
+
+    @Override public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        if (!has) return;
+        boolean on = OverlayService.I != null && Cfg.overlayOn(this);
+        if (on != lastOv) {
+            lastOv = on;
+            render();
+        }
+    }
+
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (res != RESULT_OK || data == null) return;
@@ -137,6 +149,7 @@ public class MainActivity extends Activity {
         else if (tab == 1) pageOverlay();
         else pageSettings();
         updateNav();
+        lastOv = OverlayService.I != null && Cfg.overlayOn(this);
     }
 
     // ---------------- 键位页 ----------------

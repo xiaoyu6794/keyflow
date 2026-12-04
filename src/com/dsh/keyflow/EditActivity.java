@@ -333,6 +333,7 @@ public class EditActivity extends Activity {
                 m0.setBackground(Ui.round(Ui.ACCENT, 12, EditActivity.this, 0, 0));
                 m1.setTextColor(Ui.SUB);
                 m1.setBackground(Ui.round(Ui.LAV, 12, EditActivity.this, 0, 0));
+                updateViewRows();
             }
         });
         m1.setOnClickListener(new View.OnClickListener() {
@@ -342,6 +343,7 @@ public class EditActivity extends Activity {
                 m1.setBackground(Ui.round(Ui.ACCENT, 12, EditActivity.this, 0, 0));
                 m0.setTextColor(Ui.SUB);
                 m0.setBackground(Ui.round(Ui.LAV, 12, EditActivity.this, 0, 0));
+                updateViewRows();
             }
         });
         if (item.viewMode == 1) {
@@ -361,6 +363,7 @@ public class EditActivity extends Activity {
         drow.addView(dv);
         drow.addView(plus);
         card.addView(drow);
+        vDistRow = drow;
         minus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 item.vdist = Math.max(80, item.vdist - 20);
@@ -371,6 +374,30 @@ public class EditActivity extends Activity {
             @Override public void onClick(View v) {
                 item.vdist = Math.min(1200, item.vdist + 20);
                 dv.setText(item.vdist + " px");
+            }
+        });
+
+        final TextView sv = Ui.text(this, item.vspeed + " px/s", 13, Ui.ACCENT, true);
+        LinearLayout srow = Ui.row(this);
+        srow.setPadding(0, Ui.dp(this, 14), 0, 0);
+        srow.addView(Ui.text(this, "滑动速度", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView sminus = smallBtn("−");
+        TextView splus = smallBtn("＋");
+        srow.addView(sminus);
+        srow.addView(sv);
+        srow.addView(splus);
+        card.addView(srow);
+        vSpeedRow = srow;
+        sminus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.vspeed = Math.max(200, item.vspeed - 100);
+                sv.setText(item.vspeed + " px/s");
+            }
+        });
+        splus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.vspeed = Math.min(2400, item.vspeed + 100);
+                sv.setText(item.vspeed + " px/s");
             }
         });
 
@@ -388,26 +415,31 @@ public class EditActivity extends Activity {
             pick.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
             row.addView(pick);
             row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { pickDir(dd); }
+                @Override public void onClick(View v) { captureDir(dd); }
             });
             card.addView(row);
         }
 
-        TextView auto = Ui.button(this, "自动识别 W/A/S/D", false, 44);
+        TextView auto = Ui.button(this, "自动识别 ↑↓←→", false, 44);
         auto.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                autoTagDirs();
-                refreshDirStatus();
-            }
+            @Override public void onClick(View v) { autoDirs(true); }
         });
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
         alp.topMargin = Ui.dp(this, 10);
         card.addView(auto, alp);
 
-        TextView hint = Ui.text(this, "先把要用的键加成键位（W/A/S/D 或任意键），再在这里指定上下左右；自动识别只认 W/A/S/D 和方向键。", 10, Ui.FAINT, false);
+        TextView hint = Ui.text(this, "点方向行按一个键就能设置，可以重复点替换；方向键不用定位，只需要在游戏里定视野中心。", 10, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 8), 0, 0);
         card.addView(hint);
+        updateViewRows();
         return card;
+    }
+
+    private LinearLayout vDistRow, vSpeedRow;
+
+    private void updateViewRows() {
+        if (vDistRow != null) vDistRow.setVisibility(item.viewMode == 1 ? View.VISIBLE : View.GONE);
+        if (vSpeedRow != null) vSpeedRow.setVisibility(item.viewMode == 0 ? View.VISIBLE : View.GONE);
     }
 
     private View wheelCard() {
@@ -431,14 +463,14 @@ public class EditActivity extends Activity {
             pick.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
             row.addView(pick);
             row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { pickDir(dd); }
+                @Override public void onClick(View v) { captureDir(dd); }
             });
             card.addView(row);
         }
 
         TextView auto = Ui.button(this, "自动识别 W/A/S/D", false, 44);
         auto.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { autoTagDirs(); }
+            @Override public void onClick(View v) { autoDirs(false); }
         });
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
         alp.topMargin = Ui.dp(this, 10);
@@ -506,10 +538,54 @@ public class EditActivity extends Activity {
         for (int d = 1; d <= 4; d++) {
             TextView t = dirStatus[d];
             if (t == null) continue;
+            int code = item.dirKey(d);
+            if (code >= 0) {
+                t.setText(Keys.name(code));
+                t.setTextColor(Ui.ACCENT);
+                continue;
+            }
             MapItem m = dirKey(d);
             t.setText(m == null ? "未设置" : m.title());
             t.setTextColor(m == null ? Ui.AMBER : Ui.ACCENT);
         }
+    }
+
+    /** 直接按一个键来设置方向，不用先去键位里建。 */
+    private void captureDir(final int d) {
+        final KeyDialog dlg = new KeyDialog(this);
+        dlg.l = new KeyDialog.Listener() {
+            @Override public void onKey(int code) {
+                item.setDirKey(d, code);
+                Cfg.upsert(EditActivity.this, item);
+                if (MapService.I != null) MapService.I.reload();
+                refreshDirStatus();
+                Notif.toast(EditActivity.this, dirName(d) + " → " + Keys.name(code));
+            }
+        };
+        dlg.show();
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setDimAmount(0.45f);
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+    }
+
+    private void autoDirs(boolean arrows) {
+        int[] c = arrows
+                ? new int[]{KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT}
+                : new int[]{KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S,
+                KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_D};
+        item.ku = c[0];
+        item.kd = c[1];
+        item.kl = c[2];
+        item.kr = c[3];
+        Cfg.upsert(this, item);
+        if (MapService.I != null) MapService.I.reload();
+        refreshDirStatus();
+        Notif.toast(this, arrows ? "已识别 ↑↓←→ 方向键" : "已识别 W/A/S/D");
     }
 
     private MapItem dirKey(int d) {
