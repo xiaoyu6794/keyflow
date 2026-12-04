@@ -498,6 +498,10 @@ public class MapService extends AccessibilityService {
 
     /** 视野滑动：方向键只用来表示方向，不需要定位；触点从视野中心往外走。 */
     private void applyView(MapItem v, int dx, int dy) {
+        if (v.vinput == 1) {
+            // 鼠标滑动：等鼠标事件（Android 14 才有），方向键不再驱动
+            return;
+        }
         viewCx = v.x + Cfg.offsetX(this) + v.ox;
         viewCy = v.y + Cfg.offsetY(this) + v.oy;
         if (dx == 0 && dy == 0) {

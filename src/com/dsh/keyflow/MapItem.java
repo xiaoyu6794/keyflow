@@ -30,6 +30,8 @@ public class MapItem {
     public int viewMode = 0;
     public int vdist = 260;
     public int vspeed = 900;
+    /** 视野滑动输入：0 键盘滑动；1 鼠标滑动。 */
+    public int vinput = 0;
     public int repeatMs = 90;
     public int ox = 0, oy = 0;
     public int screenW = 0, screenH = 0;
@@ -115,6 +117,7 @@ public class MapItem {
             o.put("vm", viewMode);
             o.put("vd", vdist);
             o.put("vs", vspeed);
+            o.put("vi", vinput);
             o.put("ku", ku);
             o.put("kd", kd);
             o.put("kl", kl);
@@ -152,6 +155,7 @@ public class MapItem {
             m.viewMode = o.optInt("vm", 0);
             m.vdist = o.optInt("vd", 260);
             m.vspeed = o.optInt("vs", 900);
+            m.vinput = o.optInt("vi", 0);
             m.ku = o.optInt("ku", -1);
             m.kd = o.optInt("kd", -1);
             m.kl = o.optInt("kl", -1);

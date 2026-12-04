@@ -144,6 +144,7 @@ public class OverlayService extends Service {
 
     @Override public void onDestroy() {
         Diag.add("悬浮球关闭");
+        Cfg.setBool(this, "overlay_on", false);
         if (MapService.capture != null) MapService.capture = null;
         MapService.liveCapture = null;
         remove(multi); multi = null;

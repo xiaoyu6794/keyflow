@@ -308,7 +308,15 @@ public class EditActivity extends Activity {
 
     private View viewCard() {
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.text(this, "视野滑动", 17, Ui.INK, true));
+        LinearLayout vhead = Ui.row(this);
+        vhead.addView(Ui.text(this, "视野滑动", 17, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView switchBtn = Ui.text(this, "模式切换", 12.5f, Ui.ACCENT, true);
+        switchBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
+        switchBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showInputSheet(); }
+        });
+        vhead.addView(switchBtn);
+        card.addView(vhead);
         TextView s = Ui.text(this, "用方向键模拟一根手指从视野中心往外移。平滑：按住越久滑得越远；间隔：点一下滑固定一段，长按也只算一次。方向键不用定位。", 10.5f, Ui.FAINT, false);
         s.setLineSpacing(Ui.dp(this, 3), 1f);
         s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
@@ -437,6 +445,49 @@ public class EditActivity extends Activity {
     }
 
     private LinearLayout vDistRow, vSpeedRow;
+
+    /** 键盘滑动 / 鼠标滑动 二选一。 */
+    private void showInputSheet() {
+        final Dialog d = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        LinearLayout root = Ui.col(this);
+        root.setGravity(Gravity.CENTER);
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 12));
+        card.addView(Ui.text(this, "模式切换", 16, Ui.INK, true));
+        final int[] choice = {item.vinput};
+        String[] names = {"键盘滑动", "鼠标滑动"};
+        String[] desc = {"用方向键模拟手指滑动视角", "按鼠标移动方向转视角（鼠标需 Android 14+）"};
+        for (int i = 0; i < names.length; i++) {
+            final int idx = i;
+            LinearLayout row = Ui.col(this);
+            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+            row.setBackground(Ui.round(item.vinput == i ? 0x1A3D5AFE : 0x0A000000, 12, this, 0, 0));
+            row.addView(Ui.text(this, names[i], 14, Ui.INK, true));
+            row.addView(Ui.text(this, desc[i], 10, Ui.FAINT, false));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    item.vinput = idx;
+                    Cfg.upsert(EditActivity.this, item);
+                    if (MapService.I != null) MapService.I.reload();
+                    d.dismiss();
+                    Notif.toast(EditActivity.this, idx == 1 ? "已切到鼠标滑动" : "已切到键盘滑动");
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = Ui.dp(this, 8);
+            card.addView(row, lp);
+        }
+        TextView cancel = Ui.text(this, "取消", 13, Ui.SUB, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); }
+        });
+        card.addView(cancel);
+        root.addView(card, new LinearLayout.LayoutParams(Ui.dp(this, 300), -2));
+        d.setContentView(root);
+        d.show();
+    }
 
     private void updateViewRows() {
         if (vDistRow != null) vDistRow.setVisibility(item.viewMode == 1 ? View.VISIBLE : View.GONE);

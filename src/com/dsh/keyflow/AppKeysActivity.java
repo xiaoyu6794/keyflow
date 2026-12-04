@@ -458,8 +458,9 @@ public class AppKeysActivity extends Activity {
         card.addView(row);
 
         String mode = v == null ? "点进来设置：先选方向键，再去视野中心定位"
+                : (v.vinput == 1 ? "鼠标滑动 · 按鼠标移动方向转视角"
                 : (v.viewMode == 0 ? "平滑移动 · 按住越久滑得越远"
-                : "间隔移动 · 每次 " + v.vdist + " px");
+                : "间隔移动 · 每次 " + v.vdist + " px"));
         TextView mt = Ui.text(this, mode, 10, Ui.FAINT, false);
         mt.setPadding(0, Ui.dp(this, 6), 0, 0);
         card.addView(mt);
