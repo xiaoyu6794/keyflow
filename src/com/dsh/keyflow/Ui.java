@@ -121,9 +121,9 @@ public final class Ui {
     /** 液态玻璃：上浅下深的半透明白 + 细高光边。 */
     public static GradientDrawable glass(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xF21E1E25, 0xE00F0F13} : new int[]{0xFAFFFFFF, 0xE6F3F1FA});
+                dark ? new int[]{0xF219191E, 0xF216161A} : new int[]{0xFAFFFFFF, 0xE6F3F1FA});
         g.setCornerRadius(dp(c, radiusDp));
-        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x22FFFFFF : 0x99FFFFFF);
+        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x12FFFFFF : 0x99FFFFFF);
         return g;
     }
 
