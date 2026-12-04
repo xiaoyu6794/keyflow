@@ -144,7 +144,6 @@ public class OverlayService extends Service {
 
     @Override public void onDestroy() {
         Diag.add("悬浮球关闭");
-        Cfg.setBool(this, "overlay_on", false);
         if (MapService.capture != null) MapService.capture = null;
         MapService.liveCapture = null;
         remove(multi); multi = null;
@@ -447,9 +446,8 @@ public class OverlayService extends Service {
             }));
         }
 
-        final Switch swView = new Switch(this);
+        final Ui.Toggle swView = new Ui.Toggle(this);
         swView.setChecked(Cfg.showMarkers(this));
-        Ui.tintSwitch(swView);
         LinearLayout swRow = actionRow("◉", "显示键位点", "在屏幕上标出已定位的键位", null);
         swRow.addView(swView, new LinearLayout.LayoutParams(-2, -2));
         swRow.setOnClickListener(new View.OnClickListener() {

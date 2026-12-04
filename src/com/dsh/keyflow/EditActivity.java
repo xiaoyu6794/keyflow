@@ -42,7 +42,7 @@ public class EditActivity extends Activity {
     private int kind;
     private int radius;
     private TextView radiusValue;
-    private Switch dirSwitch;
+    private Ui.Toggle dirSwitch;
     private LinearLayout dirChipsRow;
     private final TextView[] dirChips = new TextView[4];
     private final TextView[] dirStatus = new TextView[5];
@@ -244,8 +244,7 @@ public class EditActivity extends Activity {
         s.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(s);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        dirSwitch = new Switch(this);
-        Ui.tintSwitch(dirSwitch);
+        dirSwitch = new Ui.Toggle(this);
         dirSwitch.setOnCheckedChangeListener(null);
         dirSwitch.setChecked(dir > 0);
         dirListener = new android.widget.CompoundButton.OnCheckedChangeListener() {

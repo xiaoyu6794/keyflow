@@ -60,7 +60,7 @@ public class StuckActivity extends Activity {
         return root;
     }
 
-    private LinearLayout base(int index, String title, String desc, Switch sw) {
+    private LinearLayout base(int index, String title, String desc, Ui.Toggle sw) {
         LinearLayout card = Ui.card(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Ui.dp(this, 10);
@@ -81,16 +81,15 @@ public class StuckActivity extends Activity {
         return card;
     }
 
-    private Switch mkSwitch(boolean on) {
-        Switch s = new Switch(this);
+    private Ui.Toggle mkSwitch(boolean on) {
+        Ui.Toggle s = new Ui.Toggle(this);
         s.setChecked(on);
-        Ui.tintSwitch(s);
         return s;
     }
 
     private View cardOne() {
         final boolean on = Cfg.scanOn(this);
-        Switch sw = mkSwitch(on);
+        Ui.Toggle sw = mkSwitch(on);
         LinearLayout card = base(1, "状态快照与定期对账",
                 "维护一份权威的按键状态表，定期和实际按住的键对账：状态说按着、实际已经抬起，就补一次松开。Ryujinx 用这个办法显著减少了卡键。", sw);
 
@@ -130,7 +129,7 @@ public class StuckActivity extends Activity {
     }
 
     private View cardTwo() {
-        Switch sw = mkSwitch(Cfg.timeoutOn(this));
+        Ui.Toggle sw = mkSwitch(Cfg.timeoutOn(this));
         LinearLayout card = base(2, "兜底释放与失焦清理",
                 "每个按下都有最长存活时间，超时就强制释放；熄屏、服务中断、切走时也会清空全部按键。适合手柄/键盘偶发丢抬手的情况。", sw);
 
@@ -175,7 +174,7 @@ public class StuckActivity extends Activity {
     }
 
     private View cardThree() {
-        Switch sw = mkSwitch(Cfg.debounceOn(this));
+        Ui.Toggle sw = mkSwitch(Cfg.debounceOn(this));
         LinearLayout card = base(3, "事件串行化与防抖",
                 "所有注入都排在主线程一条队列里，按下和抬起严格按顺序执行；连发产生的重复按下会被忽略，不会把状态机打乱。", sw);
 
@@ -247,7 +246,7 @@ public class StuckActivity extends Activity {
     }
 
     private View cardFive() {
-        Switch sw = mkSwitch(Cfg.cleanOn(this));
+        Ui.Toggle sw = mkSwitch(Cfg.cleanOn(this));
         LinearLayout card = base(5, "干净重建（实验，兼容 Flash 游戏）",
                 "加按键时先把所有手指正常抬起（发抬起事件，而不是取消），隔一帧再按下。Adobe AIR / Flash 游戏常常不处理「取消」，取消会让它以为键还按着。默认关闭，卡键依旧时可以打开试试；代价是按住中的技能会被打断一瞬。",
                 sw);

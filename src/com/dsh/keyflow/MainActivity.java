@@ -99,6 +99,9 @@ public class MainActivity extends Activity {
 
     private FrameLayout navBox;
     private View navIndicator;
+    private final Runnable overlayRefresh = new Runnable() {
+        @Override public void run() { render(); }
+    };
     /** 切暗色模式会重建页面，用它把当前标签留住。 */
     private static int lastTab = 0;
 
@@ -199,8 +202,8 @@ public class MainActivity extends Activity {
                         navIndicator.setLayoutParams(lp);
                     }
                     navIndicator.animate().translationX((float) tab * w)
-                            .setDuration(95)
-                            .setInterpolator(new android.view.animation.OvershootInterpolator(0.9f))
+                            .setDuration(150)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(1.25f))
                             .start();
                 }
             });
@@ -587,8 +590,7 @@ public class MainActivity extends Activity {
         col.addView(t);
         col.addView(s);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        Switch sw = new Switch(this);
-        Ui.tintSwitch(sw);
+        Ui.Toggle sw = new Ui.Toggle(this);
         sw.setChecked(Cfg.overlayOn(this) && Settings.canDrawOverlays(this));
         sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
@@ -605,9 +607,8 @@ public class MainActivity extends Activity {
                     OverlayService.stop(MainActivity.this);
                     Cfg.setBool(MainActivity.this, "overlay_on", false);
                 }
-                content.postDelayed(new Runnable() {
-                    @Override public void run() { render(); }
-                }, 450);
+                content.removeCallbacks(overlayRefresh);
+                content.postDelayed(overlayRefresh, 450);
             }
         });
         row.addView(sw);
@@ -749,8 +750,7 @@ public class MainActivity extends Activity {
         ss.setPadding(0, Ui.dp(this, 1), 0, 0);
         scol.addView(ss);
         srow.addView(scol, new LinearLayout.LayoutParams(0, -2, 1));
-        Switch sw = new Switch(this);
-        Ui.tintSwitch(sw);
+        Ui.Toggle sw = new Ui.Toggle(this);
         sw.setChecked(Cfg.showMarkers(this));
         sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
@@ -769,8 +769,7 @@ public class MainActivity extends Activity {
         as.setPadding(0, Ui.dp(this, 1), 0, 0);
         acol.addView(as);
         arow.addView(acol, new LinearLayout.LayoutParams(0, -2, 1));
-        Switch asw = new Switch(this);
-        Ui.tintSwitch(asw);
+        Ui.Toggle asw = new Ui.Toggle(this);
         asw.setChecked(Cfg.autoHideMarkers(this));
         asw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
@@ -888,8 +887,7 @@ public class MainActivity extends Activity {
         ls.setPadding(0, Ui.dp(this, 2), 0, 0);
         lcol.addView(ls);
         lrow.addView(lcol, new LinearLayout.LayoutParams(0, -2, 1));
-        Switch lsw = new Switch(this);
-        Ui.tintSwitch(lsw);
+        Ui.Toggle lsw = new Ui.Toggle(this);
         lsw.setChecked(Cfg.dark(this));
         lsw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {

@@ -171,6 +171,60 @@ public final class Ui {
         return t;
     }
 
+    /** 自绘开关：120ms 滑动，滑块外周留一圈底色。 */
+    public static class Toggle extends android.widget.CompoundButton {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private float pos;
+        private android.animation.ValueAnimator anim;
+
+        public Toggle(Context c) {
+            super(c);
+            setButtonDrawable(null);
+            setBackground(null);
+            pos = isChecked() ? 1f : 0f;
+        }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            setMeasuredDimension(dp(getContext(), 52), dp(getContext(), 28));
+        }
+
+        private void animateTo(final float target) {
+            if (getWindowToken() == null) {
+                pos = target;
+                invalidate();
+                return;
+            }
+            if (anim != null) anim.cancel();
+            anim = android.animation.ValueAnimator.ofFloat(pos, target);
+            anim.setDuration(120);
+            anim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+            anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                    pos = (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            anim.start();
+        }
+
+        @Override public void setChecked(boolean checked) {
+            boolean changed = isChecked() != checked;
+            super.setChecked(checked);
+            if (changed || pos != (checked ? 1f : 0f)) animateTo(checked ? 1f : 0f);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float w = getWidth(), h = getHeight();
+            float r = h / 2f;
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(isChecked() ? 0xFF34C759 : (dark ? 0xFF3A3A44 : 0xFFDCDAE7));
+            canvas.drawRoundRect(0, 0, w, h, r, r, p);
+            p.setColor(0xFFFFFFFF);
+            float cx = r + pos * (w - 2f * r);
+            canvas.drawCircle(cx, h / 2f, r - dp(getContext(), 3), p);
+        }
+    }
+
     /** 开关：关灰色、开微信绿。 */
     public static void tintSwitch(Switch s) {
         Context c = s.getContext();

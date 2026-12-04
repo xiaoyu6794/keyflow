@@ -424,7 +424,6 @@ public class AppKeysActivity extends Activity {
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         final android.widget.Switch sw = new android.widget.Switch(this);
         sw.setChecked(Cfg.antiOn(this));
-        Ui.tintSwitch(sw);
         row.addView(sw);
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
