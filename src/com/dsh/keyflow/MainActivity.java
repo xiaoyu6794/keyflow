@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
         sc.setClipToPadding(false);
         content = Ui.col(this);
         int pad = Ui.sidePad(this);
-        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 230));
+        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 278));
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new FrameLayout.LayoutParams(-1, -1));
 
@@ -110,14 +110,16 @@ public class MainActivity extends Activity {
         navBox.setBackground(Ui.glass(this, 24));
         navBox.setElevation(Ui.dp(this, 10));
         navIndicator = new View(this);
-        navIndicator.setBackground(Ui.round(0x66BFC3CC, 20, this, 0x22FFFFFF, 1));
+        navIndicator.setBackground(Ui.dark
+                ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
+                : Ui.round(0x66BFC3CC, 20, this, 0x22FFFFFF, 1));
         FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Ui.dp(this, 10), -1);
         ilp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         navBox.addView(navIndicator, ilp);
         navBox.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, android.view.MotionEvent e) {
                 if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                    v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90).start();
+                    v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90).start();
                 } else if (e.getAction() == android.view.MotionEvent.ACTION_UP
                         || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
                     v.animate().scaleX(1f).scaleY(1f).setDuration(200)

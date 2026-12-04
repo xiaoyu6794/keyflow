@@ -586,7 +586,7 @@ public class OverlayService extends Service {
         if (Build.VERSION.SDK_INT >= 31) {
             try {
                 panelLp.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
-                panelLp.setBlurBehindRadius(dp(26));
+                panelLp.setBlurBehindRadius(dp(20));
             } catch (Throwable ignored) {}
         }
         int bx = bubbleLp.x, by = bubbleLp.y, bw = bubbleLp.width, bh = bubbleLp.height;
