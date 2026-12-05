@@ -34,6 +34,11 @@ public final class Ui {
     /** 在建界面之前调用，按设置切亮/暗。 */
     public static void applyTheme(Context c) {
         dark = Cfg.dark(c);
+        int accent = Cfg.accent(c);
+        // 暗色下把自定义色提亮一点，和默认蓝变浅蓝同一个思路
+        ACCENT = accent == 0
+                ? (dark ? 0xFF6E8BFF : 0xFF3D5AFE)
+                : (dark ? lighten(accent, 0.25f) : accent);
         if (dark) {
             BG = 0xFF0E0E11;
             CARD = 0xFF1A1A1F;
@@ -41,7 +46,6 @@ public final class Ui {
             SUB = 0xFF9D9DAC;
             FAINT = 0xFF76768A;
             LINE = 0xFF2B2B33;
-            ACCENT = 0xFF6E8BFF;
             LAV = 0xFF23232B;
             GREEN = 0xFF34C759;
             GREEN_BG = 0xFF12301D;
@@ -56,7 +60,6 @@ public final class Ui {
             SUB = 0xFF6E6E7A;
             FAINT = 0xFF8A8A98;
             LINE = 0xFFE2DFF0;
-            ACCENT = 0xFF3D5AFE;
             LAV = 0xFFF0EEFA;
             GREEN = 0xFF1DB954;
             GREEN_BG = 0xFFE7F8ED;

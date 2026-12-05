@@ -126,6 +126,7 @@ public class OverlayService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        Ui.applyTheme(this);
         I = this;
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         size();
@@ -379,6 +380,7 @@ public class OverlayService extends Service {
     }
 
     private void openPanel() {
+        Ui.applyTheme(this);   // 改了按键颜色，面板跟着换
         closePanel();
         final int width = Math.min(dp(268), sw - dp(24));
         LinearLayout card = new LinearLayout(this);
@@ -456,7 +458,7 @@ public class OverlayService extends Service {
             tip.setPadding(dp(4), dp(6), 0, 0);
             card.addView(tip);
         } else {
-            TextView back = label("‹ 方案列表", 12, 0xFF3D5AFE, true);
+            TextView back = label("‹ 方案列表", 12, Ui.ACCENT, true);
             back.setPadding(dp(4), dp(4), 0, dp(8));
             back.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -610,7 +612,7 @@ public class OverlayService extends Service {
             final boolean cur = ly.equals(actLayer);
             TextView pick = label(cur ? "当前方案" : "选择此方案", 13, 0xFFFFFFFF, true);
             pick.setGravity(Gravity.CENTER);
-            pick.setBackground(round(cur ? 0xFF9AA0B5 : 0xFF3D5AFE, 12, 0, 0));
+            pick.setBackground(round(cur ? 0xFF9AA0B5 : Ui.ACCENT, 12, 0, 0));
             LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(42), 1);
             LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(42), 2);
             c2.leftMargin = dp(8);
@@ -753,7 +755,7 @@ public class OverlayService extends Service {
             t.setSingleLine(true);
             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             row.addView(label(apps.get(p) + " 个", 10.5f, 0xFF8A8A98, false));
-            row.addView(label("  跳转 ›", 11, 0xFF3D5AFE, true));
+            row.addView(label("  跳转 ›", 11, Ui.ACCENT, true));
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { jumpApp(p); }
             });
@@ -788,7 +790,7 @@ public class OverlayService extends Service {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(6), dp(9), dp(6), dp(9));
-        TextView g = label(glyph, 15, 0xFF3D5AFE, true);
+        TextView g = label(glyph, 15, Ui.ACCENT, true);
         g.setGravity(Gravity.CENTER);
         LinearLayout glyphBox = new LinearLayout(this);
         glyphBox.setGravity(Gravity.CENTER);
@@ -988,7 +990,7 @@ public class OverlayService extends Service {
             cb.setChecked(panelSel.contains(m.id));
             cb.setClickable(false);
             cb.setFocusable(false);
-            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
             selBoxes.put(m.id, cb);
             row.addView(cb, new LinearLayout.LayoutParams(dp(32), dp(32)));
         }
@@ -999,8 +1001,8 @@ public class OverlayService extends Service {
         // 顶面高光 + 细亮边
         android.graphics.drawable.GradientDrawable kg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Ui.lighten(joy ? 0xFF3D5AFE : (m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode)), 0.30f),
-                        (joy ? 0xFF3D5AFE : (m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode)))});
+                new int[]{Ui.lighten(joy ? Ui.ACCENT : (m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode)), 0.30f),
+                        (joy ? Ui.ACCENT : (m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode)))});
         kg.setCornerRadius(dp(9));
         kg.setStroke(Math.max(1, dp(1)), 0x77FFFFFF);
         key.setBackground(kg);
@@ -1043,7 +1045,7 @@ public class OverlayService extends Service {
     private int modeColor(int mode) {
         if (mode == MapItem.MODE_TAP) return 0xFF1DB954;
         if (mode == MapItem.MODE_REPEAT) return 0xFFF59E0B;
-        return 0xFF3D5AFE;
+        return Ui.ACCENT;
     }
 
     private String appName(String pkg) {
@@ -1245,7 +1247,7 @@ public class OverlayService extends Service {
 
         TextView save = label("✓", 17, 0xFFFFFFFF, true);
         save.setGravity(Gravity.CENTER);
-        save.setBackground(round(0xFF3D5AFE, 18, 0, 0));
+        save.setBackground(round(Ui.ACCENT, 18, 0, 0));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { savePosition(item, cv); }
         });
@@ -1528,7 +1530,7 @@ public class OverlayService extends Service {
         cancel.setBackground(round(0x24FFFFFF, 18, 0, 0));
         TextView save = label("✓", 17, 0xFFFFFFFF, true);
         save.setGravity(Gravity.CENTER);
-        save.setBackground(round(0xFF3D5AFE, 18, 0, 0));
+        save.setBackground(round(Ui.ACCENT, 18, 0, 0));
         LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(dp(36), dp(34));
         LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(dp(42), dp(34));
         c2.leftMargin = dp(2);
@@ -1818,18 +1820,18 @@ public class OverlayService extends Service {
                     chosen[0] = mode;
                     for (int k = 0; k < 3; k++) {
                         chips[k].setTextColor(k == mode ? 0xFFFFFFFF : 0xFF6E6E7A);
-                        chips[k].setBackground(round(k == mode ? 0xFF3D5AFE : 0xFFF0EEFA, 12, 0, 0));
+                        chips[k].setBackground(round(k == mode ? Ui.ACCENT : 0xFFF0EEFA, 12, 0, 0));
                     }
                 }
             });
         }
         chips[1].setTextColor(0xFFFFFFFF);
-        chips[1].setBackground(round(0xFF3D5AFE, 12, 0, 0));
+        chips[1].setBackground(round(Ui.ACCENT, 12, 0, 0));
         card.addView(modes);
 
         TextView next = label("下一步：定位", 14, 0xFFFFFFFF, true);
         next.setGravity(Gravity.CENTER);
-        next.setBackground(round(0xFF3D5AFE, 14, 0, 0));
+        next.setBackground(round(Ui.ACCENT, 14, 0, 0));
         next.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 MapItem m = new MapItem();
@@ -1898,7 +1900,7 @@ public class OverlayService extends Service {
         for (int i = 0; i < 3; i++) {
             final int mode = i;
             TextView c = label(names[i] + (m.mode == mode ? "  ✓" : ""), 14,
-                    m.mode == mode ? 0xFF3D5AFE : 0xFF17171C, true);
+                    m.mode == mode ? Ui.ACCENT : 0xFF17171C, true);
             c.setPadding(dp(14), dp(12), dp(14), dp(12));
             c.setBackground(round(m.mode == mode ? 0xFFF0EEFA : 0xFFFFFFFF, 12, 0, 0));
             c.setOnClickListener(new View.OnClickListener() {
@@ -1982,14 +1984,14 @@ public class OverlayService extends Service {
         rr.setOrientation(LinearLayout.HORIZONTAL);
         rr.setGravity(Gravity.CENTER_VERTICAL);
         rr.addView(label("游戏摇杆半径", 12, 0xFF6E6E7A, true), new LinearLayout.LayoutParams(0, -2, 1));
-        final TextView rv = label(m.radius + " px", 12, 0xFF3D5AFE, true);
+        final TextView rv = label(m.radius + " px", 12, Ui.ACCENT, true);
         rr.addView(rv);
         card.addView(rr);
         android.widget.SeekBar sb = Ui.slider(this);
         sb.setMax(200);
         sb.setProgress(Cfg.clamp(m.radius - 60, 0, 200));
-        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));
-        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         final TextView subRef = sub;
         sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
@@ -2002,7 +2004,7 @@ public class OverlayService extends Service {
             @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
         });
         card.addView(sb);
-        card.addView(sheetRow("重新定位", 0xFF3D5AFE, new View.OnClickListener() {
+        card.addView(sheetRow("重新定位", Ui.ACCENT, new View.OnClickListener() {
             @Override public void onClick(View v) { closeSheet(); startPositioning(m.id); }
         }));
         card.addView(sheetRow("删除摇杆", 0xFFE5484D, new View.OnClickListener() {
@@ -2248,7 +2250,7 @@ public class OverlayService extends Service {
             p.setColor(0x993D5AFE);
             canvas.drawCircle(gripX(), gripY(), dp(9), p);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFF3D5AFE);
+            p.setColor(Ui.ACCENT);
             for (int i = -1; i <= 1; i++) {
                 canvas.drawCircle(gripX(), gripY() + i * dp(3), dp(1), p);
             }
@@ -2358,10 +2360,10 @@ public class OverlayService extends Service {
             p.setColor(0xCCFFFFFF);
             canvas.drawCircle(cx, cy, 22 * d, p);
             p.setStrokeWidth(1.5f * d);
-            p.setColor(0xFF3D5AFE);
+            p.setColor(Ui.ACCENT);
             canvas.drawCircle(cx, cy, 30 * d, p);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFF3D5AFE);
+            p.setColor(Ui.ACCENT);
             canvas.drawCircle(cx, cy, 3.5f * d, p);
         }
     }

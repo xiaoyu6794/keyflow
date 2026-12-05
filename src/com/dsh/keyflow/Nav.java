@@ -14,12 +14,25 @@ public final class Nav {
         return "slide".equals(Cfg.sp(a).getString("anim", "fade"));
     }
 
+    /** 缩放转场自己画动画，系统动画要关掉。 */
+    private static boolean zoom(Activity a) {
+        return "zoom".equals(Cfg.sp(a).getString("anim", "fade"));
+    }
+
     public static void enter(Activity a) {
+        if (zoom(a)) {
+            a.overridePendingTransition(0, 0);
+            return;
+        }
         if (slide(a)) return;   // v6.3 样式：交给系统默认动画
         a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }
 
     public static void exit(Activity a) {
+        if (zoom(a)) {
+            a.overridePendingTransition(0, 0);
+            return;
+        }
         if (slide(a)) return;   // v6.3 样式
         a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
     }

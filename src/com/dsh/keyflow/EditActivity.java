@@ -24,7 +24,7 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 
-public class EditActivity extends Activity {
+public class EditActivity extends ZoomActivity {
     private static final int REQ_APP = 51;
 
     private MapItem item;
@@ -1193,8 +1193,4 @@ public class EditActivity extends Activity {
         @Override public void onBackPressed() { dismiss(); }
     }
 
-    @Override public void finish() {
-        super.finish();
-        Nav.exit(this);
-    }
 }

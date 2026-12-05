@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.dsh.keyflow"
-    android:versionCode="67"
-    android:versionName="7.6">
+    android:versionCode="68"
+    android:versionName="7.7">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
 
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -56,6 +56,10 @@
             android:screenOrientation="fullSensor" />
 
         <activity android:name=".IdleDimActivity"
+            android:exported="false"
+            android:screenOrientation="fullSensor" />
+
+        <activity android:name=".AccentActivity"
             android:exported="false"
             android:screenOrientation="fullSensor" />
 

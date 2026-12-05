@@ -46,6 +46,9 @@ public final class Cfg {
     public static int bubbleY(Context c) { return sp(c).getInt("bubble_y", -1); }
     public static int bubbleAlpha(Context c) { return clamp(sp(c).getInt("bubble_alpha", 92), 30, 100); }
 
+    /** 自定义按键色；0 表示用默认蓝。 */
+    public static int accent(Context c) { return sp(c).getInt("accent", 0); }
+
     // ---- 悬浮球闲置变淡 ----
     public static boolean idleDimOn(Context c) { return sp(c).getBoolean("idle_dim", true); }
     public static int idleDimSec(Context c) { return clamp(sp(c).getInt("idle_dim_s", 30), 5, 120); }

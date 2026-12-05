@@ -12,7 +12,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 /** 悬浮球闲置变淡：静置多久开始变淡、变淡后留多少不透明度。 */
-public class IdleDimActivity extends Activity {
+public class IdleDimActivity extends ZoomActivity {
 
     private interface Cb { void on(int v); }
 
@@ -29,10 +29,6 @@ public class IdleDimActivity extends Activity {
         setContentView(build());
     }
 
-    @Override public void finish() {
-        super.finish();
-        Nav.exit(this);
-    }
 
     private View build() {
         LinearLayout root = Ui.col(this);

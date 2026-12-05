@@ -30,7 +30,7 @@ import java.util.List;
 import java.util.Set;
 
 /** 多选目标应用。 */
-public class AppPickerActivity extends Activity {
+public class AppPickerActivity extends ZoomActivity {
     public static final String EXTRA_PKGS = "pkgs";
 
     static class App {
@@ -262,8 +262,4 @@ public class AppPickerActivity extends Activity {
         }
     }
 
-    @Override public void finish() {
-        super.finish();
-        Nav.exit(this);
-    }
 }

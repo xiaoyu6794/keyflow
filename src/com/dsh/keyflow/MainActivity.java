@@ -279,6 +279,7 @@ public class MainActivity extends Activity {
 
     private void render() {
         if (content == null) return;
+        Ui.applyTheme(this);   // 从「按键颜色」回来时立刻换色
         content.removeAllViews();
         if (tab == 0) pageKeys();
         else if (tab == 1) pageOverlay();
@@ -396,7 +397,7 @@ public class MainActivity extends Activity {
         alp.topMargin = Ui.dp(this, 14);
         b.addView(addRow, alp);
 
-        TextView tip = Ui.text(this, "仅限单机或自用，联机竞技有封号风险", 10.5f, Ui.FAINT, false);
+        TextView tip = Ui.text(this, "仅限单机或自用，联机竞技有封号风险", 10.5f, Ui.RED, false);
         tip.setPadding(0, Ui.dp(this, 14), 0, 0);
         tip.setLineSpacing(Ui.dp(this, 3), 1f);
         b.addView(tip);
@@ -456,7 +457,8 @@ public class MainActivity extends Activity {
         card.addView(row);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, AppKeysActivity.class).putExtra("pkg", pkg));
+                Zoom.start(MainActivity.this, v,
+                        new Intent(MainActivity.this, AppKeysActivity.class).putExtra("pkg", pkg));
             }
         });
         card.setOnLongClickListener(new View.OnLongClickListener() {
@@ -722,7 +724,7 @@ public class MainActivity extends Activity {
         card.addView(row);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                startActivityForResult(new Intent(MainActivity.this, EditActivity.class)
+                Zoom.startForResult(MainActivity.this, v, new Intent(MainActivity.this, EditActivity.class)
                         .putExtra("id", m.id), REQ_EDIT);
             }
         });
@@ -818,18 +820,20 @@ public class MainActivity extends Activity {
         scol.addView(ss);
         srow.addView(scol, new LinearLayout.LayoutParams(0, -2, 1));
         final Switch asw = new Switch(this);
+        final boolean[] sync = {false};
         Switch sw = new Switch(this);
         Ui.tintSwitch(sw);
         sw.setChecked(Cfg.showMarkers(this));
         sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                if (sync[0]) return;
+                // 显示键位点 = 开 -> 自动隐藏 = 关；显示键位点 = 关 -> 自动隐藏 = 开
                 Cfg.setBool(MainActivity.this, "markers", checked);
-                // 显示键位点优先级更高：钉住圆点，并把「自动隐藏」关掉
                 Cfg.setBool(MainActivity.this, "marker_lock", checked);
-                if (checked && Cfg.autoHideMarkers(MainActivity.this)) {
-                    Cfg.setBool(MainActivity.this, "auto_hide", false);
-                    asw.setChecked(false);
-                }
+                Cfg.setBool(MainActivity.this, "auto_hide", !checked);
+                sync[0] = true;
+                if (asw.isChecked() == checked) asw.setChecked(!checked);
+                sync[0] = false;
                 if (OverlayService.I != null) OverlayService.I.refreshMarkers();
             }
         });
@@ -848,8 +852,14 @@ public class MainActivity extends Activity {
         asw.setChecked(Cfg.autoHideMarkers(this));
         asw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                if (sync[0]) return;
+                // 自动隐藏 = 开 -> 显示键位点 = 关；自动隐藏 = 关 -> 显示键位点 = 开
                 Cfg.setBool(MainActivity.this, "auto_hide", checked);
-                if (!checked) Cfg.setBool(MainActivity.this, "markers", true);
+                Cfg.setBool(MainActivity.this, "markers", !checked);
+                Cfg.setBool(MainActivity.this, "marker_lock", !checked);
+                sync[0] = true;
+                if (sw.isChecked() == checked) sw.setChecked(!checked);
+                sync[0] = false;
                 if (OverlayService.I != null) OverlayService.I.refreshMarkers();
             }
         });
@@ -868,7 +878,7 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
         irow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, IdleDimActivity.class));
+                Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, IdleDimActivity.class));
             }
         });
         show.addView(irow);
@@ -990,20 +1000,48 @@ public class MainActivity extends Activity {
         LinearLayout animRow = Ui.row(this);
         animRow.setPadding(0, Ui.dp(this, 12), 0, 0);
         animRow.addView(Ui.text(this, "页面动画", 13.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        boolean isSlide = "slide".equals(Cfg.sp(this).getString("anim", "fade"));
-        final TextView anFade = Ui.text(this, "渐隐", 12, isSlide ? Ui.SUB : Ui.ACCENT, true);
-        final TextView anSlide = Ui.text(this, "滑入", 12, isSlide ? Ui.ACCENT : Ui.SUB, true);
-        anFade.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
-        anSlide.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        String curAnim = Cfg.sp(this).getString("anim", "fade");
+        final TextView anFade = animChip("渐隐", "fade".equals(curAnim));
+        final TextView anSlide = animChip("滑入", "slide".equals(curAnim));
+        final TextView anZoom = animChip("缩放", "zoom".equals(curAnim));
         animRow.addView(anFade);
         animRow.addView(anSlide);
-        anFade.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { Cfg.sp(MainActivity.this).edit().putString("anim", "fade").apply(); anFade.setTextColor(Ui.ACCENT); anSlide.setTextColor(Ui.SUB); }
-        });
-        anSlide.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { Cfg.sp(MainActivity.this).edit().putString("anim", "slide").apply(); anSlide.setTextColor(Ui.ACCENT); anFade.setTextColor(Ui.SUB); }
-        });
+        animRow.addView(anZoom);
+        View.OnClickListener pick = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String mode = v == anFade ? "fade" : (v == anSlide ? "slide" : "zoom");
+                Cfg.sp(MainActivity.this).edit().putString("anim", mode).apply();
+                anFade.setTextColor(v == anFade ? Ui.ACCENT : Ui.SUB);
+                anSlide.setTextColor(v == anSlide ? Ui.ACCENT : Ui.SUB);
+                anZoom.setTextColor(v == anZoom ? Ui.ACCENT : Ui.SUB);
+            }
+        };
+        anFade.setOnClickListener(pick);
+        anSlide.setOnClickListener(pick);
+        anZoom.setOnClickListener(pick);
         look.addView(animRow);
+        look.addView(divider());
+        LinearLayout crow = Ui.row(this);
+        crow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
+        LinearLayout ccol = Ui.col(this);
+        ccol.addView(Ui.text(this, "按键颜色", 13.5f, Ui.INK, true));
+        TextView cs = Ui.text(this, "按钮、开关、滑杆的主色都跟着变", 10, Ui.FAINT, false);
+        cs.setPadding(0, Ui.dp(this, 2), 0, 0);
+        ccol.addView(cs);
+        crow.addView(ccol, new LinearLayout.LayoutParams(0, -2, 1));
+        View dot = new View(this);
+        dot.setBackground(Ui.round(Ui.ACCENT, 9, this, 0, 0));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18));
+        dlp.rightMargin = Ui.dp(this, 8);
+        crow.addView(dot, dlp);
+        crow.addView(new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6),
+                new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
+        crow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, AccentActivity.class));
+            }
+        });
+        look.addView(crow);
 content.addView(look);
 
         content.addView(Ui.section(this, "时序"));
@@ -1138,11 +1176,15 @@ content.addView(look);
         }));
         more.addView(divider());
         more.addView(moreRow("卡键解决", "对账 / 兜底释放 / 防抖 / 状态转储", new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, StuckActivity.class)); }
+            @Override public void onClick(View v) {
+                Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, StuckActivity.class));
+            }
         }));
         more.addView(divider());
         more.addView(moreRow("诊断", "键盘高亮、外设、注入结果、触摸测试", new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, DiagActivity.class)); }
+            @Override public void onClick(View v) {
+                Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, DiagActivity.class));
+            }
         }));
         content.addView(more);
     }
@@ -1294,6 +1336,12 @@ content.addView(look);
                 new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
         row.setOnClickListener(l);
         return row;
+    }
+
+    private TextView animChip(String s, boolean on) {
+        TextView t = Ui.text(this, s, 12, on ? Ui.ACCENT : Ui.SUB, true);
+        t.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
+        return t;
     }
 
     private TextView styleChip(String s, boolean on) {

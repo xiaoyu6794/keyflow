@@ -26,7 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 
 /** 诊断页：键盘/手柄按键实时高亮、外设列表、服务状态、触摸测试和日志。 */
-public class DiagActivity extends Activity {
+public class DiagActivity extends ZoomActivity {
     private TextView status;
     private TextView log;
     private TextView touchLog;
@@ -384,7 +384,7 @@ public class DiagActivity extends Activity {
             p.setColor(0xFFDCD8F0);
             canvas.drawRoundRect(0, 0, w, h, Ui.dp(getContext(), 18), Ui.dp(getContext(), 18), p);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(down ? 0xFF3D5AFE : 0xFFDAD6EE);
+            p.setColor(down ? Ui.ACCENT : 0xFFDAD6EE);
             canvas.drawCircle(w / 2, h / 2, Math.min(w, h) * 0.18f, p);
             p.setColor(down ? 0xFFFFFFFF : 0xFF8A86A8);
             p.setTextSize(Ui.dp(getContext(), 11));
@@ -409,8 +409,4 @@ public class DiagActivity extends Activity {
         }
     }
 
-    @Override public void finish() {
-        super.finish();
-        Nav.exit(this);
-    }
 }

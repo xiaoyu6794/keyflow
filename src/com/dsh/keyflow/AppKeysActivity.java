@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 单个应用下的键位列表。 */
-public class AppKeysActivity extends Activity {
+public class AppKeysActivity extends ZoomActivity {
     private static final int REQ_EDIT = 61;
 
     private String pkg = "";
@@ -121,7 +121,7 @@ public class AppKeysActivity extends Activity {
         add.setBackground(Ui.ripple(this, Ui.round(Ui.ACCENT, 26, this, 0, 0)));
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                startActivityForResult(new Intent(AppKeysActivity.this, EditActivity.class)
+                Zoom.startForResult(AppKeysActivity.this, v, new Intent(AppKeysActivity.this, EditActivity.class)
                         .putExtra("id", -1)
                         .putExtra("pkgs", pkg), REQ_EDIT);
             }
@@ -594,7 +594,7 @@ public class AppKeysActivity extends Activity {
         card.addView(row);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                startActivityForResult(new Intent(AppKeysActivity.this, EditActivity.class)
+                Zoom.startForResult(AppKeysActivity.this, v, new Intent(AppKeysActivity.this, EditActivity.class)
                         .putExtra("id", m.id), REQ_EDIT);
             }
         });
@@ -651,8 +651,4 @@ public class AppKeysActivity extends Activity {
                 .show();
     }
 
-    @Override public void finish() {
-        super.finish();
-        Nav.exit(this);
-    }
 }

@@ -11,7 +11,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 
 /** 卡键解决：四种策略，各自可以单独开关。 */
-public class StuckActivity extends Activity {
+public class StuckActivity extends ZoomActivity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
@@ -335,8 +335,4 @@ content.addView(intro);
         return card;
     }
 
-    @Override public void finish() {
-        super.finish();
-        Nav.exit(this);
-    }
 }
