@@ -8,6 +8,21 @@ public class ZoomActivity extends Activity {
 
     private boolean zoomingOut = false;
 
+    @Override protected void onStart() {
+        super.onStart();
+        Life.onStart(this);
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        Life.onStop(this);
+    }
+
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        Life.leaving(this);
+    }
+
     @Override protected void onPostCreate(Bundle b) {
         super.onPostCreate(b);
         Zoom.enter(this);

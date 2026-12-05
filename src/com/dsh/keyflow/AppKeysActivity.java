@@ -118,7 +118,7 @@ public class AppKeysActivity extends ZoomActivity {
         android.widget.FrameLayout box = new android.widget.FrameLayout(this);
         box.setBackgroundColor(Color.TRANSPARENT);
         TextView add = Ui.button(this, "＋ 添加键位", true, 52);
-        add.setBackground(Ui.ripple(this, Ui.round(Ui.ACCENT, 26, this, 0, 0)));
+        add.setBackground(Ui.ripple(this, Ui.accentGrad(this, 26)));
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Zoom.startForResult(AppKeysActivity.this, v, new Intent(AppKeysActivity.this, EditActivity.class)
@@ -203,7 +203,7 @@ public class AppKeysActivity extends ZoomActivity {
         if (pkg.length() == 0) {
             TextView tv = Ui.text(this, "全", 17, Color.WHITE, true);
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            tv.setBackground(Ui.accentGrad(this, 12));
             return tv;
         }
         try {
@@ -215,7 +215,7 @@ public class AppKeysActivity extends ZoomActivity {
             String s = label();
             TextView tv = Ui.text(this, s.length() > 0 ? s.substring(0, 1) : "?", 17, Color.WHITE, true);
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            tv.setBackground(Ui.accentGrad(this, 12));
             return tv;
         }
     }
@@ -259,6 +259,7 @@ public class AppKeysActivity extends ZoomActivity {
             boolean on = name.equals(act);
             TextView chip = Ui.pill(this, name, on ? Color.WHITE : 0xFF4B4B5A,
                     on ? Ui.ACCENT : 0xFFF1EFF9);
+            if (on) chip.setBackground(Ui.accentGrad(this, 9));
             chip.setTextSize(12);
             chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);

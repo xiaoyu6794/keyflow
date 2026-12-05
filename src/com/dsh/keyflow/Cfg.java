@@ -42,6 +42,8 @@ public final class Cfg {
     public static boolean showMarkers(Context c) { return sp(c).getBoolean("markers", true); }
     public static boolean autoHideMarkers(Context c) { return sp(c).getBoolean("auto_hide", true); }
     public static boolean overlayOn(Context c) { return sp(c).getBoolean("overlay_on", false); }
+    /** 切到后台（进游戏）时自动开启悬浮定位球。 */
+    public static boolean autoBgOverlay(Context c) { return sp(c).getBoolean("auto_bg_overlay", true); }
     public static int bubbleX(Context c) { return sp(c).getInt("bubble_x", -1); }
     public static int bubbleY(Context c) { return sp(c).getInt("bubble_y", -1); }
     public static int bubbleAlpha(Context c) { return clamp(sp(c).getInt("bubble_alpha", 92), 30, 100); }

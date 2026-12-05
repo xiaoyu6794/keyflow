@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-2.4-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.5-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,17 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.5 更新
+
+- 悬浮窗「新增键位」只剩「单独配置 / 连续配置」，取消后回到面板，不再整个消失。
+- 点悬浮球：已经有二级 / 三级页面时，再点就是关掉，不会叠一层新的。
+- 长按键位的「模式」里，「滑动」成为点击 / 按住 / 连点之后的同级项，不再是一行文字链接。
+- 主题色按钮全部改成渐变材质（和键位徽标的「轮」一样）。
+- 切到后台（进游戏）自动开启悬浮定位球，悬浮窗页可关；回到键流自动收起。
+- 面板里的方案：可长按复制 / 重命名 / 删除，并有「＋ 新方案」。
+- 鼠标滑动模式下，面板新增「按住鼠标左键才可移动」开关。
+- 录制键位弹层固定在悬浮球右侧，并新增「短按 / 长按」（和同时按 / 顺序按互不影响）。
 
 ## v2.4 更新
 

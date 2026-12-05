@@ -203,11 +203,12 @@ public final class Ui {
         return t;
     }
 
-    /** 主按钮：主题色渐变；次按钮：淡紫渐变。所有按钮统一这个材质。 */
+    /** 主按钮：主题色渐变（和键位徽标同一种材质）；次按钮：淡紫渐变。 */
     public static GradientDrawable accentGrad(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{lighten(ACCENT, dark ? 0.30f : 0.22f), ACCENT});
+                new int[]{lighten(ACCENT, dark ? 0.36f : 0.30f), ACCENT});
         g.setCornerRadius(dp(c, radiusDp));
+        g.setStroke(Math.max(1, dp(c, 1)), 0x44FFFFFF);
         return g;
     }
 

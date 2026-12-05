@@ -327,7 +327,7 @@ public class EditActivity extends ZoomActivity {
         for (int i = 0; i < 4; i++) {
             boolean on = dir == i + 1;
             dirChips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
-            dirChips[i].setBackground(Ui.round(on ? Ui.ACCENT : Ui.LAV, 10, this, 0, 0));
+            dirChips[i].setBackground(on ? Ui.accentGrad(this, 10) : Ui.round(Ui.LAV, 10, this, 0, 0));
         }
     }
 
@@ -357,7 +357,7 @@ public class EditActivity extends ZoomActivity {
         final TextView m1 = Ui.text(this, "间隔移动", 13, Ui.SUB, true);
         m0.setGravity(Gravity.CENTER);
         m1.setGravity(Gravity.CENTER);
-        m0.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+        m0.setBackground(Ui.accentGrad(this, 12));
         m1.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
         LinearLayout modes = Ui.row(this);
         LinearLayout.LayoutParams p0 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
@@ -371,7 +371,7 @@ public class EditActivity extends ZoomActivity {
             @Override public void onClick(View v) {
                 item.viewMode = 0;
                 m0.setTextColor(Color.WHITE);
-                m0.setBackground(Ui.round(Ui.ACCENT, 12, EditActivity.this, 0, 0));
+                m0.setBackground(Ui.accentGrad(EditActivity.this, 12));
                 m1.setTextColor(Ui.SUB);
                 m1.setBackground(Ui.round(Ui.LAV, 12, EditActivity.this, 0, 0));
                 updateViewRows();
@@ -381,7 +381,7 @@ public class EditActivity extends ZoomActivity {
             @Override public void onClick(View v) {
                 item.viewMode = 1;
                 m1.setTextColor(Color.WHITE);
-                m1.setBackground(Ui.round(Ui.ACCENT, 12, EditActivity.this, 0, 0));
+                m1.setBackground(Ui.accentGrad(EditActivity.this, 12));
                 m0.setTextColor(Ui.SUB);
                 m0.setBackground(Ui.round(Ui.LAV, 12, EditActivity.this, 0, 0));
                 updateViewRows();
@@ -391,7 +391,7 @@ public class EditActivity extends ZoomActivity {
             m0.setTextColor(Ui.SUB);
             m0.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
             m1.setTextColor(Color.WHITE);
-            m1.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            m1.setBackground(Ui.accentGrad(this, 12));
         }
 
         final TextView dv = Ui.text(this, item.vdist + " px", 13, Ui.ACCENT, true);
@@ -716,7 +716,7 @@ public class EditActivity extends ZoomActivity {
     private void captureDir(final int d) {
         final KeyDialog dlg = new KeyDialog(this);
         dlg.l = new KeyDialog.Listener() {
-            @Override public void onKeys(int[] keys, int combo) {
+            @Override public void onKeys(int[] keys, int combo, int md) {
                 if (keys == null || keys.length == 0) return;
                 int code = keys[0];
                 item.setDirKey(d, code);
@@ -955,7 +955,7 @@ public class EditActivity extends ZoomActivity {
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         TextView go = Ui.text(this, drag ? "定位起点" : "去定位", 12.5f, Color.WHITE, true);
         go.setGravity(Gravity.CENTER);
-        go.setBackground(Ui.ripple(this, Ui.round(Ui.ACCENT, 11, this, 0, 0)));
+        go.setBackground(Ui.ripple(this, Ui.accentGrad(this, 11)));
         go.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
         row.addView(go);
         card.addView(row);
@@ -1014,7 +1014,7 @@ public class EditActivity extends ZoomActivity {
         bar.setBackgroundColor(Color.TRANSPARENT);
         bar.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), Ui.dp(this, 16));
         TextView save = Ui.button(this, "保存", true, 54);
-        save.setBackground(Ui.ripple(this, Ui.round(Ui.ACCENT, 27, this, 0, 0)));
+        save.setBackground(Ui.ripple(this, Ui.accentGrad(this, 27)));
         save.setElevation(Ui.dp(this, 8));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1113,7 +1113,7 @@ public class EditActivity extends ZoomActivity {
         for (int i = 0; i < comboChips.length; i++) {
             boolean sel = i == item.combo;
             comboChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
-            comboChips[i].setBackground(Ui.round(sel ? Ui.ACCENT : Ui.LAV, 12, this, 0, 0));
+            comboChips[i].setBackground(sel ? Ui.accentGrad(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
         }
     }
 
@@ -1123,7 +1123,7 @@ public class EditActivity extends ZoomActivity {
         for (int i = 0; i < chips.length; i++) {
             boolean on = i == mode;
             chips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
-            chips[i].setBackground(Ui.round(on ? Ui.ACCENT : Ui.LAV, 12, this, 0, 0));
+            chips[i].setBackground(on ? Ui.accentGrad(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
         }
         TextView desc = findViewById(android.R.id.text1);
         if (desc != null) {
@@ -1200,21 +1200,23 @@ public class EditActivity extends ZoomActivity {
     private void captureKey() {
         final KeyDialog d = new KeyDialog(this);
         d.l = new KeyDialog.Listener() {
-            @Override public void onKeys(int[] keys, int combo) {
+            @Override public void onKeys(int[] keys, int combo, int md) {
                 if (keys == null || keys.length == 0) return;
                 item.keyCode = keys[0];
+                mode = md;
                 if (keys.length >= 2) {
                     item.comboKeys = keys;
                     item.combo = combo;
                     item.dir = 0;      // 组合键不做摇杆方向
                     dir = 0;
-                    mode = item.mode;
                     updateDir();
                 } else {
                     item.comboKeys = null;
                     item.combo = 0;
                 }
+                item.mode = mode;
                 updateKey();
+                updateMode();
             }
         };
         d.show();
@@ -1338,17 +1340,19 @@ public class EditActivity extends ZoomActivity {
     /** 录制物理按键的对话框：可一次录多个键，点「确定」才结束。 */
     static class KeyDialog extends Dialog {
         interface Listener {
-            /** keys 按录制顺序；combo 0 同时按 / 1 顺序按（只有一个键时忽略）。 */
-            void onKeys(int[] keys, int combo);
+            /** keys 按录制顺序；combo 0 同时按 / 1 顺序按（只有一个键时忽略）；mode 短按 / 长按。 */
+            void onKeys(int[] keys, int combo, int mode);
         }
         Listener l;
 
         private final ArrayList<Integer> rec = new ArrayList<>();
         private int combo = 0;
+        private int mode = MapItem.MODE_HOLD;
         private TextView listText;
         private TextView hintText;
         private LinearLayout comboRow;
         private final TextView[] comboChips = new TextView[2];
+        private final TextView[] modeChips = new TextView[2];
         private TextView ok;
 
         KeyDialog(Activity a) {
@@ -1372,6 +1376,27 @@ public class EditActivity extends ZoomActivity {
             hintText.setGravity(Gravity.CENTER);
             hintText.setLineSpacing(Ui.dp(a, 2), 1f);
             hintText.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 2));
+
+            // 长按 / 短按 和 同时按 / 顺序按 是两回事，可以同时选
+            LinearLayout modeRow = Ui.row(a);
+            modeRow.setPadding(0, Ui.dp(a, 10), 0, 0);
+            String[] mn = {"短按", "长按"};
+            for (int i = 0; i < 2; i++) {
+                final int mi = i;
+                TextView chip = Ui.text(a, mn[i], 13, Ui.SUB, true);
+                chip.setGravity(Gravity.CENTER);
+                chip.setBackground(Ui.round(Ui.LAV, 12, a, 0, 0));
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1);
+                if (i > 0) p.leftMargin = Ui.dp(a, 8);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        mode = mi == 0 ? MapItem.MODE_TAP : MapItem.MODE_HOLD;
+                        refresh();
+                    }
+                });
+                modeChips[i] = chip;
+                modeRow.addView(chip, p);
+            }
 
             comboRow = Ui.row(a);
             comboRow.setPadding(0, Ui.dp(a, 6), 0, 0);
@@ -1400,6 +1425,7 @@ public class EditActivity extends ZoomActivity {
                 @Override public void onClick(View v) {
                     rec.clear();
                     combo = 0;
+                    mode = MapItem.MODE_HOLD;
                     refresh();
                 }
             });
@@ -1410,7 +1436,7 @@ public class EditActivity extends ZoomActivity {
             });
             ok = Ui.text(a, "确定", 14, Color.WHITE, true);
             ok.setGravity(Gravity.CENTER);
-            ok.setBackground(Ui.round(Ui.ACCENT, 13, a, 0, 0));
+            ok.setBackground(Ui.accentGrad(a, 13));
             ok.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { submit(); }
             });
@@ -1427,6 +1453,7 @@ public class EditActivity extends ZoomActivity {
             box.addView(s);
             box.addView(listText);
             box.addView(hintText);
+            box.addView(modeRow);
             box.addView(comboRow);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
             bp.topMargin = Ui.dp(a, 14);
@@ -1457,7 +1484,15 @@ public class EditActivity extends ZoomActivity {
             for (int i = 0; i < comboChips.length; i++) {
                 boolean sel = multi && i == combo;
                 comboChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
-                comboChips[i].setBackground(Ui.round(sel ? Ui.ACCENT : Ui.LAV, 12, getContext(), 0, 0));
+                comboChips[i].setBackground(sel ? Ui.accentGrad(getContext(), 12)
+                        : Ui.round(Ui.LAV, 12, getContext(), 0, 0));
+            }
+            for (int i = 0; i < modeChips.length; i++) {
+                if (modeChips[i] == null) continue;
+                boolean sel = (i == 0) == (mode == MapItem.MODE_TAP);
+                modeChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
+                modeChips[i].setBackground(sel ? Ui.accentGrad(getContext(), 12)
+                        : Ui.round(Ui.LAV, 12, getContext(), 0, 0));
             }
             ok.setAlpha(rec.isEmpty() ? 0.4f : 1f);
         }
@@ -1470,8 +1505,9 @@ public class EditActivity extends ZoomActivity {
             int[] keys = new int[rec.size()];
             for (int i = 0; i < keys.length; i++) keys[i] = rec.get(i);
             Listener ll = l;
+            int md = mode;
             dismiss();
-            if (ll != null) ll.onKeys(keys, combo);
+            if (ll != null) ll.onKeys(keys, combo, md);
         }
 
         @Override public boolean dispatchKeyEvent(KeyEvent e) {

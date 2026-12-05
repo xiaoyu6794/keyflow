@@ -66,6 +66,21 @@ public class MainActivity extends Activity {
         out.putInt("tab", tab);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        Life.onStart(this);
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        Life.onStop(this);
+    }
+
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        Life.leaving(this);
+    }
+
     @Override protected void onResume() {
         super.onResume();
         Zoom.maybeRestore(this);
@@ -526,7 +541,7 @@ public class MainActivity extends Activity {
         if (pkg.length() == 0) {
             TextView tv = Ui.text(this, "全", 17, Color.WHITE, true);
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            tv.setBackground(Ui.accentGrad(this, 12));
             return tv;
         }
         try {
@@ -538,7 +553,7 @@ public class MainActivity extends Activity {
             String s = appLabel(pkg);
             TextView tv = Ui.text(this, s.length() > 0 ? s.substring(0, 1) : "?", 17, Color.WHITE, true);
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.round(Ui.ACCENT, 12, this, 0, 0));
+            tv.setBackground(Ui.accentGrad(this, 12));
             return tv;
         }
     }
@@ -847,6 +862,29 @@ public class MainActivity extends Activity {
         });
         content.addView(hero);
 
+        LinearLayout bgCard = Ui.card(this);
+        LinearLayout bgRow = Ui.row(this);
+        LinearLayout bgCol = Ui.col(this);
+        bgCol.addView(Ui.text(this, "进入后台自动开启", 14, Ui.INK, true));
+        TextView bgSub = Ui.text(this, "切到游戏（键流退到后台）时自动打开悬浮定位球，回到键流再收起", 10, Ui.FAINT, false);
+        bgSub.setPadding(0, Ui.dp(this, 2), 0, 0);
+        bgSub.setLineSpacing(Ui.dp(this, 2), 1f);
+        bgCol.addView(bgSub);
+        bgRow.addView(bgCol, new LinearLayout.LayoutParams(0, -2, 1));
+        final Switch bgSw = new Switch(this);
+        Ui.tintSwitch(bgSw);
+        bgSw.setChecked(Cfg.autoBgOverlay(this));
+        bgSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                Cfg.setBool(MainActivity.this, "auto_bg_overlay", on);
+            }
+        });
+        bgRow.addView(bgSw);
+        bgCard.addView(bgRow);
+        LinearLayout.LayoutParams bglp = new LinearLayout.LayoutParams(-1, -2);
+        bglp.topMargin = Ui.dp(this, 10);
+        content.addView(bgCard, bglp);
+
         content.addView(Ui.section(this, "显示"));
         LinearLayout show = Ui.card(this);
         LinearLayout srow = Ui.row(this);
@@ -1125,14 +1163,14 @@ content.addView(look);
         a.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Cfg.setInt(MainActivity.this, "hold_style", 0);
-                a.setTextColor(Color.WHITE); a.setBackground(Ui.round(Ui.ACCENT, 12, MainActivity.this, 0, 0));
+                a.setTextColor(Color.WHITE); a.setBackground(Ui.accentGrad(MainActivity.this, 12));
                 b.setTextColor(Ui.SUB); b.setBackground(Ui.round(Ui.LAV, 12, MainActivity.this, 0, 0));
             }
         });
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Cfg.setInt(MainActivity.this, "hold_style", 1);
-                b.setTextColor(Color.WHITE); b.setBackground(Ui.round(Ui.ACCENT, 12, MainActivity.this, 0, 0));
+                b.setTextColor(Color.WHITE); b.setBackground(Ui.accentGrad(MainActivity.this, 12));
                 a.setTextColor(Ui.SUB); a.setBackground(Ui.round(Ui.LAV, 12, MainActivity.this, 0, 0));
             }
         });
@@ -1384,7 +1422,7 @@ content.addView(look);
     private TextView styleChip(String s, boolean on) {
         TextView t = Ui.text(this, s, 12.5f, on ? Color.WHITE : Ui.SUB, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.round(on ? Ui.ACCENT : Ui.LAV, 12, this, 0, 0));
+        t.setBackground(on ? Ui.accentGrad(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
         return t;
     }
 
