@@ -968,6 +968,13 @@ public class OverlayService extends Service {
             return true;
         }
         @Override public boolean onCapturedPointerEvent(MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_HOVER_MOVE
+                    || a == MotionEvent.ACTION_BUTTON_PRESS
+                    || a == MotionEvent.ACTION_BUTTON_RELEASE) {
+                MapService.mouseLeftDown =
+                        (e.getButtonState() & MotionEvent.BUTTON_PRIMARY) != 0;
+            }
             float dx = e.getAxisValue(MotionEvent.AXIS_RELATIVE_X);
             float dy = e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y);
             if (MapService.I != null) MapService.I.mousePan(dx, dy);
@@ -1750,6 +1757,13 @@ public class OverlayService extends Service {
         refreshMarkers();
     }
 
+    private final List<Integer> capKeys = new ArrayList<>();
+    private int capCombo = 0;
+    private TextView capList, capHint, capOk;
+    private LinearLayout capComboRow;
+    private final TextView[] capChips = new TextView[2];
+
+    /** 录制面板：可以一直按键，点「确定」才结束。 */
     private void startCapture() {
         closePanel();
         if (MapService.I == null) {
@@ -1762,32 +1776,103 @@ public class OverlayService extends Service {
             return;
         }
         closeCross();
+        capKeys.clear();
+        capCombo = 0;
+
         final FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0x99000000);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER);
         card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
-        card.setPadding(dp(24), dp(26), dp(24), dp(18));
+        card.setPadding(dp(18), dp(22), dp(18), dp(16));
         TextView t = label("按下要映射的按键", 18, 0xFF17171C, true);
         t.setGravity(Gravity.CENTER);
-        TextView s = label("键盘、手柄上的键都可以\n按返回键或点取消退出", 11.5f, 0xFF8A8A98, false);
+        TextView s = label("可以连续按多个键，点「确定」才结束\n返回键 = 取消", 11.5f, 0xFF8A8A98, false);
         s.setGravity(Gravity.CENTER);
-        s.setPadding(0, dp(8), 0, dp(14));
-        TextView cancel = label("取消", 13, 0xFF6E6E7A, true);
+        s.setLineSpacing(dp(2), 1f);
+        s.setPadding(0, dp(8), 0, dp(12));
+
+        capList = label("等待输入…", 20, Ui.ACCENT, true);
+        capList.setGravity(Gravity.CENTER);
+        capList.setBackground(round(0xFFF0EEFA, 14, 0, 0));
+        capList.setPadding(dp(16), dp(16), dp(16), dp(16));
+
+        capHint = label("", 10, 0xFF8A8A98, false);
+        capHint.setGravity(Gravity.CENTER);
+        capHint.setLineSpacing(dp(2), 1f);
+        capHint.setPadding(0, dp(8), 0, 0);
+
+        capComboRow = new LinearLayout(this);
+        capComboRow.setOrientation(LinearLayout.HORIZONTAL);
+        capComboRow.setPadding(0, dp(8), 0, 0);
+        String[] cn = {"同时按", "顺序按"};
+        for (int i = 0; i < 2; i++) {
+            final int c = i;
+            TextView chip = label(cn[i], 13, 0xFF6E6E7A, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(40), 1);
+            if (i > 0) p.leftMargin = dp(8);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    capCombo = c;
+                    refreshCapture();
+                }
+            });
+            capChips[i] = chip;
+            capComboRow.addView(chip, p);
+        }
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        TextView retry = label("重录", 12, 0xFF6E6E7A, true);
+        retry.setGravity(Gravity.CENTER);
+        retry.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+        retry.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                capKeys.clear();
+                capCombo = 0;
+                refreshCapture();
+            }
+        });
+        TextView cancel = label("取消", 12, 0xFF6E6E7A, true);
         cancel.setGravity(Gravity.CENTER);
         cancel.setBackground(round(0xFFF0EEFA, 12, 0, 0));
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                MapService.capture = null;
+                capKeys.clear();
+                captureSwipe = false;
                 hideCapture();
                 refreshMarkers();
             }
         });
+        capOk = label("确定", 14, 0xFFFFFFFF, true);
+        capOk.setGravity(Gravity.CENTER);
+        capOk.setBackground(Ui.accentGrad(this, 12));
+        capOk.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmCapture(); }
+        });
+        LinearLayout.LayoutParams q1 = new LinearLayout.LayoutParams(0, dp(44), 1);
+        LinearLayout.LayoutParams q2 = new LinearLayout.LayoutParams(0, dp(44), 1);
+        LinearLayout.LayoutParams q3 = new LinearLayout.LayoutParams(0, dp(44), 2);
+        q2.leftMargin = dp(6);
+        q3.leftMargin = dp(8);
+        btns.addView(retry, q1);
+        btns.addView(cancel, q2);
+        btns.addView(capOk, q3);
+
         card.addView(t);
         card.addView(s);
-        card.addView(cancel, new LinearLayout.LayoutParams(dp(120), dp(40)));
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER);
+        card.addView(capList, new LinearLayout.LayoutParams(-1, -2));
+        card.addView(capHint);
+        card.addView(capComboRow);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+        bp.topMargin = dp(14);
+        card.addView(btns, bp);
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(Math.min(dp(300), sw - dp(40)),
+                -2, Gravity.CENTER);
         root.addView(card, clp);
         capture = root;
         capLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -1799,26 +1884,75 @@ public class OverlayService extends Service {
             capture = null;
             return;
         }
-        MapService.capture = new MapService.KeyCapture() {
+        MapService.liveCapture = new MapService.KeyCapture() {
             @Override public void onCaptured(final int code) {
                 h.post(new Runnable() {
                     @Override public void run() {
-                        hideCapture();
-                        if (code == KeyEvent.KEYCODE_BACK) {
+                        if (capture == null) return;
+                        if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+                            capKeys.clear();
                             captureSwipe = false;
+                            hideCapture();
                             refreshMarkers();
                             return;
                         }
-                        if (captureSwipe) {
-                            createSwipeKey(code);
-                            return;
+                        if (!capKeys.contains(code)) {
+                            capKeys.add(code);
+                            refreshCapture();
                         }
-                        showNewKeySheet(code);
                     }
                 });
             }
         };
-        Diag.add("等待按键捕获");
+        refreshCapture();
+        Diag.add("等待按键捕获（多键）");
+    }
+
+    private void refreshCapture() {
+        if (capList == null) return;
+        if (capKeys.isEmpty()) {
+            capList.setText("等待输入…");
+            capList.setTextSize(20);
+            capHint.setText("按一个键就是普通键位；按两个以上可以当组合键");
+        } else {
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < capKeys.size(); i++) {
+                if (i > 0) b.append(" + ");
+                b.append(Keys.name(capKeys.get(i)));
+            }
+            capList.setText(b.toString());
+            capList.setTextSize(capKeys.size() > 3 ? 12 : (capKeys.size() > 1 ? 15 : 20));
+            capHint.setText(capKeys.size() >= 2
+                    ? "同时按：几个键一起按住才生效\n顺序按：按这个先后依次按下（1.5 秒内）"
+                    : "只有一个键：普通键位，不用选组合");
+        }
+        boolean multi = capKeys.size() >= 2;
+        if (capComboRow != null) capComboRow.setVisibility(multi ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < capChips.length; i++) {
+            if (capChips[i] == null) continue;
+            boolean sel = multi && i == capCombo;
+            capChips[i].setTextColor(sel ? 0xFFFFFFFF : 0xFF6E6E7A);
+            capChips[i].setBackground(round(sel ? Ui.ACCENT : 0xFFF0EEFA, 12, 0, 0));
+        }
+        if (capOk != null) capOk.setAlpha(capKeys.isEmpty() ? 0.4f : 1f);
+    }
+
+    private void confirmCapture() {
+        if (capKeys.isEmpty()) {
+            Notif.toast(this, "先按一个键");
+            return;
+        }
+        int[] keys = new int[capKeys.size()];
+        for (int i = 0; i < keys.length; i++) keys[i] = capKeys.get(i);
+        int combo = capCombo;
+        capKeys.clear();
+        hideCapture();
+        if (keys.length == 1 && captureSwipe) {
+            createSwipeKey(keys[0]);
+            return;
+        }
+        captureSwipe = false;
+        showNewKeySheet(keys, combo);
     }
 
     private boolean captureSwipe = false;
@@ -1848,10 +1982,22 @@ public class OverlayService extends Service {
             capture = null;
         }
         MapService.capture = null;
+        MapService.liveCapture = null;
+        capList = null;
+        capHint = null;
+        capOk = null;
+        capComboRow = null;
     }
 
-    private void showNewKeySheet(final int code) {
+    private void showNewKeySheet(final int[] keys, final int combo) {
         closeSheet();
+        final int code = keys[0];
+        final StringBuilder kb = new StringBuilder();
+        for (int i = 0; i < keys.length; i++) {
+            if (i > 0) kb.append("+");
+            kb.append(Keys.name(keys[i]));
+        }
+        final String keyName = keys.length > 1 ? kb.toString() : Keys.name(code);
         final FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0x88000000);
         root.setOnClickListener(new View.OnClickListener() {
@@ -1862,7 +2008,7 @@ public class OverlayService extends Service {
         card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
         card.setPadding(dp(20), dp(18), dp(20), dp(16));
         card.setClickable(true);
-        TextView t = label("新键位 · " + Keys.name(code), 18, 0xFF17171C, true);
+        TextView t = label("新键位 · " + keyName, 18, 0xFF17171C, true);
         TextView s = label("选一个模式，然后去游戏里定位", 11.5f, 0xFF8A8A98, false);
         s.setPadding(0, dp(4), 0, dp(12));
         card.addView(t);
@@ -1896,6 +2042,40 @@ public class OverlayService extends Service {
         chips[1].setBackground(round(Ui.ACCENT, 12, 0, 0));
         card.addView(modes);
 
+        final int[] comboChoice = {combo};
+        if (keys.length >= 2) {
+            final TextView ch = label("触发：" + (combo == 1 ? "按这个顺序依次按下" : "几个键一起按住才生效"),
+                    10, 0xFF8A8A98, false);
+            ch.setPadding(0, dp(12), 0, dp(6));
+            card.addView(ch);
+            LinearLayout crow = new LinearLayout(this);
+            crow.setOrientation(LinearLayout.HORIZONTAL);
+            final TextView[] cc = new TextView[2];
+            String[] cnames = {"同时按", "顺序按"};
+            for (int i = 0; i < 2; i++) {
+                final int ci = i;
+                TextView c = label(cnames[i], 13, 0xFF6E6E7A, true);
+                c.setGravity(Gravity.CENTER);
+                c.setBackground(round(combo == i ? Ui.ACCENT : 0xFFF0EEFA, 12, 0, 0));
+                c.setTextColor(combo == i ? 0xFFFFFFFF : 0xFF6E6E7A);
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(40), 1);
+                if (i > 0) p.leftMargin = dp(8);
+                c.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        comboChoice[0] = ci;
+                        ch.setText("触发：" + (ci == 1 ? "按这个顺序依次按下" : "几个键一起按住才生效"));
+                        for (int k = 0; k < cc.length; k++) {
+                            cc[k].setTextColor(k == ci ? 0xFFFFFFFF : 0xFF6E6E7A);
+                            cc[k].setBackground(round(k == ci ? Ui.ACCENT : 0xFFF0EEFA, 12, 0, 0));
+                        }
+                    }
+                });
+                cc[i] = c;
+                crow.addView(c, p);
+            }
+            card.addView(crow);
+        }
+
         TextView next = label("下一步：定位", 14, 0xFFFFFFFF, true);
         next.setGravity(Gravity.CENTER);
         next.setBackground(Ui.accentGrad(this, 14));
@@ -1905,6 +2085,10 @@ public class OverlayService extends Service {
                 m.id = Cfg.nextId(OverlayService.this);
                 m.keyCode = code;
                 m.mode = chosen[0];
+                if (keys.length >= 2) {
+                    m.comboKeys = keys;
+                    m.combo = comboChoice[0];
+                }
                 String fg = MapService.fgStatic();
                 if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) {
                     m.pkgs = fg;

@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-6.8-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.4-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,13 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.4 更新
+
+- **多键录制**：录键时可以连续按多个键，点「确定」才结束；悬浮窗「新增键位」同步支持。
+- **组合触发**：录了两个以上按键后可选「同时按」（几个键一起按住才生效）或「顺序按」（1.5 秒内依次按下）。
+- 轨道沿用原「模式」：点击 = 短按，按住 = 长按；点击 / 按住 / 连点 / 拖动四种模式都支持组合触发。
+- **鼠标转视角不再漏帧**：移动期间手指保持按住，停手约 0.1 秒才松开；另加「必须按住左键才转视角」开关。
 
 ## v3.0 更新
 

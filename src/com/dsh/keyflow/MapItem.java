@@ -1,5 +1,6 @@
 package com.dsh.keyflow;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** 一条键位映射。坐标是屏幕像素，所见即所得。 */
@@ -19,6 +20,10 @@ public class MapItem {
     public int padR = 90;            // 手柄半径（像素）
     public int id;
     public int keyCode = -1;
+    /** 组合键：录制顺序的多个键。长度 ≥ 2 时这一条由组合触发，keyCode 仍记第一个键。 */
+    public int[] comboKeys = null;
+    /** 组合触发方式：0 同时按；1 顺序按。 */
+    public int combo = 0;
     public String label = "";
     public int mode = MODE_HOLD;
     public int dir = 0;             // 0 普通键；1 上 2 下 3 左 4 右（摇杆方向）
@@ -35,6 +40,8 @@ public class MapItem {
     public int vinput = 0;
     /** 鼠标滑动灵敏度（百分比）。 */
     public int vsens = 100;
+    /** 鼠标滑动：1 = 必须按住左键才转视角。 */
+    public int mouseLock = 0;
     public int repeatMs = 90;
     /** 拖动：按下后多久才开始滑到终点（ms）。 */
     public int dragDelay = 120;
@@ -51,7 +58,37 @@ public class MapItem {
         if (kind == KIND_WHEEL) return "中心轮盘";
         if (kind == KIND_VIEW) return "视野滑动";
         if (label != null && label.length() > 0) return label;
+        if (hasCombo()) return comboText("+");
         return keyCode < 0 ? "未设置" : Keys.name(keyCode);
+    }
+
+    /** 至少两个键才算组合。 */
+    public boolean hasCombo() { return comboKeys != null && comboKeys.length >= 2; }
+
+    /** 组合按录制顺序显示，如 Ctrl+C。 */
+    public String comboText(String sep) {
+        if (comboKeys == null || comboKeys.length == 0)
+            return keyCode < 0 ? "未设置" : Keys.name(keyCode);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < comboKeys.length; i++) {
+            if (i > 0) b.append(sep);
+            b.append(Keys.name(comboKeys[i]));
+        }
+        return b.toString();
+    }
+
+    public String comboModeName() { return combo == 1 ? "顺序按" : "同时按"; }
+
+    /** 这一条认的所有键（组合键或单键）。 */
+    public int[] allKeys() {
+        if (comboKeys != null && comboKeys.length > 0) return comboKeys;
+        return new int[]{keyCode};
+    }
+
+    public static boolean has(int[] arr, int code) {
+        if (arr == null) return false;
+        for (int v : arr) if (v == code) return true;
+        return false;
     }
 
     public boolean positioned() { return x >= 0 && y >= 0; }
@@ -114,6 +151,12 @@ public class MapItem {
             o.put("pady", padY);
             o.put("padr", padR);
             o.put("key", keyCode);
+            if (hasCombo()) {
+                JSONArray a = new JSONArray();
+                for (int k : comboKeys) a.put(k);
+                o.put("ck", a);
+            }
+            o.put("cb", combo);
             o.put("label", label == null ? "" : label);
             o.put("mode", mode);
             o.put("dir", dir);
@@ -126,6 +169,7 @@ public class MapItem {
             o.put("vs", vspeed);
             o.put("vi", vinput);
             o.put("vsn", vsens);
+            o.put("ml", mouseLock);
             o.put("ku", ku);
             o.put("kd", kd);
             o.put("kl", kl);
@@ -155,6 +199,13 @@ public class MapItem {
             m.padY = o.optInt("pady", -1);
             m.padR = o.optInt("padr", 90);
             m.keyCode = o.optInt("key", -1);
+            JSONArray a = o.optJSONArray("ck");
+            if (a != null && a.length() > 0) {
+                int[] ck = new int[a.length()];
+                for (int i = 0; i < a.length(); i++) ck[i] = a.optInt(i, -1);
+                m.comboKeys = ck;
+            }
+            m.combo = o.optInt("cb", 0);
             m.label = o.optString("label", "");
             m.mode = o.optInt("mode", MODE_HOLD);
             m.dir = o.optInt("dir", 0);
@@ -167,6 +218,7 @@ public class MapItem {
             m.vspeed = o.optInt("vs", 900);
             m.vinput = o.optInt("vi", 0);
             m.vsens = o.optInt("vsn", 100);
+            m.mouseLock = o.optInt("ml", 0);
             m.ku = o.optInt("ku", -1);
             m.kd = o.optInt("kd", -1);
             m.kl = o.optInt("kl", -1);

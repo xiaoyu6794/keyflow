@@ -128,6 +128,7 @@ public class EditActivity extends ZoomActivity {
             content.addView(joyCard());
         } else {
             content.addView(keyCard());
+            content.addView(comboCard());
             content.addView(Ui.section(this, "模式"));
             content.addView(modeCard());
             dirSection = Ui.section(this, "摇杆方向");
@@ -204,9 +205,9 @@ public class EditActivity extends ZoomActivity {
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 16), 0, 0, 0);
         col.addView(Ui.text(this, "按键", 11, Ui.FAINT, false));
-        TextView big = Ui.text(this, "点击更换", 16, Ui.INK, true);
+        TextView big = Ui.text(this, "点击录制 / 更换", 16, Ui.INK, true);
         big.setPadding(0, Ui.dp(this, 3), 0, 0);
-        TextView sub = Ui.text(this, "支持键盘、手柄按键", 10.5f, Ui.FAINT, false);
+        TextView sub = Ui.text(this, "支持键盘、手柄按键，可连续录多个键", 10.5f, Ui.FAINT, false);
         sub.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(big);
         col.addView(sub);
@@ -270,6 +271,9 @@ public class EditActivity extends ZoomActivity {
                 if (checked) {
                     if (dir == 0) dir = 1;
                     mode = MapItem.MODE_HOLD;
+                    item.comboKeys = null;   // 组合键不能当摇杆方向
+                    item.combo = 0;
+                    updateKey();
                 } else {
                     dir = 0;
                 }
@@ -497,10 +501,29 @@ public class EditActivity extends ZoomActivity {
         sensRow.addView(sp2);
         card.addView(sensRow);
         vSensRow = sensRow;
-        final TextView sensHint = Ui.text(this, "鼠标移动同样距离时，屏幕滑动的多少；数值越大转得越快。", 10, Ui.FAINT, false);
+        final TextView sensHint = Ui.text(this, "鼠标移动同样距离时，屏幕滑动的多少；数值越大转得越快。\n移动期间手指一直按住，停手约 0.1 秒才松开。", 10, Ui.FAINT, false);
+        sensHint.setLineSpacing(Ui.dp(this, 2), 1f);
         sensHint.setPadding(0, Ui.dp(this, 8), 0, 0);
         card.addView(sensHint);
         vSensHint = sensHint;
+
+        LinearLayout lockRow = Ui.row(this);
+        lockRow.setPadding(0, Ui.dp(this, 14), 0, 0);
+        lockRow.addView(Ui.text(this, "必须按住左键才转视角", 13, Ui.INK, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        final android.widget.Switch lockSw = new android.widget.Switch(this);
+        Ui.tintSwitch(lockSw);
+        lockSw.setChecked(item.mouseLock == 1);
+        lockSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                item.mouseLock = on ? 1 : 0;
+                Cfg.upsert(EditActivity.this, item);
+                if (MapService.I != null) MapService.I.reload();
+            }
+        });
+        lockRow.addView(lockSw);
+        card.addView(lockRow);
+        vLockRow = lockRow;
         sm.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 item.vsens = Math.max(20, item.vsens - 10);
@@ -563,7 +586,7 @@ public class EditActivity extends ZoomActivity {
         d.show();
     }
 
-    private LinearLayout vDirBox, vSensRow, vModeBox;
+    private LinearLayout vDirBox, vSensRow, vModeBox, vLockRow;
     private TextView vSensHint;
 
     private void updateViewRows() {
@@ -572,6 +595,7 @@ public class EditActivity extends ZoomActivity {
         if (vDirBox != null) vDirBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
         if (vSensRow != null) vSensRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
         if (vSensHint != null) vSensHint.setVisibility(mouse ? View.VISIBLE : View.GONE);
+        if (vLockRow != null) vLockRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
         if (vDistRow != null) vDistRow.setVisibility(!mouse && item.viewMode == 1 ? View.VISIBLE : View.GONE);
         if (vSpeedRow != null) vSpeedRow.setVisibility(!mouse && item.viewMode == 0 ? View.VISIBLE : View.GONE);
     }
@@ -688,7 +712,9 @@ public class EditActivity extends ZoomActivity {
     private void captureDir(final int d) {
         final KeyDialog dlg = new KeyDialog(this);
         dlg.l = new KeyDialog.Listener() {
-            @Override public void onKey(int code) {
+            @Override public void onKeys(int[] keys, int combo) {
+                if (keys == null || keys.length == 0) return;
+                int code = keys[0];
                 item.setDirKey(d, code);
                 Cfg.upsert(EditActivity.this, item);
                 if (MapService.I != null) MapService.I.reload();
@@ -1019,8 +1045,62 @@ public class EditActivity extends ZoomActivity {
 
     private void updateKey() {
         if (keyText != null) {
-            keyText.setText(item.keyCode < 0 ? "—" : Keys.name(item.keyCode));
-            keyText.setTextSize(item.keyCode < 0 ? 20 : (Keys.name(item.keyCode).length() > 3 ? 12 : 22));
+            String txt = item.hasCombo() ? item.comboText("+")
+                    : (item.keyCode < 0 ? "—" : Keys.name(item.keyCode));
+            keyText.setText(txt);
+            keyText.setTextSize(txt.length() > 6 ? 9 : (txt.length() > 3 ? 11 : 20));
+        }
+        updateCombo();
+    }
+
+    private LinearLayout comboCardBox;
+    private final TextView[] comboChips = new TextView[2];
+    private TextView comboHint;
+
+    private View comboCard() {
+        comboCardBox = Ui.card(this);
+        comboCardBox.addView(Ui.text(this, "组合触发", 13, Ui.INK, true));
+        comboHint = Ui.text(this, "", 10.5f, Ui.FAINT, false);
+        comboHint.setLineSpacing(Ui.dp(this, 3), 1f);
+        comboHint.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10));
+        comboCardBox.addView(comboHint);
+        LinearLayout row = Ui.row(this);
+        String[] names = {"同时按", "顺序按"};
+        for (int i = 0; i < 2; i++) {
+            final int c = i;
+            TextView t = Ui.text(this, names[i], 13, Ui.SUB, true);
+            t.setGravity(Gravity.CENTER);
+            t.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1);
+            if (i > 0) p.leftMargin = Ui.dp(this, 8);
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    item.combo = c;
+                    updateCombo();
+                }
+            });
+            comboChips[i] = t;
+            row.addView(t, p);
+        }
+        comboCardBox.addView(row);
+        TextView tip = Ui.text(this, "长按 / 短按由下面的「模式」决定：按住 = 长按，点击 = 短按。", 10, Ui.FAINT, false);
+        tip.setPadding(0, Ui.dp(this, 8), 0, 0);
+        comboCardBox.addView(tip);
+        return comboCardBox;
+    }
+
+    private void updateCombo() {
+        if (comboCardBox == null) return;
+        boolean on = item.hasCombo();
+        comboCardBox.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) return;
+        if (comboHint != null) {
+            comboHint.setText(item.comboText(" → ") + " · 共 " + item.comboKeys.length + " 个键");
+        }
+        for (int i = 0; i < comboChips.length; i++) {
+            boolean sel = i == item.combo;
+            comboChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
+            comboChips[i].setBackground(Ui.round(sel ? Ui.ACCENT : Ui.LAV, 12, this, 0, 0));
         }
     }
 
@@ -1107,8 +1187,20 @@ public class EditActivity extends ZoomActivity {
     private void captureKey() {
         final KeyDialog d = new KeyDialog(this);
         d.l = new KeyDialog.Listener() {
-            @Override public void onKey(int code) {
-                item.keyCode = code;
+            @Override public void onKeys(int[] keys, int combo) {
+                if (keys == null || keys.length == 0) return;
+                item.keyCode = keys[0];
+                if (keys.length >= 2) {
+                    item.comboKeys = keys;
+                    item.combo = combo;
+                    item.dir = 0;      // 组合键不做摇杆方向
+                    dir = 0;
+                    mode = item.mode;
+                    updateDir();
+                } else {
+                    item.comboKeys = null;
+                    item.combo = 0;
+                }
                 updateKey();
             }
         };
@@ -1184,6 +1276,14 @@ public class EditActivity extends ZoomActivity {
             item.mode = mode;
             item.dir = dir;
         }
+        if (kind != MapItem.KIND_KEY) {
+            item.comboKeys = null;
+            item.combo = 0;
+        }
+        if (dir > 0) {
+            item.comboKeys = null;
+            item.combo = 0;
+        }
         item.repeatMs = repeatMs;
         item.ox = ox;
         item.oy = oy;
@@ -1222,44 +1322,156 @@ public class EditActivity extends ZoomActivity {
         }
     }
 
-    /** 捕获物理按键的对话框。 */
+    /** 录制物理按键的对话框：可一次录多个键，点「确定」才结束。 */
     static class KeyDialog extends Dialog {
-        interface Listener { void onKey(int code); }
+        interface Listener {
+            /** keys 按录制顺序；combo 0 同时按 / 1 顺序按（只有一个键时忽略）。 */
+            void onKeys(int[] keys, int combo);
+        }
         Listener l;
+
+        private final ArrayList<Integer> rec = new ArrayList<>();
+        private int combo = 0;
+        private TextView listText;
+        private TextView hintText;
+        private LinearLayout comboRow;
+        private final TextView[] comboChips = new TextView[2];
+        private TextView ok;
 
         KeyDialog(Activity a) {
             super(a);
             LinearLayout box = Ui.col(a);
             box.setBackground(Ui.round(0xFFFFFFFF, 24, a, 0, 0));
-            box.setPadding(Ui.dp(a, 26), Ui.dp(a, 28), Ui.dp(a, 26), Ui.dp(a, 22));
-            TextView t = Ui.text(a, "按下键盘上的按键", 19, Ui.INK, true);
+            box.setPadding(Ui.dp(a, 24), Ui.dp(a, 24), Ui.dp(a, 24), Ui.dp(a, 18));
+
+            TextView t = Ui.text(a, "按下键盘上的按键", 18, Ui.INK, true);
             t.setGravity(Gravity.CENTER);
-            TextView s = Ui.text(a, "按键 / 手柄都可以，Esc 取消", 11, Ui.FAINT, false);
+            TextView s = Ui.text(a, "可以连续按多个键，不点「确定」就一直录", 11, Ui.FAINT, false);
             s.setGravity(Gravity.CENTER);
-            s.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 16));
-            TextView k = Ui.text(a, "等待输入…", 26, Ui.ACCENT, true);
-            k.setGravity(Gravity.CENTER);
-            k.setBackground(Ui.round(Ui.LAV, 14, a, 0, 0));
-            k.setPadding(Ui.dp(a, 20), Ui.dp(a, 18), Ui.dp(a, 20), Ui.dp(a, 18));
-            TextView cancel = Ui.text(a, "取消", 13, Ui.SUB, true);
+            s.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 12));
+
+            listText = Ui.text(a, "等待输入…", 22, Ui.ACCENT, true);
+            listText.setGravity(Gravity.CENTER);
+            listText.setBackground(Ui.round(Ui.LAV, 14, a, 0, 0));
+            listText.setPadding(Ui.dp(a, 16), Ui.dp(a, 16), Ui.dp(a, 16), Ui.dp(a, 16));
+
+            hintText = Ui.text(a, "", 10, Ui.FAINT, false);
+            hintText.setGravity(Gravity.CENTER);
+            hintText.setLineSpacing(Ui.dp(a, 2), 1f);
+            hintText.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 2));
+
+            comboRow = Ui.row(a);
+            comboRow.setPadding(0, Ui.dp(a, 6), 0, 0);
+            String[] cn = {"同时按", "顺序按"};
+            for (int i = 0; i < 2; i++) {
+                final int c = i;
+                TextView chip = Ui.text(a, cn[i], 13, Ui.SUB, true);
+                chip.setGravity(Gravity.CENTER);
+                chip.setBackground(Ui.round(Ui.LAV, 12, a, 0, 0));
+                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1);
+                if (i > 0) p.leftMargin = Ui.dp(a, 8);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        combo = c;
+                        refresh();
+                    }
+                });
+                comboChips[i] = chip;
+                comboRow.addView(chip, p);
+            }
+
+            LinearLayout btns = Ui.row(a);
+            TextView again = Ui.text(a, "重录", 12, Ui.SUB, true);
+            again.setGravity(Gravity.CENTER);
+            again.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    rec.clear();
+                    combo = 0;
+                    refresh();
+                }
+            });
+            TextView cancel = Ui.text(a, "取消", 12, Ui.SUB, true);
             cancel.setGravity(Gravity.CENTER);
             cancel.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { dismiss(); }
             });
+            ok = Ui.text(a, "确定", 14, Color.WHITE, true);
+            ok.setGravity(Gravity.CENTER);
+            ok.setBackground(Ui.round(Ui.ACCENT, 13, a, 0, 0));
+            ok.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { submit(); }
+            });
+            LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1);
+            LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1);
+            LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 2);
+            p2.leftMargin = Ui.dp(a, 6);
+            p3.leftMargin = Ui.dp(a, 8);
+            btns.addView(again, p1);
+            btns.addView(cancel, p2);
+            btns.addView(ok, p3);
+
             box.addView(t);
             box.addView(s);
-            box.addView(k);
-            box.addView(cancel, new LinearLayout.LayoutParams(-1, Ui.dp(a, 42)));
+            box.addView(listText);
+            box.addView(hintText);
+            box.addView(comboRow);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+            bp.topMargin = Ui.dp(a, 14);
+            box.addView(btns, bp);
             setContentView(box);
             setCanceledOnTouchOutside(true);
+        }
+
+        private void refresh() {
+            if (rec.isEmpty()) {
+                listText.setText("等待输入…");
+                listText.setTextSize(22);
+                hintText.setText("单键 = 普通键位；按两个以上就能当组合键");
+            } else {
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < rec.size(); i++) {
+                    if (i > 0) b.append(" + ");
+                    b.append(Keys.name(rec.get(i)));
+                }
+                listText.setText(b.toString());
+                listText.setTextSize(rec.size() > 3 ? 12 : (rec.size() > 1 ? 16 : 22));
+                hintText.setText(rec.size() >= 2
+                        ? "同时按：几个键一起按住才生效\n顺序按：按这个先后依次按下（1.5 秒内）"
+                        : "只有一个键：普通键位，不用选组合");
+            }
+            boolean multi = rec.size() >= 2;
+            comboRow.setVisibility(multi ? View.VISIBLE : View.GONE);
+            for (int i = 0; i < comboChips.length; i++) {
+                boolean sel = multi && i == combo;
+                comboChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
+                comboChips[i].setBackground(Ui.round(sel ? Ui.ACCENT : Ui.LAV, 12, getContext(), 0, 0));
+            }
+            ok.setAlpha(rec.isEmpty() ? 0.4f : 1f);
+        }
+
+        private void submit() {
+            if (rec.isEmpty()) {
+                Notif.toast(getContext(), "先按一个键");
+                return;
+            }
+            int[] keys = new int[rec.size()];
+            for (int i = 0; i < keys.length; i++) keys[i] = rec.get(i);
+            Listener ll = l;
+            dismiss();
+            if (ll != null) ll.onKeys(keys, combo);
         }
 
         @Override public boolean dispatchKeyEvent(KeyEvent e) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
                 int code = e.getKeyCode();
-                if (code == KeyEvent.KEYCODE_BACK) { dismiss(); return true; }
-                if (l != null) l.onKey(code);
-                dismiss();
+                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
+                    dismiss();
+                    return true;
+                }
+                if (!rec.contains(code)) {
+                    rec.add(code);
+                    refresh();
+                }
                 return true;
             }
             return true;

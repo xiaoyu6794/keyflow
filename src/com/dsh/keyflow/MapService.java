@@ -29,6 +29,18 @@ public class MapService extends AccessibilityService {
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<Integer, MapItem> down = new LinkedHashMap<>();
+    /** 组合键触发的条目：itemId -> item（屏幕上正按着）。 */
+    private final LinkedHashMap<Integer, MapItem> comboHeld = new LinkedHashMap<>();
+    /** 组合条目是靠哪个键触发的（顺序按时要等这个键松开）。 */
+    private final LinkedHashMap<Integer, Integer> comboTrigger = new LinkedHashMap<>();
+    /** 顺序按：itemId -> 已经按到第几个键。 */
+    private final LinkedHashMap<Integer, Integer> seqStep = new LinkedHashMap<>();
+    /** 顺序按：itemId -> 上一步的时间，隔太久就重新开始。 */
+    private final LinkedHashMap<Integer, Long> seqAt = new LinkedHashMap<>();
+    /** 鼠标左键是否按着（「必须按住左键才转视角」用）。 */
+    public static volatile boolean mouseLeftDown = false;
+    private boolean mouseHeld = false;
+    private int mouseX, mouseY;
     private static final int JOY_ID = -1;
     private static final int JOY_TOUCH_ID = -2;
     public volatile boolean joyTouching = false;
@@ -81,6 +93,7 @@ public class MapService extends AccessibilityService {
         for (int code : dead) {
             MapItem it = down.remove(code);
             keyDown.remove(code);
+            comboUp(code);
             Diag.add("兜底释放 " + Keys.name(code) + "（" + (limit / 1000) + " 秒没等到抬手）");
             if (it == null) continue;
             if (it.dir > 0) {
@@ -105,6 +118,26 @@ public class MapService extends AccessibilityService {
             lastJoyX = Integer.MIN_VALUE;
             Diag.add("守卫：方向键都已抬起，收回摇杆");
         }
+        // 组合键：物理键已经松开却还记着按着 → 先松开
+        List<Integer> comboDead = new ArrayList<>();
+        for (Map.Entry<Integer, MapItem> e : comboHeld.entrySet()) {
+            MapItem it = e.getValue();
+            boolean dead;
+            if (it.combo == 0) {
+                dead = !allDown(it.comboKeys);
+            } else {
+                Integer t = comboTrigger.get(it.id);
+                dead = t == null || !keyDown.containsKey(t);
+            }
+            if (dead) comboDead.add(e.getKey());
+        }
+        for (int id : comboDead) {
+            MapItem it = comboHeld.remove(id);
+            comboTrigger.remove(id);
+            stopRepeat(id);
+            if (it != null && it.mode == MapItem.MODE_HOLD) in.release(id);
+            Diag.add("守卫：组合键已松开，补松 " + (it == null ? id : it.title()));
+        }
         List<Integer> ids = in.heldIds();
         // 按着但触点没了 → 补按。方向键共用摇杆触点，不在这里处理。
         for (MapItem m : down.values()) {
@@ -113,10 +146,17 @@ public class MapService extends AccessibilityService {
             in.hold(m.id, px(m), py(m));
             Diag.add("守卫：补按 " + m.title());
         }
+        for (MapItem m : comboHeld.values()) {
+            if (m.mode != MapItem.MODE_HOLD || !m.positioned()) continue;
+            if (ids.contains(m.id)) continue;
+            in.hold(m.id, px(m), py(m));
+            Diag.add("守卫：补按组合 " + m.title());
+        }
         if (ids.isEmpty()) return;
         for (int id : ids) {
             if (id == JOY_ID) {
-                if (!joyDown) { in.release(id); Diag.add("守卫：补松残留摇杆"); }
+                // 鼠标滑动转视角时这根手指是故意按着的，别被守卫收回
+                if (!joyDown && !mouseHeld) { in.release(id); Diag.add("守卫：补松残留摇杆"); }
                 continue;
             }
             if (id == JOY_TOUCH_ID) {
@@ -127,6 +167,11 @@ public class MapService extends AccessibilityService {
             boolean alive = false;
             for (MapItem m : down.values()) {
                 if (m.id == id && m.mode == MapItem.MODE_HOLD && m.dir == 0) { alive = true; break; }
+            }
+            if (!alive) {
+                for (MapItem m : comboHeld.values()) {
+                    if (m.id == id && m.mode == MapItem.MODE_HOLD) { alive = true; break; }
+                }
             }
             if (alive) continue;
             long now = SystemClock.uptimeMillis();
@@ -292,6 +337,7 @@ public class MapService extends AccessibilityService {
         if (fg == null || fg.length() == 0) return null;
         if (fg.equals(getPackageName())) return null;
         for (MapItem it : items) {
+            if (it.hasCombo()) continue;   // 组合键只由组合判定触发
             if (it.keyCode != code) continue;
             if (Cfg.active(it, this, fg)) return it;
         }
@@ -332,6 +378,7 @@ public class MapService extends AccessibilityService {
             }
             String fg = foreground();
             curFg = fg;
+            if (comboDown(code, fg)) return true;
             MapItem it = resolve(code, fg);
             MapItem vw = viewItem();
             MapItem wl = wheelItem();
@@ -393,10 +440,11 @@ public class MapService extends AccessibilityService {
 
         if (action == KeyEvent.ACTION_UP) {
             keyDown.remove(code);
+            comboUp(code);
             MapItem it = down.remove(code);
             if (it == null) return false;
             Diag.ups++;
-            stopRepeat(code);
+            stopRepeat(it.id);
             if (it.dir > 0) {
                 if (Cfg.antiOn(this)) {
                     Integer s = dirSrcOf.remove(code);
@@ -536,12 +584,45 @@ public class MapService extends AccessibilityService {
     private float accX = 0, accY = 0;
     private boolean flushQueued = false;
 
+    /** 鼠标停手多久后松开手指（游戏按帧采样，太短会漏掉这段拖动）。 */
+    private static final int MOUSE_IDLE_MS = 110;
+
+    /** 鼠标停下后松开手指：让游戏收到一次完整的「按下—移动—抬起」。 */
+    private final Runnable mouseIdle = new Runnable() {
+        @Override public void run() {
+            flushQueued = false;
+            accX = 0;
+            accY = 0;
+            if (!mouseHeld) return;
+            mouseHeld = false;
+            if (inj != null) inj.release(JOY_ID);
+        }
+    };
+
     private final Runnable mouseFlush = new Runnable() {
         @Override public void run() {
             flushQueued = false;
             if (inj == null) return;
             MapItem v = mouseView();
-            if (v == null) { accX = 0; accY = 0; return; }
+            if (v == null) {
+                accX = 0;
+                accY = 0;
+                if (mouseHeld) {
+                    mouseHeld = false;
+                    inj.release(JOY_ID);
+                }
+                return;
+            }
+            boolean needLeft = v.mouseLock == 1 && !mouseLeftDown;
+            if (needLeft) {
+                accX = 0;
+                accY = 0;
+                if (mouseHeld) {
+                    mouseHeld = false;
+                    inj.release(JOY_ID);
+                }
+                return;
+            }
             int cx = v.positioned() ? v.x + Cfg.offsetX(MapService.this) + v.ox
                     : getResources().getDisplayMetrics().widthPixels / 2;
             int cy = v.positioned() ? v.y + Cfg.offsetY(MapService.this) + v.oy
@@ -552,24 +633,50 @@ public class MapService extends AccessibilityService {
             accX = 0;
             accY = 0;
             if (dx == 0 && dy == 0) return;
-            int tx = cx + dx, ty = cy + dy;
-            if (inj.holdPath(JOY_ID, cx, cy, tx, ty, 8)) {
-                h.postDelayed(new Runnable() {
-                    @Override public void run() {
-                        if (inj != null) inj.release(JOY_ID);
-                    }
-                }, 22);
+
+            // 第一次按下：从视野中心滑出这一帧的位移
+            if (!mouseHeld) {
+                int tx = cx + dx, ty = cy + dy;
+                if (inj.holdPath(JOY_ID, cx, cy, tx, ty, 18)) {
+                    mouseHeld = true;
+                    mouseX = tx;
+                    mouseY = ty;
+                }
+                return;
             }
+
+            // 手指一直保持按住，每帧只往前推这一帧的位移；游戏按帧采样也不会漏
+            int tx = mouseX + dx;
+            int ty = mouseY + dy;
+            int radius = (int) (Math.min(getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels) * 0.30f);
+            if (Math.hypot(tx - cx, ty - cy) > Math.max(120, radius)) {
+                // 走得太远（一直往一个方向甩）：抬起后在中心重新按下，只补这一帧
+                inj.release(JOY_ID);
+                mouseHeld = false;
+                int nx = cx + dx, ny = cy + dy;
+                if (inj.holdPath(JOY_ID, cx, cy, nx, ny, 18)) {
+                    mouseHeld = true;
+                    mouseX = nx;
+                    mouseY = ny;
+                }
+                return;
+            }
+            inj.move(JOY_ID, tx, ty, 16);
+            mouseX = tx;
+            mouseY = ty;
         }
     };
 
-    /** 鼠标移动 -> 视角转动：按灵敏度换算成一次从视野中心出发的小拖动。 */
+    /** 鼠标移动 -> 视角转动：按住一根手指连续滑动，停下约 110ms 才松开。 */
     public void mousePan(float dx, float dy) {
         accX += dx;
         accY += dy;
+        h.removeCallbacks(mouseIdle);
+        h.postDelayed(mouseIdle, MOUSE_IDLE_MS);
         if (!flushQueued) {
             flushQueued = true;
-            h.postDelayed(mouseFlush, 16);
+            h.postDelayed(mouseFlush, 12);
         }
     }
 
@@ -819,30 +926,115 @@ public class MapService extends AccessibilityService {
     }
 
     private void startRepeat(final MapItem it, final int x, final int y) {
-        final int code = it.keyCode;
-        stopRepeat(code);
+        stopRepeat(it.id);
         final int gap = it.repeatMs > 0 ? it.repeatMs : Cfg.repeatMs(this);
         Runnable r = new Runnable() {
             @Override public void run() {
-                if (!down.containsKey(code) || inj == null) return;
+                if (!activeItem(it) || inj == null) return;
                 inj.tap(x, y, Cfg.tapMs(MapService.this));
                 h.postDelayed(this, gap);
             }
         };
-        repeaters.put(code, r);
+        repeaters.put(it.id, r);
         h.post(r);
     }
 
-    private void stopRepeat(int code) {
-        Runnable r = repeaters.remove(code);
+    private void stopRepeat(int itemId) {
+        Runnable r = repeaters.remove(itemId);
         if (r != null) h.removeCallbacks(r);
+    }
+
+    /** 这条键位现在是否处于「按下」状态（单键看按键表，组合看组合表）。 */
+    private boolean activeItem(MapItem it) {
+        if (it == null) return false;
+        if (it.hasCombo()) return comboHeld.containsKey(it.id);
+        return down.containsKey(it.keyCode);
+    }
+
+    private boolean allDown(int[] keys) {
+        if (keys == null) return false;
+        for (int k : keys) if (!keyDown.containsKey(k)) return false;
+        return true;
+    }
+
+    /** 组合键按下判定；真的触发时返回 true，把这次按键吃掉，避免再触发单键映射。 */
+    private boolean comboDown(int code, String fg) {
+        if (fg == null || fg.length() == 0) return false;
+        boolean fired = false;
+        long now = SystemClock.uptimeMillis();
+        for (MapItem it : items) {
+            if (it.kind != MapItem.KIND_KEY || !it.hasCombo() || !it.enabled) continue;
+            if (!MapItem.has(it.comboKeys, code)) continue;
+            if (!Cfg.active(it, this, fg)) continue;
+            if (it.combo == 0) {
+                if (comboHeld.containsKey(it.id)) continue;
+                if (!allDown(it.comboKeys)) continue;
+                fire(it);
+                comboHeld.put(it.id, it);
+                comboTrigger.put(it.id, code);
+                fired = true;
+            } else {
+                int step = seqStep.containsKey(it.id) ? seqStep.get(it.id) : 0;
+                long last = seqAt.containsKey(it.id) ? seqAt.get(it.id) : 0L;
+                if (now - last > 1500) step = 0;
+                if (code == it.comboKeys[step]) {
+                    step++;
+                    seqAt.put(it.id, now);
+                    if (step >= it.comboKeys.length) {
+                        seqStep.put(it.id, 0);
+                        fire(it);
+                        if (!comboHeld.containsKey(it.id)) comboTrigger.put(it.id, code);
+                        comboHeld.put(it.id, it);
+                        fired = true;
+                    } else {
+                        seqStep.put(it.id, step);
+                    }
+                } else if (code == it.comboKeys[0]) {
+                    seqStep.put(it.id, 1);
+                    seqAt.put(it.id, now);
+                } else {
+                    seqStep.put(it.id, 0);
+                }
+            }
+        }
+        return fired;
+    }
+
+    /** 组合键松开：同时按——任一个键松开就结束；顺序按——等触发它的那个键松开。 */
+    private void comboUp(int code) {
+        if (comboHeld.isEmpty()) return;
+        List<Integer> done = new ArrayList<>();
+        for (Map.Entry<Integer, MapItem> e : comboHeld.entrySet()) {
+            MapItem it = e.getValue();
+            boolean end;
+            if (it.combo == 0) {
+                end = MapItem.has(it.comboKeys, code);
+            } else {
+                Integer t = comboTrigger.get(it.id);
+                end = t != null && t == code;
+            }
+            if (end) done.add(e.getKey());
+        }
+        for (int id : done) {
+            MapItem it = comboHeld.remove(id);
+            comboTrigger.remove(id);
+            if (it == null) continue;
+            stopRepeat(id);
+            if (it.mode == MapItem.MODE_HOLD && inj != null) inj.release(id);
+        }
     }
 
     public void releaseAll() {
         for (Runnable r : repeaters.values()) h.removeCallbacks(r);
         repeaters.clear();
         down.clear();
+        comboHeld.clear();
+        comboTrigger.clear();
+        seqStep.clear();
+        seqAt.clear();
         keyDown.clear();
+        mouseHeld = false;
+        h.removeCallbacks(mouseIdle);
         for (int i = 0; i < dirItems.length; i++) { dirItems[i] = null; vDirItems[i] = null; }
         dirSrcOf.clear();
         activeSrc = 0;
