@@ -213,6 +213,10 @@ public class EditActivity extends ZoomActivity {
         col.addView(sub);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(row);
+        comboLine = Ui.text(this, "", 10.5f, Ui.ACCENT, true);
+        comboLine.setPadding(0, Ui.dp(this, 8), 0, 0);
+        comboLine.setVisibility(View.GONE);
+        card.addView(comboLine);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { captureKey(); }
         });
@@ -1043,12 +1047,21 @@ public class EditActivity extends ZoomActivity {
         refreshDirStatus();
     }
 
+    private TextView comboLine;
+
     private void updateKey() {
         if (keyText != null) {
-            String txt = item.hasCombo() ? item.comboText("+")
-                    : (item.keyCode < 0 ? "—" : Keys.name(item.keyCode));
+            String txt = item.keyCode < 0 ? "—" : Keys.name(item.keyCode);
             keyText.setText(txt);
-            keyText.setTextSize(txt.length() > 6 ? 9 : (txt.length() > 3 ? 11 : 20));
+            keyText.setTextSize(txt.length() > 3 ? 12 : 20);
+        }
+        if (comboLine != null) {
+            if (item.hasCombo()) {
+                comboLine.setVisibility(View.VISIBLE);
+                comboLine.setText("组合：" + item.comboText(" → ") + " · " + item.comboModeName());
+            } else {
+                comboLine.setVisibility(View.GONE);
+            }
         }
         updateCombo();
     }
