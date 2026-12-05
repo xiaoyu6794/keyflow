@@ -114,11 +114,10 @@ public class AppKeysActivity extends Activity {
     }
 
     private View bottomBar() {
-        LinearLayout box = Ui.col(this);
-        box.setBackgroundColor(Color.WHITE);
-        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 14));
-        LinearLayout row = Ui.row(this);
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setBackgroundColor(Color.TRANSPARENT);
         TextView add = Ui.button(this, "＋ 添加键位", true, 52);
+        add.setBackground(Ui.ripple(this, Ui.round(Ui.ACCENT, 26, this, 0, 0)));
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivityForResult(new Intent(AppKeysActivity.this, EditActivity.class)
@@ -126,8 +125,14 @@ public class AppKeysActivity extends Activity {
                         .putExtra("pkgs", pkg), REQ_EDIT);
             }
         });
-        row.addView(add, new LinearLayout.LayoutParams(-1, Ui.dp(this, 52)));
-        box.addView(row);
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int w = Math.min(Ui.dp(this, 420), sw - Ui.dp(this, 48));
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                w, Ui.dp(this, 54), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin = Ui.dp(this, 16);
+        add.setElevation(Ui.dp(this, 8));
+        box.addView(add, lp);
+        box.setPadding(0, 0, 0, Ui.dp(this, 6));
         return box;
     }
 
