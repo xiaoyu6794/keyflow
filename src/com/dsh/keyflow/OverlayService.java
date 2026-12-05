@@ -504,7 +504,14 @@ public class OverlayService extends Service {
         dlp.topMargin = dp(6); dlp.bottomMargin = dp(4);
         card.addView(div, dlp);
 
+        if (scoped) {
+            card.addView(actionRow("＋", "新增键位", "普通按键 / 中心轮盘 / 视野滑动", new View.OnClickListener() {
+                @Override public void onClick(View v) { showAddChoiceSheet(); }
+            }));
+        }
+
         final MapItem viewItem = findViewItem();
+        final boolean mouseMode = viewItem != null && viewItem.vinput == 1;
         if (scoped && viewItem != null) {
             final boolean mouse = viewItem.vinput == 1;
             card.addView(actionRow("⇄", "滑动模式：" + (mouse ? "鼠标滑动" : "键盘滑动"),
@@ -517,21 +524,6 @@ public class OverlayService extends Service {
                     Notif.toast(OverlayService.this,
                             viewItem.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
                 }
-            }));
-            if (mouse) {
-                card.addView(actionRow("▣", mouseCaptured ? "取消接管" : "接管鼠标",
-                        mouseCaptured ? "鼠标正被键流接管，点一下还给系统" : "点一下，移动鼠标转视角",
-                        new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        if (mouseCaptured) stopMouseCapture();
-                        else startMouseCapture();
-                    }
-                }));
-            }
-        }
-        if (scoped) {
-            card.addView(actionRow("＋", "新增键位", "普通按键 / 中心轮盘 / 视野滑动", new View.OnClickListener() {
-                @Override public void onClick(View v) { showAddChoiceSheet(); }
             }));
         }
 
@@ -553,6 +545,17 @@ public class OverlayService extends Service {
             }
         });
         card.addView(swRow);
+
+        if (scoped && mouseMode) {
+            card.addView(actionRow("▣", mouseCaptured ? "取消接管" : "接管鼠标",
+                    mouseCaptured ? "鼠标正被键流接管，点一下还给系统" : "点一下，移动鼠标转视角",
+                    new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mouseCaptured) stopMouseCapture();
+                    else startMouseCapture();
+                }
+            }));
+        }
 
         if (panelLayout == null) card.addView(actionRow("▸", "打开键流", "编辑模式、时序、诊断", new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1530,16 +1533,7 @@ public class OverlayService extends Service {
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cw, -2,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         clp.bottomMargin = dp(18);
-        root.addView(card, clp);
-        sheet = root;
-        sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        try {
-            wm.addView(sheet, sheetLp);
-        } catch (Throwable e) {
-            sheet = null;
-        }
+        showPanelSheet(card);
     }
 
     private LinearLayout choiceRow(String title, String sub) {
@@ -1939,25 +1933,50 @@ public class OverlayService extends Service {
         np.topMargin = dp(16);
         card.addView(btns, np);
 
-        // 横屏时整张卡片可能比屏幕还高：套一层滚动，底部的取消永远能滚到
-        card.measure(View.MeasureSpec.makeMeasureSpec(sw - dp(28), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.UNSPECIFIED);
-        int maxH = Math.max(dp(220), sh - dp(96));
-        android.widget.ScrollView cardScroll = new android.widget.ScrollView(this);
-        cardScroll.setClipToPadding(false);
-        cardScroll.addView(card, new android.widget.ScrollView.LayoutParams(-1, -2));
 
-        int cardH = Math.min(card.getMeasuredHeight(), maxH);
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, cardH, Gravity.BOTTOM);
-        clp.leftMargin = dp(14); clp.rightMargin = dp(14); clp.bottomMargin = dp(22);
-        root.addView(cardScroll, clp);
-        sheet = root;
-        sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        showPanelSheet(card);
+    }
+
+    /** 三级页面：和悬浮面板一样的大小、一样的位置（贴着悬浮球），内容超长可滚动。 */
+    private void showPanelSheet(final LinearLayout card) {
+        closeSheet();
+        int width = Math.min(dp(268), sw - dp(24));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.setVerticalScrollBarEnabled(true);
+        sv.setScrollbarFadingEnabled(false);
+        sv.setClipToPadding(false);
+        sv.addView(card, new android.widget.ScrollView.LayoutParams(-1, -2));
+        card.measure(View.MeasureSpec.makeMeasureSpec(width - dp(2), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.UNSPECIFIED);
+        int hMax = Math.max(dp(220), sh - dp(24));
+        int h = Math.min(card.getMeasuredHeight(), hMax);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(round(0xF2FFFFFF, 22, 0x66FFFFFF, 1));
+        shell.setClickable(true);
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, -1));
+        WindowManager.LayoutParams p = lp(width, h, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        int bx = bubbleLp.x, by = bubbleLp.y, bw = bubbleLp.width, bh = bubbleLp.height;
+        int right = bx + bw + dp(10);
+        int left = bx - width - dp(10);
+        int px, py = by;
+        if (right + width <= sw - dp(8)) {
+            px = right;
+        } else if (left >= dp(8)) {
+            px = left;
+        } else {
+            px = bx + bw / 2 - width / 2;
+            if (by + bh + dp(10) + h <= sh - dp(8)) py = by + bh + dp(10);
+            else py = by - h - dp(10);
+        }
+        p.x = Cfg.clamp(px, dp(8), Math.max(dp(8), sw - width - dp(8)));
+        p.y = Cfg.clamp(py, dp(8), Math.max(dp(8), sh - h - dp(8)));
         try {
-            wm.addView(sheet, sheetLp);
-        } catch (Throwable e) {
+            wm.addView(shell, p);
+            sheet = shell;
+            sheetLp = p;
+        } catch (Throwable t) {
             sheet = null;
         }
     }
@@ -2032,16 +2051,7 @@ public class OverlayService extends Service {
 
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         clp.leftMargin = dp(14); clp.rightMargin = dp(14); clp.bottomMargin = dp(18);
-        root.addView(card, clp);
-        sheet = root;
-        sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        try {
-            wm.addView(sheet, sheetLp);
-        } catch (Throwable e) {
-            sheet = null;
-        }
+        showPanelSheet(card);
     }
 
     private void showJoySheet(final MapItem m) {
@@ -2105,16 +2115,7 @@ public class OverlayService extends Service {
         clp.leftMargin = dp(14);
         clp.rightMargin = dp(14);
         clp.bottomMargin = dp(18);
-        root.addView(card, clp);
-        sheet = root;
-        sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        try {
-            wm.addView(sheet, sheetLp);
-        } catch (Throwable t) {
-            sheet = null;
-        }
+        showPanelSheet(card);
     }
 
     private TextView sheetRow(String s, int color, View.OnClickListener l) {
