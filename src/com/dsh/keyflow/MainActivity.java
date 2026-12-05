@@ -1052,6 +1052,27 @@ content.addView(look);
         content.addView(Ui.section(this, "更多"));
         LinearLayout more = Ui.card(this);
         more.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
+        more.addView(moreRow("检查更新", "从 GitHub 看有没有新版本 · 当前 v" + Updater.installed(this),
+                new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Notif.toast(MainActivity.this, "正在检查…");
+                Updater.check(MainActivity.this, new Updater.Cb() {
+                    @Override public void onResult(Updater.Info info) {
+                        if (info == null || info.tag == null || info.tag.length() == 0) {
+                            Notif.toast(MainActivity.this, "检查失败，网络或 GitHub 不通");
+                            return;
+                        }
+                        String cur = Updater.installed(MainActivity.this);
+                        if (Updater.ver(info.tag) > Updater.ver(cur)) {
+                            Updater.showDialog(MainActivity.this, info, cur);
+                        } else {
+                            Notif.toast(MainActivity.this, "已经是最新版 " + info.tag);
+                        }
+                    }
+                });
+            }
+        }));
+        more.addView(divider());
         more.addView(moreRow("更新日志", "所有版本改了什么", new View.OnClickListener() {
             @Override public void onClick(View v) { showChangelog(); }
         }));
