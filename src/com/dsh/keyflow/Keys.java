@@ -4,9 +4,42 @@ import android.view.KeyEvent;
 
 /** 按键码 → 可读名字。 */
 public final class Keys {
+    /** 鼠标按键的伪键码（接管鼠标后由捕获事件喂进来）。 */
+    public static final int M_LEFT = -101;
+    public static final int M_RIGHT = -102;
+    public static final int M_MIDDLE = -103;
+    public static final int M_BACK = -104;
+    public static final int M_FORWARD = -105;
+
     private Keys() {}
 
+    public static boolean isMouse(int code) {
+        return code <= M_LEFT && code >= M_FORWARD;
+    }
+
+    /** MotionEvent 的按键位 → 伪键码；不是鼠标键返回 0。 */
+    public static int mouseCode(int button) {
+        switch (button) {
+            case android.view.MotionEvent.BUTTON_PRIMARY: return M_LEFT;
+            case android.view.MotionEvent.BUTTON_SECONDARY: return M_RIGHT;
+            case android.view.MotionEvent.BUTTON_TERTIARY: return M_MIDDLE;
+            case android.view.MotionEvent.BUTTON_BACK: return M_BACK;
+            case android.view.MotionEvent.BUTTON_FORWARD: return M_FORWARD;
+            default: return 0;
+        }
+    }
+
     public static String name(int code) {
+        if (isMouse(code)) {
+            switch (code) {
+                case M_LEFT: return "鼠标左键";
+                case M_RIGHT: return "鼠标右键";
+                case M_MIDDLE: return "鼠标中键";
+                case M_BACK: return "鼠标侧1";
+                case M_FORWARD: return "鼠标侧2";
+                default: break;
+            }
+        }
         switch (code) {
             case KeyEvent.KEYCODE_SPACE: return "空格";
             case KeyEvent.KEYCODE_ENTER: return "回车";

@@ -39,6 +39,10 @@ public class MapService extends AccessibilityService {
     private final LinkedHashMap<Integer, Long> seqAt = new LinkedHashMap<>();
     /** 鼠标左键是否按着（「必须按住左键才转视角」用）。 */
     public static volatile boolean mouseLeftDown = false;
+    /** 诊断用：最近收到的鼠标按键 / 时间 / 次数。 */
+    public static volatile int lastMouseCode = 0;
+    public static volatile long lastMouseAt = 0;
+    public static volatile int mousePressCount = 0;
     private boolean mouseHeld = false;
     private int mouseX, mouseY;
     private static final int JOY_ID = -1;
@@ -1103,6 +1107,21 @@ public class MapService extends AccessibilityService {
     public void joyUp() {
         joyTouching = false;
         if (inj != null) inj.release(JOY_TOUCH_ID);
+    }
+
+    /** 接管鼠标时收到鼠标按键：当成一次普通按键走同一套映射。 */
+    public void mouseButton(int code, boolean down) {
+        if (code == 0) return;
+        if (down) {
+            lastMouseCode = code;
+            lastMouseAt = SystemClock.uptimeMillis();
+            mousePressCount++;
+        }
+        try {
+            onKeyEvent(new KeyEvent(down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, code));
+        } catch (Throwable t) {
+            Diag.add("鼠标按键处理失败 " + t);
+        }
     }
 
     public void testTap(int x, int y) {

@@ -100,7 +100,7 @@ public class EditActivity extends ZoomActivity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
         setContentView(build());
         updateAll();
-        if (isNew && kind == MapItem.KIND_KEY && item.keyCode < 0) {
+        if (isNew && kind == MapItem.KIND_KEY && item.keyCode == -1) {
             keyText.postDelayed(new Runnable() {
                 @Override public void run() { captureKey(); }
             }, 300);
@@ -1095,7 +1095,7 @@ public class EditActivity extends ZoomActivity {
         save.setElevation(Ui.dp(this, 8));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (kind == MapItem.KIND_KEY && item.keyCode < 0) {
+                if (kind == MapItem.KIND_KEY && item.keyCode == -1) {
                     Notif.toast(EditActivity.this, "先按一个键");
                     captureKey();
                     return;
@@ -1128,7 +1128,7 @@ public class EditActivity extends ZoomActivity {
 
     private void updateKey() {
         if (keyText != null) {
-            String txt = item.keyCode < 0 ? "—" : Keys.name(item.keyCode);
+            String txt = item.keyCode == -1 ? "—" : Keys.name(item.keyCode);
             keyText.setText(txt);
             keyText.setTextSize(txt.length() > 3 ? 12 : 20);
         }
@@ -1318,7 +1318,7 @@ public class EditActivity extends ZoomActivity {
     }
 
     private void goPosition() {
-        if (kind == MapItem.KIND_KEY && item.keyCode < 0) {
+        if (kind == MapItem.KIND_KEY && item.keyCode == -1) {
             Notif.toast(this, "先按一个键");
             return;
         }
@@ -1539,10 +1539,33 @@ public class EditActivity extends ZoomActivity {
 
             box.addView(t);
             box.addView(s);
+            // 鼠标键没法从键盘事件里录到，做成手动点选（接管鼠标后才响应）
+            LinearLayout mouseRow = Ui.row(a);
+            mouseRow.setPadding(0, Ui.dp(a, 10), 0, 0);
+            String[] mnames = {"鼠标左", "鼠标右", "中键", "侧1", "侧2"};
+            int[] mcodes = {Keys.M_LEFT, Keys.M_RIGHT, Keys.M_MIDDLE, Keys.M_BACK, Keys.M_FORWARD};
+            for (int i = 0; i < mnames.length; i++) {
+                final int mc = mcodes[i];
+                TextView chip = Ui.text(a, mnames[i], 10.5f, Ui.SUB, true);
+                chip.setGravity(Gravity.CENTER);
+                chip.setBackground(Ui.round(Ui.LAV, 10, a, 0, 0));
+                LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, Ui.dp(a, 34), 1);
+                if (i > 0) mp.leftMargin = Ui.dp(a, 4);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (rec.contains(mc)) rec.remove(Integer.valueOf(mc));
+                        else rec.add(mc);
+                        refresh();
+                    }
+                });
+                mouseRow.addView(chip, mp);
+            }
+
             box.addView(listText);
             box.addView(hintText);
             box.addView(modeRow);
             box.addView(comboRow);
+            box.addView(mouseRow);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
             bp.topMargin = Ui.dp(a, 14);
             box.addView(btns, bp);

@@ -152,6 +152,9 @@ public class AppKeysActivity extends ZoomActivity {
         }
         listCol.addView(layoutBar());
         listCol.addView(wheelCard());
+        View gap = new View(this);
+        gap.setLayoutParams(new LinearLayout.LayoutParams(1, Ui.dp(this, 10)));
+        listCol.addView(gap);
         listCol.addView(viewCard());
 
         listCol.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
@@ -371,7 +374,7 @@ public class AppKeysActivity extends ZoomActivity {
         final MapItem w = wheelFor();
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
-        row.addView(Ui.keyBadge(this, "轮", Ui.ACCENT, 42, 14));
+        row.addView(Ui.keyBadge(this, "摇", Ui.ACCENT, 42, 14));
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
         TextView t = Ui.text(this, "摇杆", 15, Ui.INK, true);

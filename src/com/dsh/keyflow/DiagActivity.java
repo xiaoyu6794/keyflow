@@ -30,6 +30,7 @@ public class DiagActivity extends ZoomActivity {
     private TextView status;
     private TextView log;
     private TextView touchLog;
+    private TextView mouseState;
     private LinearLayout devBox;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final StringBuilder events = new StringBuilder();
@@ -107,6 +108,18 @@ public class DiagActivity extends ZoomActivity {
 
         content.addView(Ui.section(this, "手柄"));
         content.addView(gamepadCard());
+
+        content.addView(Ui.section(this, "鼠标"));
+        LinearLayout mouseCard = Ui.card(this);
+        mouseState = Ui.text(this, "读取中…", 11.5f, Ui.INK, false);
+        mouseState.setTypeface(Typeface.MONOSPACE);
+        mouseState.setLineSpacing(Ui.dp(this, 4), 1f);
+        mouseCard.addView(mouseState);
+        TextView mHint = Ui.text(this, "移动数据来自「接管鼠标」；鼠标键（左右中侧键）要在接管状态下按才会记到这里。没接管的鼠标由游戏自己处理。", 9.5f, Ui.FAINT, false);
+        mHint.setLineSpacing(Ui.dp(this, 2), 1f);
+        mHint.setPadding(0, Ui.dp(this, 8), 0, 0);
+        mouseCard.addView(mHint);
+        content.addView(mouseCard);
 
         content.addView(Ui.section(this, "外设"));
         LinearLayout devCard = Ui.card(this);
@@ -351,6 +364,23 @@ public class DiagActivity extends ZoomActivity {
         if (touchLog != null) {
             String e = events.length() == 0 ? "（还没收到触摸）" : events.toString();
             touchLog.setText(e);
+        }
+        if (mouseState != null) {
+            StringBuilder m = new StringBuilder();
+            boolean cap = OverlayService.mouseCapturedNow();
+            m.append("接管      ").append(cap ? "已接管" : "未接管（悬浮面板 → 接管鼠标）").append('\n');
+            long now = android.os.SystemClock.uptimeMillis();
+            String ago = OverlayService.mouseLastAt == 0 ? "—"
+                    : ((now - OverlayService.mouseLastAt) / 1000) + " 秒前";
+            m.append("移动      ").append(OverlayService.mouseEventCount).append(" 次 · 最近 dx ")
+                    .append(Math.round(OverlayService.mouseLastDx)).append(" dy ")
+                    .append(Math.round(OverlayService.mouseLastDy)).append('\n');
+            m.append("最后移动  ").append(ago).append('\n');
+            int mc = MapService.lastMouseCode;
+            m.append("鼠标键    ").append(mc == 0 ? "还没按过" : Keys.name(mc))
+                    .append(" · 共 ").append(MapService.mousePressCount).append(" 次").append('\n');
+            m.append("左键      ").append(MapService.mouseLeftDown ? "按着" : "松开");
+            mouseState.setText(m.toString());
         }
     }
 

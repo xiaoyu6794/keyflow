@@ -61,7 +61,7 @@ public class MapItem {
         if (kind == KIND_VIEW) return "视野滑动";
         if (label != null && label.length() > 0) return label;
         if (hasCombo()) return comboText("+");
-        return keyCode < 0 ? "未设置" : Keys.name(keyCode);
+        return keyCode == -1 ? "未设置" : Keys.name(keyCode);
     }
 
     /** 至少两个键才算组合。 */
@@ -70,7 +70,7 @@ public class MapItem {
     /** 组合按录制顺序显示，如 Ctrl+C。 */
     public String comboText(String sep) {
         if (comboKeys == null || comboKeys.length == 0)
-            return keyCode < 0 ? "未设置" : Keys.name(keyCode);
+            return keyCode == -1 ? "未设置" : Keys.name(keyCode);
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < comboKeys.length; i++) {
             if (i > 0) b.append(sep);

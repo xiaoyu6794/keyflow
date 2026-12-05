@@ -958,6 +958,12 @@ public class OverlayService extends Service {
     }
 
     static volatile int mouseEventCount = 0;
+
+    /** 诊断页用：现在有没有接管鼠标。 */
+    public static boolean mouseCapturedNow() {
+        OverlayService s = I;
+        return s != null && s.mouseCaptured;
+    }
     static volatile float mouseLastDx = 0, mouseLastDy = 0;
     static volatile long mouseLastAt = 0;
     static volatile boolean mouseCaptureOk = false;
@@ -979,8 +985,7 @@ public class OverlayService extends Service {
     private void startMouseCapture() {
         MapItem v = findViewItem();
         if (v == null) {
-            Notif.toast(this, "先添加视野滑动");
-            return;
+            Notif.toast(this, "没有视野滑动：鼠标按键能映射，但不会转视角");
         }
         closePanel();
         if (mousePad != null) return;
@@ -1081,6 +1086,12 @@ public class OverlayService extends Service {
         @Override public boolean onCapturedPointerEvent(MotionEvent e) {
             int a = e.getActionMasked();
             boolean move = a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_HOVER_MOVE;
+            if (a == MotionEvent.ACTION_BUTTON_PRESS || a == MotionEvent.ACTION_BUTTON_RELEASE) {
+                int code = Keys.mouseCode(e.getActionButton());
+                if (code != 0 && MapService.I != null) {
+                    MapService.I.mouseButton(code, a == MotionEvent.ACTION_BUTTON_PRESS);
+                }
+            }
             if (move || a == MotionEvent.ACTION_BUTTON_PRESS
                     || a == MotionEvent.ACTION_BUTTON_RELEASE) {
                 MapService.mouseLeftDown =
@@ -2136,6 +2147,31 @@ public class OverlayService extends Service {
         card.addView(capHint);
         card.addView(modeRow);
         card.addView(capComboRow);
+
+        TextView mouseTip = label("鼠标键（要先接管鼠标才响应）", 9.5f, 0xFF8A8A98, false);
+        mouseTip.setPadding(0, dp(10), 0, dp(4));
+        card.addView(mouseTip);
+        LinearLayout mouseRow = new LinearLayout(this);
+        mouseRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] mnames = {"左键", "右键", "中键", "侧1", "侧2"};
+        int[] mcodes = {Keys.M_LEFT, Keys.M_RIGHT, Keys.M_MIDDLE, Keys.M_BACK, Keys.M_FORWARD};
+        for (int i = 0; i < mnames.length; i++) {
+            final int mc = mcodes[i];
+            TextView chip = label(mnames[i], 11, 0xFF6E6E7A, true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setBackground(round(0xFFF0EEFA, 10, 0, 0));
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, dp(34), 1);
+            if (i > 0) mp.leftMargin = dp(4);
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (capKeys.contains(mc)) capKeys.remove(Integer.valueOf(mc));
+                    else capKeys.add(mc);
+                    refreshCapture();
+                }
+            });
+            mouseRow.addView(chip, mp);
+        }
+        card.addView(mouseRow);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
         bp.topMargin = dp(14);
         card.addView(btns, bp);
