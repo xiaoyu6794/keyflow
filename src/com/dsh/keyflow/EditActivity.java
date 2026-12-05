@@ -135,8 +135,7 @@ public class EditActivity extends ZoomActivity {
             content.addView(dirSection);
             dirCardBox = dirCard();
             content.addView(dirCardBox);
-            content.addView(repeatCard());
-            content.addView(dragCard());
+
         }
 
         content.addView(Ui.section(this, "范围"));
@@ -177,9 +176,9 @@ public class EditActivity extends ZoomActivity {
         });
         bar.addView(back);
         String head;
-        if (kind == MapItem.KIND_WHEEL) head = isNew ? "添加中心轮盘" : "编辑中心轮盘";
+        if (kind == MapItem.KIND_WHEEL) head = isNew ? "添加摇杆" : "编辑摇杆";
         else if (kind == MapItem.KIND_VIEW) head = isNew ? "添加视野滑动" : "编辑视野滑动";
-        else if (kind == MapItem.KIND_JOY) head = isNew ? "添加摇杆" : "编辑摇杆";
+        else if (kind == MapItem.KIND_JOY) head = isNew ? "添加触摸摇杆" : "编辑触摸摇杆";
         else head = isNew ? "添加键位" : "编辑键位";
         TextView t = Ui.text(this, head, 20, Ui.INK, true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -253,7 +252,74 @@ public class EditActivity extends ZoomActivity {
         desc.setPadding(0, Ui.dp(this, 10), 0, 0);
         desc.setLineSpacing(Ui.dp(this, 3), 1f);
         card.addView(desc);
+
+        // 模式相关的附加设置都放同一张卡里（自动偏移 / 连点间隔 / 点击后延迟）
+        jitterBox = Ui.col(this);
+        jitterBox.setPadding(0, Ui.dp(this, 14), 0, 0);
+        jitterBox.addView(sepLine());
+        LinearLayout jRow = Ui.row(this);
+        jRow.setPadding(0, Ui.dp(this, 12), 0, 0);
+        LinearLayout jCol = Ui.col(this);
+        jCol.addView(Ui.text(this, "自动偏移", 13, Ui.INK, true));
+        TextView js = Ui.text(this, "每次按下在设定范围内随机落点，避免游戏靠固定坐标判断外设", 10, Ui.FAINT, false);
+        js.setLineSpacing(Ui.dp(this, 2), 1f);
+        js.setPadding(0, Ui.dp(this, 2), 0, 0);
+        jCol.addView(js);
+        jRow.addView(jCol, new LinearLayout.LayoutParams(0, -2, 1));
+        jitterSwitch = new Switch(this);
+        Ui.tintSwitch(jitterSwitch);
+        jitterSwitch.setChecked(item.jitter > 0);
+        jitterSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                item.jitter = on ? (item.jitter > 0 ? item.jitter : 60) : 0;
+                updateJitter();
+            }
+        });
+        jRow.addView(jitterSwitch);
+        jitterBox.addView(jRow);
+
+        jitterRange = Ui.row(this);
+        jitterRange.setPadding(0, Ui.dp(this, 10), 0, 0);
+        jitterRange.addView(Ui.text(this, "偏移范围", 12.5f, Ui.INK, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        TextView jMinus = smallBtn("−");
+        jitterValue = Ui.text(this, "", 12.5f, Ui.SUB, true);
+        jitterValue.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        TextView jPlus = smallBtn("＋");
+        jitterRange.addView(jMinus);
+        jitterRange.addView(jitterValue);
+        jitterRange.addView(jPlus);
+        jMinus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.jitter = Math.max(10, item.jitter - 10);
+                updateJitter();
+            }
+        });
+        jPlus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.jitter = Math.min(300, item.jitter + 10);
+                updateJitter();
+            }
+        });
+        jitterBox.addView(jitterRange);
+        card.addView(jitterBox);
+
+        repeatBox = repeatBlock();
+        dragBox = dragBlock();
+        card.addView(repeatBox);
+        card.addView(dragBox);
         return card;
+    }
+
+    private LinearLayout jitterBox, jitterRange;
+    private TextView jitterValue;
+    private Switch jitterSwitch;
+
+    private View sepLine() {
+        View v = new View(this);
+        v.setBackgroundColor(0x14000000);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, 1));
+        return v;
     }
 
     private View dirCard() {
@@ -335,9 +401,11 @@ public class EditActivity extends ZoomActivity {
         LinearLayout card = Ui.card(this);
         LinearLayout vhead = Ui.row(this);
         vhead.addView(Ui.text(this, "视野滑动", 17, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView switchBtn = Ui.text(this, "模式切换", 12.5f, Ui.ACCENT, true);
-        switchBtn.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
-        switchBtn.setOnClickListener(new View.OnClickListener() {
+        viewModeBar = Ui.text(this, "", 12.5f, Color.WHITE, true);
+        viewModeBar.setGravity(Gravity.CENTER);
+        viewModeBar.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
+        viewModeBar.setBackground(Ui.ripple(this, Ui.accentGrad(this, 10)));
+        viewModeBar.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 item.vinput = item.vinput == 1 ? 0 : 1;
                 Cfg.upsert(EditActivity.this, item);
@@ -346,7 +414,7 @@ public class EditActivity extends ZoomActivity {
                 Notif.toast(EditActivity.this, item.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
             }
         });
-        vhead.addView(switchBtn);
+        vhead.addView(viewModeBar);
         card.addView(vhead);
         TextView s = Ui.text(this, "用方向键模拟一根手指从视野中心往外移。平滑：按住越久滑得越远；间隔：点一下滑固定一段，长按也只算一次。方向键不用定位。", 10.5f, Ui.FAINT, false);
         s.setLineSpacing(Ui.dp(this, 3), 1f);
@@ -479,7 +547,7 @@ public class EditActivity extends ZoomActivity {
         antiRow.setPadding(0, Ui.dp(this, 12), 0, 0);
         LinearLayout antiCol = Ui.col(this);
         antiCol.addView(Ui.text(this, "防干扰", 13, Ui.INK, true));
-        TextView antiSub = Ui.text(this, "轮盘和视野滑动同时按时，只响应后按的那套，直到它松开", 10, Ui.FAINT, false);
+        TextView antiSub = Ui.text(this, "摇杆和视野滑动同时按时，只响应后按的那套，直到它松开", 10, Ui.FAINT, false);
         antiSub.setLineSpacing(Ui.dp(this, 2), 1f);
         antiCol.addView(antiSub);
         antiRow.addView(antiCol, new LinearLayout.LayoutParams(0, -2, 1));
@@ -591,10 +659,12 @@ public class EditActivity extends ZoomActivity {
     }
 
     private LinearLayout vDirBox, vSensRow, vModeBox, vLockRow;
+    private TextView viewModeBar;
     private TextView vSensHint;
 
     private void updateViewRows() {
         boolean mouse = item.vinput == 1;
+        if (viewModeBar != null) viewModeBar.setText(mouse ? "鼠标滑动" : "键盘滑动");
         if (vModeBox != null) vModeBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
         if (vDirBox != null) vDirBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
         if (vSensRow != null) vSensRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
@@ -606,7 +676,7 @@ public class EditActivity extends ZoomActivity {
 
     private View wheelCard() {
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.text(this, "中心轮盘", 17, Ui.INK, true));
+        card.addView(Ui.text(this, "摇杆", 17, Ui.INK, true));
         TextView s = Ui.text(this, "第一次按方向键时，触点从圆心滑到按键；之后两个键取夹角，松开先按的键就回到后按的键。", 10.5f, Ui.FAINT, false);
         s.setLineSpacing(Ui.dp(this, 3), 1f);
         s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
@@ -807,7 +877,7 @@ public class EditActivity extends ZoomActivity {
 
     private View joyCard() {
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.text(this, "滑动摇杆", 17, Ui.INK, true));
+        card.addView(Ui.text(this, "触摸摇杆", 17, Ui.INK, true));
         TextView s = Ui.text(this, "把圆圈盖在游戏的摇杆上。手指在圆圈里拖动，游戏里就是连续的方向；键盘按键仍然能用。", 10.5f, Ui.FAINT, false);
         s.setLineSpacing(Ui.dp(this, 3), 1f);
         s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 12));
@@ -840,11 +910,14 @@ public class EditActivity extends ZoomActivity {
         return card;
     }
 
-    /** 拖动：按下后多久才开始滑到终点。 */
-    private View dragCard() {
-        dragBox = Ui.card(this);
+    /** 拖动：按下后多久才开始滑到终点（放在模式卡片里）。 */
+    private LinearLayout dragBlock() {
+        LinearLayout dragBox = Ui.col(this);
         dragBox.setVisibility(mode == MapItem.MODE_DRAG ? View.VISIBLE : View.GONE);
+        dragBox.setPadding(0, Ui.dp(this, 14), 0, 0);
+        dragBox.addView(sepLine());
         LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 12), 0, 0);
         row.addView(Ui.text(this, "点击后延迟", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
         TextView minus = smallBtn("−");
         dragValue = Ui.text(this, "", 13, Ui.SUB, true);
@@ -877,10 +950,14 @@ public class EditActivity extends ZoomActivity {
         if (dragValue != null) dragValue.setText(item.dragDelay + " ms");
     }
 
-    private View repeatCard() {
-        repeatBox = Ui.card(this);
+    /** 连点间隔（放在模式卡片里）。 */
+    private LinearLayout repeatBlock() {
+        LinearLayout repeatBox = Ui.col(this);
         repeatBox.setVisibility(View.GONE);
+        repeatBox.setPadding(0, Ui.dp(this, 14), 0, 0);
+        repeatBox.addView(sepLine());
         LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 12), 0, 0);
         row.addView(Ui.text(this, "连点间隔", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
         TextView minus = smallBtn("−");
         repeatValue = Ui.text(this, "", 13, Ui.SUB, true);
@@ -902,9 +979,6 @@ public class EditActivity extends ZoomActivity {
                 updateRepeat();
             }
         });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = Ui.dp(this, 10);
-        repeatBox.setLayoutParams(lp);
         return repeatBox;
     }
 
@@ -945,7 +1019,7 @@ public class EditActivity extends ZoomActivity {
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
         final boolean drag = mode == MapItem.MODE_DRAG;
-        String posTitle = kind == MapItem.KIND_WHEEL ? "轮盘中心"
+        String posTitle = kind == MapItem.KIND_WHEEL ? "摇杆中心"
                 : (kind == MapItem.KIND_VIEW ? "视野中心"
                 : (kind == MapItem.KIND_JOY ? "圆心位置" : (drag ? "起点 / 终点" : "屏幕位置")));
         col.addView(Ui.text(this, posTitle, 13, Ui.INK, true));
@@ -1134,6 +1208,7 @@ public class EditActivity extends ZoomActivity {
         }
         if (repeatBox != null) repeatBox.setVisibility(mode == MapItem.MODE_REPEAT ? View.VISIBLE : View.GONE);
         if (dragBox != null) dragBox.setVisibility(mode == MapItem.MODE_DRAG ? View.VISIBLE : View.GONE);
+        updateJitter();
         // 「拖动」是整段滑动，没有"按住方向"这回事
         if (dirSection != null) {
             int vis = mode == MapItem.MODE_DRAG ? View.GONE : View.VISIBLE;
@@ -1144,6 +1219,16 @@ public class EditActivity extends ZoomActivity {
 
     private void updateRepeat() {
         if (repeatValue != null) repeatValue.setText(repeatMs + " ms");
+    }
+
+    private void updateJitter() {
+        boolean on = item.jitter > 0;
+        if (jitterSwitch != null && jitterSwitch.isChecked() != on) jitterSwitch.setChecked(on);
+        if (jitterRange != null) jitterRange.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (jitterValue != null) jitterValue.setText("±" + item.jitter + " px");
+        if (jitterBox != null) {
+            jitterBox.setVisibility(mode == MapItem.MODE_DRAG ? View.GONE : View.VISIBLE);
+        }
     }
 
     private void updateTarget() {

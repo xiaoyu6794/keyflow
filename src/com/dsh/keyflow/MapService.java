@@ -217,6 +217,12 @@ public class MapService extends AccessibilityService {
         h.removeCallbacks(sweeper);
         h.postDelayed(sweeper, 800);
         Notif.ensureChannels(this);
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                String fg = foreground();
+                if (fg != null && fg.length() > 0) Life.targetForeground(MapService.this, fg);
+            }
+        }, 1500);
     }
 
     public void reload() {
@@ -258,7 +264,10 @@ public class MapService extends AccessibilityService {
         if (ok == null || ok.length() == 0) return;
         boolean changed = !ok.equals(prev);
         Diag.lastFg = ok;
-        if (changed && OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(ok);
+        if (changed) {
+            Life.targetForeground(this, ok);
+            if (OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(ok);
+        }
     }
 
     /** 自己、系统界面这些不算"正在玩的游戏"。 */
@@ -754,7 +763,7 @@ public class MapService extends AccessibilityService {
         }
     }
 
-    private int dirSrc = 0;   // 0 中心轮盘；1 视野滑动
+    private int dirSrc = 0;   // 0 摇杆；1 视野滑动
 
     private void applyDirs() {
         if (inj == null) return;
@@ -892,6 +901,21 @@ public class MapService extends AccessibilityService {
         return new int[]{tx, ty + len};
     }
 
+    private final java.util.Random rnd = new java.util.Random();
+
+    /** 自动偏移：在以 (x,y) 为圆心、半径 r 的圆里随机取一个落点。 */
+    private int[] jittered(int r, int x, int y) {
+        if (r <= 0) return new int[]{x, y};
+        double a = rnd.nextDouble() * Math.PI * 2;
+        double d = Math.sqrt(rnd.nextDouble()) * r;
+        int nx = x + (int) Math.round(Math.cos(a) * d);
+        int ny = y + (int) Math.round(Math.sin(a) * d);
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        nx = Cfg.clamp(nx, 2, dm.widthPixels - 2);
+        ny = Cfg.clamp(ny, 2, dm.heightPixels - 2);
+        return new int[]{nx, ny};
+    }
+
     private void fire(MapItem it) {
         if (inj == null) return;
         if (!it.positioned()) {
@@ -902,6 +926,11 @@ public class MapService extends AccessibilityService {
         }
         int x = it.x + Cfg.offsetX(this) + it.ox;
         int y = it.y + Cfg.offsetY(this) + it.oy;
+        if (!it.isSwipe()) {
+            int[] jp = jittered(it.jitter, x, y);
+            x = jp[0];
+            y = jp[1];
+        }
         if (it.isSwipe()) {
             final int sx = it.sx + Cfg.offsetX(this) + it.ox;
             final int sy = it.sy + Cfg.offsetY(this) + it.oy;
@@ -931,10 +960,12 @@ public class MapService extends AccessibilityService {
     private void startRepeat(final MapItem it, final int x, final int y) {
         stopRepeat(it.id);
         final int gap = it.repeatMs > 0 ? it.repeatMs : Cfg.repeatMs(this);
+        final int jr = it.jitter;
         Runnable r = new Runnable() {
             @Override public void run() {
                 if (!activeItem(it) || inj == null) return;
-                inj.tap(x, y, Cfg.tapMs(MapService.this));
+                int[] p = jittered(jr, x, y);   // 连点每一发都换个落点
+                inj.tap(p[0], p[1], Cfg.tapMs(MapService.this));
                 h.postDelayed(this, gap);
             }
         };

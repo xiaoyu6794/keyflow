@@ -532,7 +532,7 @@ public class OverlayService extends Service {
         card.addView(div, dlp);
 
         if (scoped) {
-            card.addView(actionRow("＋", "新增键位", "普通按键 / 中心轮盘 / 视野滑动", new View.OnClickListener() {
+            card.addView(actionRow("＋", "新增键位", "普通按键 / 摇杆 / 视野滑动", new View.OnClickListener() {
                 @Override public void onClick(View v) { showAddChoiceSheet(); }
             }));
         }
@@ -1420,7 +1420,7 @@ public class OverlayService extends Service {
         if (item.kind == MapItem.KIND_JOY) {
             hintText = " · 半径 " + item.radius + "    拖动圆心到游戏摇杆";
         } else if (item.kind == MapItem.KIND_WHEEL) {
-            hintText = " · 拖到游戏轮盘中心";
+            hintText = " · 拖到游戏摇杆中心";
         } else if (posMode == 1) {
             hintText = drag ? " · 拖动起点    对准按下的位置" : " · 滑动起点    拖到滑动开始的位置";
         } else if (posMode == 2) {
@@ -1554,7 +1554,7 @@ public class OverlayService extends Service {
         closeCross();
         refreshAll();
         if (item.kind == MapItem.KIND_WHEEL) {
-            Notif.toast(this, "轮盘中心已保存；确认 W/A/S/D 已设方向");
+            Notif.toast(this, "摇杆中心已保存；确认 W/A/S/D 已设方向");
         } else {
             Notif.toast(this, item.title() + " 已定位到 " + x + ", " + y);
         }
@@ -1596,7 +1596,7 @@ public class OverlayService extends Service {
         }
         closePanel();
         startPositioning(wheel.id);
-        Notif.toast(this, "把准星拖到游戏轮盘中心");
+        Notif.toast(this, "把准星拖到游戏摇杆中心");
     }
 
     private void startJoystick() {
@@ -1649,7 +1649,7 @@ public class OverlayService extends Service {
         mlp.topMargin = dp(10);
         card.addView(many, mlp);
 
-        TextView tip2 = label("中心轮盘 / 视野滑动在键流的应用页里添加", 10, 0xFF8A8A98, false);
+        TextView tip2 = label("摇杆 / 视野滑动在键流的应用页里添加", 10, 0xFF8A8A98, false);
         tip2.setPadding(dp(4), dp(10), 0, 0);
         card.addView(tip2);
 
@@ -2525,7 +2525,7 @@ public class OverlayService extends Service {
         card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
         card.setPadding(dp(20), dp(18), dp(20), dp(16));
         card.setClickable(true);
-        card.addView(label("滑动摇杆", 18, 0xFF17171C, true));
+        card.addView(label("触摸摇杆", 18, 0xFF17171C, true));
         String where = m.positioned() ? (m.x + ", " + m.y) : "未定位";
         TextView sub = label("游戏圆心 " + where + " · 拖手柄右上角小点可移动", 11.5f, 0xFF8A8A98, false);
         sub.setPadding(0, dp(4), 0, dp(6));

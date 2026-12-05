@@ -42,6 +42,8 @@ public class MapItem {
     public int vsens = 100;
     /** 鼠标滑动：1 = 必须按住左键才转视角。 */
     public int mouseLock = 0;
+    /** 自动偏移：0 = 关；否则为随机半径（像素），每次点击落点都不同。 */
+    public int jitter = 0;
     public int repeatMs = 90;
     /** 拖动：按下后多久才开始滑到终点（ms）。 */
     public int dragDelay = 120;
@@ -54,8 +56,8 @@ public class MapItem {
     public boolean enabled = true;
 
     public String title() {
-        if (kind == KIND_JOY) return "滑动摇杆";
-        if (kind == KIND_WHEEL) return "中心轮盘";
+        if (kind == KIND_JOY) return "触摸摇杆";
+        if (kind == KIND_WHEEL) return "摇杆";
         if (kind == KIND_VIEW) return "视野滑动";
         if (label != null && label.length() > 0) return label;
         if (hasCombo()) return comboText("+");
@@ -170,6 +172,7 @@ public class MapItem {
             o.put("vi", vinput);
             o.put("vsn", vsens);
             o.put("ml", mouseLock);
+            o.put("jt", jitter);
             o.put("ku", ku);
             o.put("kd", kd);
             o.put("kl", kl);
@@ -219,6 +222,7 @@ public class MapItem {
             m.vinput = o.optInt("vi", 0);
             m.vsens = o.optInt("vsn", 100);
             m.mouseLock = o.optInt("ml", 0);
+            m.jitter = o.optInt("jt", 0);
             m.ku = o.optInt("ku", -1);
             m.kd = o.optInt("kd", -1);
             m.kl = o.optInt("kl", -1);

@@ -76,10 +76,6 @@ public class MainActivity extends Activity {
         Life.onStop(this);
     }
 
-    @Override protected void onUserLeaveHint() {
-        super.onUserLeaveHint();
-        Life.leaving(this);
-    }
 
     @Override protected void onResume() {
         super.onResume();
@@ -752,7 +748,7 @@ public class MainActivity extends Activity {
         row.addView(key);
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
-        TextView t = Ui.text(this, joy ? "滑动摇杆" : m.title(), 15, Ui.INK, true);
+        TextView t = Ui.text(this, joy ? "触摸摇杆" : m.title(), 15, Ui.INK, true);
         LinearLayout subRow = Ui.row(this);
         subRow.setPadding(0, Ui.dp(this, 3), 0, 0);
         if (joy) {
@@ -865,18 +861,18 @@ public class MainActivity extends Activity {
         LinearLayout bgCard = Ui.card(this);
         LinearLayout bgRow = Ui.row(this);
         LinearLayout bgCol = Ui.col(this);
-        bgCol.addView(Ui.text(this, "进入后台自动开启", 14, Ui.INK, true));
-        TextView bgSub = Ui.text(this, "切到游戏（键流退到后台）时自动打开悬浮定位球，回到键流再收起", 10, Ui.FAINT, false);
+        bgCol.addView(Ui.text(this, "游戏进入前台时自动开启", 14, Ui.INK, true));
+        TextView bgSub = Ui.text(this, "打开已配置的应用时自动唤起悬浮定位球，回到键流再收起", 10, Ui.FAINT, false);
         bgSub.setPadding(0, Ui.dp(this, 2), 0, 0);
         bgSub.setLineSpacing(Ui.dp(this, 2), 1f);
         bgCol.addView(bgSub);
         bgRow.addView(bgCol, new LinearLayout.LayoutParams(0, -2, 1));
         final Switch bgSw = new Switch(this);
         Ui.tintSwitch(bgSw);
-        bgSw.setChecked(Cfg.autoBgOverlay(this));
+        bgSw.setChecked(Cfg.autoFgOverlay(this));
         bgSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                Cfg.setBool(MainActivity.this, "auto_bg_overlay", on);
+                Cfg.setBool(MainActivity.this, "auto_fg_overlay", on);
             }
         });
         bgRow.addView(bgSw);

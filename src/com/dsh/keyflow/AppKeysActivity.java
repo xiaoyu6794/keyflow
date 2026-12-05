@@ -373,7 +373,7 @@ public class AppKeysActivity extends ZoomActivity {
         row.addView(Ui.keyBadge(this, "轮", Ui.ACCENT, 42, 14));
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
-        TextView t = Ui.text(this, "中心轮盘", 15, Ui.INK, true);
+        TextView t = Ui.text(this, "摇杆", 15, Ui.INK, true);
         String where = w != null && w.positioned() ? (w.x + ", " + w.y) : "未设置中心";
         TextView s = Ui.text(this, where, 10, w != null && w.positioned() ? Ui.SUB : Ui.AMBER, false);
         s.setPadding(0, Ui.dp(this, 2), 0, 0);
@@ -548,7 +548,7 @@ public class AppKeysActivity extends ZoomActivity {
     private void autoTagDirs() {
         MapItem w = wheelFor();
         if (w == null) {
-            Notif.toast(this, "先设置轮盘中心");
+            Notif.toast(this, "先设置摇杆中心");
             return;
         }
         w.ku = KeyEvent.KEYCODE_W;

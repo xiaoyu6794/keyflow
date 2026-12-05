@@ -18,10 +18,6 @@ public class ZoomActivity extends Activity {
         Life.onStop(this);
     }
 
-    @Override protected void onUserLeaveHint() {
-        super.onUserLeaveHint();
-        Life.leaving(this);
-    }
 
     @Override protected void onPostCreate(Bundle b) {
         super.onPostCreate(b);
