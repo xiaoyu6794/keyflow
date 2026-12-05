@@ -13,6 +13,11 @@ public class ZoomActivity extends Activity {
         Zoom.enter(this);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        Zoom.maybeRestore(this);
+    }
+
     @Override public void finish() {
         if (zoomingOut) {
             super.finish();

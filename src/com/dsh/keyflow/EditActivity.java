@@ -857,8 +857,10 @@ public class EditActivity extends ZoomActivity {
         card.addView(row);
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                startActivityForResult(new Intent(EditActivity.this, AppPickerActivity.class)
-                        .putExtra(AppPickerActivity.EXTRA_PKGS, item.pkgs), REQ_APP);
+                Zoom.startForResult(EditActivity.this, v,
+                        new Intent(EditActivity.this, AppPickerActivity.class)
+                                .putExtra(AppPickerActivity.EXTRA_PKGS, item.pkgs),
+                        REQ_APP);
             }
         });
         return card;
