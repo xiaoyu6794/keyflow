@@ -896,24 +896,6 @@ public class MainActivity extends Activity {
 
         content.addView(Ui.section(this, "外观"));
         LinearLayout look = Ui.card(this);
-        LinearLayout arow2 = Ui.row(this);
-        LinearLayout acol2 = Ui.col(this);
-        acol2.addView(Ui.text(this, "页面动画", 13.5f, Ui.INK, true));
-        TextView asub2 = Ui.text(this, Cfg.sp(this).getBoolean("anim_slide", false) ? "从右侧滑入" : "渐隐", 10, Ui.FAINT, false);
-        asub2.setPadding(0, Ui.dp(this, 2), 0, 0);
-        acol2.addView(asub2);
-        arow2.addView(acol2, new LinearLayout.LayoutParams(0, -2, 1));
-        final TextView aw = Ui.text(this, "切换", 12.5f, Ui.ACCENT, true);
-        arow2.addView(aw);
-        arow2.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean slide = !Cfg.sp(MainActivity.this).getBoolean("anim_slide", false);
-                Cfg.setBool(MainActivity.this, "anim_slide", slide);
-                asub2.setText(slide ? "从右侧滑入" : "渐隐");
-            }
-        });
-        look.addView(divider());
-        look.addView(arow2);
         LinearLayout lrow = Ui.row(this);
         LinearLayout lcol = Ui.col(this);
         lcol.addView(Ui.text(this, "暗色模式", 13.5f, Ui.INK, true));
@@ -932,7 +914,8 @@ public class MainActivity extends Activity {
         });
         lrow.addView(lsw);
         look.addView(lrow);
-                LinearLayout animRow = Ui.row(this);
+        look.addView(divider());
+        LinearLayout animRow = Ui.row(this);
         animRow.setPadding(0, Ui.dp(this, 12), 0, 0);
         animRow.addView(Ui.text(this, "页面动画", 13.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
         boolean isSlide = "slide".equals(Cfg.sp(this).getString("anim", "fade"));
@@ -1210,13 +1193,11 @@ content.addView(look);
         final TextView val = Ui.text(this, value + " " + unit, 12, Ui.ACCENT, true);
         head.addView(val);
         box.addView(head);
-        SeekBar sb = new SeekBar(this);
-        sb.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        SeekBar sb = Ui.slider(this);
         sb.setMax(max - min);
         sb.setProgress(Math.max(0, Math.min(max - min, value - min)));
         sb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         sb.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-        sb.setPadding(0, Ui.dp(this, 4), 0, 0);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 int v = min + progress;

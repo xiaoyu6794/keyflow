@@ -67,6 +67,25 @@ public class OverlayService extends Service {
     private long lastMarkerAt = 0;
     private int sw, sh;
 
+    /** 悬浮球闲置 30 秒自动变淡，摸一下立刻恢复；变淡后仍然看得清。 */
+    private static final long BUBBLE_IDLE_MS = 30000L;
+    private static final float BUBBLE_DIM_ALPHA = 0.45f;
+    private boolean bubbleDimmed = false;
+    private final Runnable bubbleIdle = new Runnable() {
+        @Override public void run() {
+            if (bubble == null) return;
+            // 面板 / 定位 / 抓键 / 多键录制打开时先别变淡，等它们收起来再说
+            if (panel != null || cross != null || capture != null
+                    || sheet != null || multi != null) {
+                h.postDelayed(this, BUBBLE_IDLE_MS);
+                return;
+            }
+            bubbleDimmed = true;
+            bubble.animate().cancel();
+            bubble.animate().alpha(BUBBLE_DIM_ALPHA).setDuration(260).start();
+        }
+    };
+
     public static void start(Context c) {
         Intent i = new Intent(c, OverlayService.class).setAction(ACTION_START);
         if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
@@ -156,6 +175,7 @@ public class OverlayService extends Service {
         remove(multi); multi = null;
         multiCanvas = null;
         chips.clear();
+        h.removeCallbacks(bubbleIdle);
         remove(bubble); bubble = null;
         remove(panel); panel = null;
         remove(cross); cross = null;
@@ -264,6 +284,8 @@ public class OverlayService extends Service {
     private void addBubble() {
         final Bubble v = new Bubble(this);
         bubble = v;
+        bubbleDimmed = false;
+        v.setAlpha(1f);
         bubbleLp = lp(dp(44), dp(44), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
         int x = Cfg.bubbleX(this);
@@ -282,6 +304,7 @@ public class OverlayService extends Service {
                         ox = e.getRawX(); oy = e.getRawY();
                         sx = bubbleLp.x; sy = bubbleLp.y;
                         moved = false;
+                        wakeBubble();
                         v.setPressed(true);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
@@ -303,6 +326,7 @@ public class OverlayService extends Service {
                         v.setPressed(false);
                         if (!moved) togglePanel();
                         else saveBubblePos();
+                        wakeBubble();
                         return true;
                     default:
                         return false;
@@ -311,11 +335,23 @@ public class OverlayService extends Service {
         });
         try {
             wm.addView(bubble, bubbleLp);
+            wakeBubble();
         } catch (Throwable t) {
             Diag.add("悬浮球添加失败 " + t);
             Notif.toast(this, "悬浮窗添加失败，请检查权限");
             stopSelf();
         }
+    }
+
+    /** 触摸 / 新建时：恢复不透明，并把闲置计时重新拨回 30 秒。 */
+    private void wakeBubble() {
+        h.removeCallbacks(bubbleIdle);
+        if (bubble != null && bubbleDimmed) {
+            bubbleDimmed = false;
+            bubble.animate().cancel();
+            bubble.animate().alpha(1f).setDuration(140).start();
+        }
+        h.postDelayed(bubbleIdle, BUBBLE_IDLE_MS);
     }
 
     private void saveBubblePos() {
@@ -1941,7 +1977,7 @@ public class OverlayService extends Service {
         final TextView rv = label(m.radius + " px", 12, 0xFF3D5AFE, true);
         rr.addView(rv);
         card.addView(rr);
-        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        android.widget.SeekBar sb = Ui.slider(this);
         sb.setMax(200);
         sb.setProgress(Cfg.clamp(m.radius - 60, 0, 200));
         sb.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF3D5AFE));

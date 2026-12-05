@@ -782,7 +782,7 @@ public class EditActivity extends Activity {
         row.addView(radiusValue);
         card.addView(row);
 
-        android.widget.SeekBar sb = new android.widget.SeekBar(this);
+        android.widget.SeekBar sb = Ui.slider(this);
         sb.setMax(200);
         sb.setProgress(Math.max(0, Math.min(200, radius - 60)));
         sb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));

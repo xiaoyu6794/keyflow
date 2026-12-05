@@ -9,6 +9,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -136,6 +137,20 @@ public final class Ui {
 
     public static void pad(View v, int l, int t, int r, int b) {
         v.setPadding(l, t, r, b);
+    }
+
+    /**
+     * 统一滑杆。
+     * SeekBar 自带 thumbOffset（多数机型是 8dp），它会把滑块整体往左顶，
+     * 内边距为 0 时滑到 0 的滑块就有一半跑到视图外面，被卡片边框吃掉。
+     * 这里按实际 thumbOffset 左右补回来，再留 4dp 余量，两端都不会被裁。
+     */
+    public static SeekBar slider(Context c) {
+        SeekBar sb = new SeekBar(c);
+        int inset = Math.max(0, sb.getThumbOffset()) + dp(c, 4);
+        sb.setPadding(inset, dp(c, 4), inset, dp(c, 4));
+        sb.setSplitTrack(false);
+        return sb;
     }
 
     public static View gap(Context c, int dp) {
