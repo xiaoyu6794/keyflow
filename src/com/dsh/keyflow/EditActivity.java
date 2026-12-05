@@ -932,10 +932,12 @@ public class EditActivity extends Activity {
     }
 
     private View bottomBar() {
-        LinearLayout bar = Ui.row(this);
-        bar.setBackgroundColor(Color.WHITE);
-        bar.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), Ui.dp(this, 14));
-        TextView save = Ui.button(this, "保存", true, 52);
+        android.widget.FrameLayout bar = new android.widget.FrameLayout(this);
+        bar.setBackgroundColor(Color.TRANSPARENT);
+        bar.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), Ui.dp(this, 16));
+        TextView save = Ui.button(this, "保存", true, 54);
+        save.setBackground(Ui.ripple(this, Ui.round(Ui.ACCENT, 27, this, 0, 0)));
+        save.setElevation(Ui.dp(this, 8));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (kind == MapItem.KIND_KEY && item.keyCode < 0) {
@@ -947,7 +949,11 @@ public class EditActivity extends Activity {
                 finish();
             }
         });
-        bar.addView(save);
+        int sw2 = getResources().getDisplayMetrics().widthPixels;
+        int w2 = Math.min(Ui.dp(this, 420), sw2 - Ui.dp(this, 48));
+        android.widget.FrameLayout.LayoutParams slp2 = new android.widget.FrameLayout.LayoutParams(
+                w2, Ui.dp(this, 54), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bar.addView(save, slp2);
         return bar;
     }
 
