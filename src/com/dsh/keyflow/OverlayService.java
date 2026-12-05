@@ -235,6 +235,11 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams lp(int w, int h, int flags) {
         WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h, type(), flags, PixelFormat.TRANSLUCENT);
         p.gravity = Gravity.TOP | Gravity.LEFT;
+        // 横屏时刘海/挖孔会把窗口整体挤开，键位点就会偏；允许画进挖孔区
+        if (Build.VERSION.SDK_INT >= 28) {
+            p.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
         return p;
     }
 
@@ -1124,6 +1129,7 @@ public class OverlayService extends Service {
         clearMarkers();
         if (!Cfg.showMarkers(this)) return;
         if (cross != null) return;
+        size();   // 转屏后宽高要重算，不然点会按旧尺寸摆
         String fg = MapService.fgStatic();
         // 在键流自己界面（或拿不到前台应用）时，把所有已定位的键位点都画出来；
         // 在别的应用里只画属于那个应用的键位。

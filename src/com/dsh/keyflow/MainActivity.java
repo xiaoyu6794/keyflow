@@ -134,9 +134,7 @@ public class MainActivity extends Activity {
         navBox.setBackground(Ui.glass(this, 24));
         navBox.setElevation(Ui.dp(this, 10));
         navThumb = new View(this);
-        navThumb.setBackground(Ui.dark
-                ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
-                : Ui.round(0x66BFC3CC, 20, this, 0x99FFFFFF, 2));
+        navThumb.setBackground(Ui.glassThumb(this, 20));
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(Ui.dp(this, 80), -1);
         tlp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         navBox.addView(navThumb, tlp);

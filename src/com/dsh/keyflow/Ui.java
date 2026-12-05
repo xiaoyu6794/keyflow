@@ -131,6 +131,21 @@ public final class Ui {
         return g;
     }
 
+    /** 液态玻璃：半透明白 + 顶部高光 + 细边 + 底部内阴影。 */
+    public static android.graphics.drawable.Drawable glassThumb(Context c, float radiusDp) {
+        int r = dp(c, radiusDp);
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0x33FFFFFF, 0x14FFFFFF} : new int[]{0xA6FFFFFF, 0x5CFFFFFF});
+        base.setCornerRadius(r);
+        base.setStroke(Math.max(1, dp(c, 1)), dark ? 0x40FFFFFF : 0xE6FFFFFF);
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x26FFFFFF, 0x00FFFFFF, dark ? 0x1F000000 : 0x12000000});
+        sheen.setCornerRadius(r);
+        android.graphics.drawable.LayerDrawable ld =
+                new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, sheen});
+        return ld;
+    }
+
     public static LinearLayout card(Context c) {
         LinearLayout v = col(c);
         v.setBackground(glass(c, 18));
