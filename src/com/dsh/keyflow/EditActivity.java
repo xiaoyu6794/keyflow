@@ -38,6 +38,8 @@ public class EditActivity extends ZoomActivity {
     private LinearLayout repeatBox;
     private TextView dragValue;
     private LinearLayout dragBox;
+    private View dirSection;
+    private View dirCardBox;
     private int repeatMs;
     private int ox, oy;
     private int dir;
@@ -128,8 +130,10 @@ public class EditActivity extends ZoomActivity {
             content.addView(keyCard());
             content.addView(Ui.section(this, "模式"));
             content.addView(modeCard());
-            content.addView(Ui.section(this, "摇杆方向"));
-            content.addView(dirCard());
+            dirSection = Ui.section(this, "摇杆方向");
+            content.addView(dirSection);
+            dirCardBox = dirCard();
+            content.addView(dirCardBox);
             content.addView(repeatCard());
             content.addView(dragCard());
         }
@@ -1037,6 +1041,12 @@ public class EditActivity extends ZoomActivity {
         }
         if (repeatBox != null) repeatBox.setVisibility(mode == MapItem.MODE_REPEAT ? View.VISIBLE : View.GONE);
         if (dragBox != null) dragBox.setVisibility(mode == MapItem.MODE_DRAG ? View.VISIBLE : View.GONE);
+        // 「拖动」是整段滑动，没有"按住方向"这回事
+        if (dirSection != null) {
+            int vis = mode == MapItem.MODE_DRAG ? View.GONE : View.VISIBLE;
+            dirSection.setVisibility(vis);
+            if (dirCardBox != null) dirCardBox.setVisibility(vis);
+        }
     }
 
     private void updateRepeat() {

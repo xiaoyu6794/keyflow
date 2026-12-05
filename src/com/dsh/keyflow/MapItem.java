@@ -39,7 +39,7 @@ public class MapItem {
     /** 拖动：按下后多久才开始滑到终点（ms）。 */
     public int dragDelay = 120;
     /** 拖动：从起点滑到终点用多久（ms）。 */
-    public int dragMs = 220;
+    public int dragMs = 120;
     public int ox = 0, oy = 0;
     public int screenW = 0, screenH = 0;
     public String pkgs = "";

@@ -41,7 +41,7 @@ public class AccentActivity extends ZoomActivity {
             @Override public void onClick(View v) { finish(); }
         });
         bar.addView(back);
-        bar.addView(Ui.text(this, "按键颜色", 20, Ui.INK, true),
+        bar.addView(Ui.text(this, "主题色", 20, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(bar);
 

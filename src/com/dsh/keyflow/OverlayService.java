@@ -1320,7 +1320,7 @@ public class OverlayService extends Service {
 
         TextView save = label("✓", 17, 0xFFFFFFFF, true);
         save.setGravity(Gravity.CENTER);
-        save.setBackground(round(Ui.ACCENT, 18, 0, 0));
+        save.setBackground(Ui.accentGrad(this, 18));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { savePosition(item, cv); }
         });
@@ -1603,7 +1603,7 @@ public class OverlayService extends Service {
         cancel.setBackground(round(0x24FFFFFF, 18, 0, 0));
         TextView save = label("✓", 17, 0xFFFFFFFF, true);
         save.setGravity(Gravity.CENTER);
-        save.setBackground(round(Ui.ACCENT, 18, 0, 0));
+        save.setBackground(Ui.accentGrad(this, 18));
         LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(dp(36), dp(34));
         LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(dp(42), dp(34));
         c2.leftMargin = dp(2);
@@ -1877,9 +1877,9 @@ public class OverlayService extends Service {
         LinearLayout modes = new LinearLayout(this);
         modes.setOrientation(LinearLayout.HORIZONTAL);
         final int[] chosen = {MapItem.MODE_HOLD};
-        final TextView[] chips = new TextView[3];
-        String[] names = {"点击", "按住", "连点"};
-        for (int i = 0; i < 3; i++) {
+        final TextView[] chips = new TextView[4];
+        String[] names = {"点击", "按住", "连点", "拖动"};
+        for (int i = 0; i < 4; i++) {
             final int mode = i;
             TextView c = label(names[i], 13, 0xFF6E6E7A, true);
             c.setGravity(Gravity.CENTER);
@@ -1891,7 +1891,7 @@ public class OverlayService extends Service {
             c.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     chosen[0] = mode;
-                    for (int k = 0; k < 3; k++) {
+                    for (int k = 0; k < chips.length; k++) {
                         chips[k].setTextColor(k == mode ? 0xFFFFFFFF : 0xFF6E6E7A);
                         chips[k].setBackground(round(k == mode ? Ui.ACCENT : 0xFFF0EEFA, 12, 0, 0));
                     }
@@ -1904,7 +1904,7 @@ public class OverlayService extends Service {
 
         TextView next = label("下一步：定位", 14, 0xFFFFFFFF, true);
         next.setGravity(Gravity.CENTER);
-        next.setBackground(round(Ui.ACCENT, 14, 0, 0));
+        next.setBackground(Ui.accentGrad(this, 14));
         next.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 MapItem m = new MapItem();
@@ -1919,7 +1919,7 @@ public class OverlayService extends Service {
                 Cfg.upsert(OverlayService.this, m);
                 if (MapService.I != null) MapService.I.reload();
                 closeSheet();
-                startPositioning(m.id);
+                startPositioning(m.id, m.mode == MapItem.MODE_DRAG ? 1 : 0);
             }
         });
         LinearLayout btns = new LinearLayout(this);
@@ -1939,9 +1939,18 @@ public class OverlayService extends Service {
         np.topMargin = dp(16);
         card.addView(btns, np);
 
-        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        clp.leftMargin = dp(14); clp.rightMargin = dp(14); clp.bottomMargin = dp(18);
-        root.addView(card, clp);
+        // 横屏时整张卡片可能比屏幕还高：套一层滚动，底部的取消永远能滚到
+        card.measure(View.MeasureSpec.makeMeasureSpec(sw - dp(28), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.UNSPECIFIED);
+        int maxH = Math.max(dp(220), sh - dp(96));
+        android.widget.ScrollView cardScroll = new android.widget.ScrollView(this);
+        cardScroll.setClipToPadding(false);
+        cardScroll.addView(card, new android.widget.ScrollView.LayoutParams(-1, -2));
+
+        int cardH = Math.min(card.getMeasuredHeight(), maxH);
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(-1, cardH, Gravity.BOTTOM);
+        clp.leftMargin = dp(14); clp.rightMargin = dp(14); clp.bottomMargin = dp(22);
+        root.addView(cardScroll, clp);
         sheet = root;
         sheetLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN

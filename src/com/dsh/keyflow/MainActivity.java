@@ -117,6 +117,7 @@ public class MainActivity extends Activity {
     private boolean navDragging = false;
     private boolean navMoved = false;
     private float navDownX = 0f;
+    private float navStartP = 0f;
     /** 切暗色模式会重建页面，用它把当前标签留住。 */
     private static int lastTab = 0;
 
@@ -228,6 +229,7 @@ public class MainActivity extends Activity {
                 navDragging = false;
                 navMoved = false;
                 navDownX = e.getX();
+                navStartP = navP;
                 navThumb.animate().cancel();
                 navThumb.animate().scaleX(1.12f).scaleY(1.12f)
                         .setDuration(130)
@@ -243,7 +245,11 @@ public class MainActivity extends Activity {
                     navThumb.animate().cancel();
                     navThumb.setScaleX(1.12f);
                     navThumb.setScaleY(1.12f);
-                    navThumb.setTranslationX(thumbX(e.getX()));
+                    // 相对位移：从按下时的位置跟着手指走，不会瞬移
+                    float p = navStartP + (e.getX() - navDownX) / navItemW;
+                    p = Math.max(0f, Math.min(navItems.size() - 1, p));
+                    navP = p;
+                    navThumb.setTranslationX(p * navItemW);
                 }
                 return true;
             case android.view.MotionEvent.ACTION_UP:
@@ -1055,7 +1061,7 @@ public class MainActivity extends Activity {
         LinearLayout crow = Ui.row(this);
         crow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
         LinearLayout ccol = Ui.col(this);
-        ccol.addView(Ui.text(this, "按键颜色", 13.5f, Ui.INK, true));
+        ccol.addView(Ui.text(this, "主题色", 13.5f, Ui.INK, true));
         TextView cs = Ui.text(this, "按钮、开关、滑杆的主色都跟着变", 10, Ui.FAINT, false);
         cs.setPadding(0, Ui.dp(this, 2), 0, 0);
         ccol.addView(cs);

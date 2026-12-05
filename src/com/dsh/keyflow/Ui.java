@@ -203,10 +203,25 @@ public final class Ui {
         return t;
     }
 
+    /** 主按钮：主题色渐变；次按钮：淡紫渐变。所有按钮统一这个材质。 */
+    public static GradientDrawable accentGrad(Context c, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{lighten(ACCENT, dark ? 0.30f : 0.22f), ACCENT});
+        g.setCornerRadius(dp(c, radiusDp));
+        return g;
+    }
+
+    public static GradientDrawable softGrad(Context c, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0xFF2C2C35, 0xFF23232B} : new int[]{0xFFFBFAFF, 0xFFEDEAF8});
+        g.setCornerRadius(dp(c, radiusDp));
+        return g;
+    }
+
     public static TextView button(Context c, String s, boolean primary, int heightDp) {
         TextView t = text(c, s, 14.5f, primary ? Color.WHITE : INK, true);
         t.setGravity(Gravity.CENTER);
-        GradientDrawable g = round(primary ? ACCENT : LAV, 15, c, 0, 0);
+        GradientDrawable g = primary ? accentGrad(c, 15) : softGrad(c, 15);
         t.setBackground(ripple(c, g));
         t.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, heightDp)));
         t.setClickable(true);
