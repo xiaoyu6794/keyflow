@@ -114,6 +114,8 @@ public class MainActivity extends Activity {
     private int navItemW = 0;
     private float navP = 0f;          // 滑块的连续位置，0..2
     private boolean navDragging = false;
+    private boolean navMoved = false;
+    private float navDownX = 0f;
     /** 切暗色模式会重建页面，用它把当前标签留住。 */
     private static int lastTab = 0;
 
@@ -137,7 +139,7 @@ public class MainActivity extends Activity {
         navThumb = new View(this);
         navThumb.setBackground(Ui.glassThumb(this, 20));
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(Ui.dp(this, 80), -1);
-        tlp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        tlp.setMargins(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
         bar.addView(navThumb, tlp);
         // 整条导航自己接管触摸：子项不抢，按住才能拖着走
         bar.touch = new NavBar.Touch() {
@@ -199,7 +201,7 @@ public class MainActivity extends Activity {
                     if (total <= 0 || navItems.isEmpty()) return;
                     navItemW = total / navItems.size();
                     ViewGroup.LayoutParams lp = navThumb.getLayoutParams();
-                    int want = Math.max(1, navItemW - Ui.dp(MainActivity.this, 8));
+                    int want = Math.max(1, navItemW - Ui.dp(MainActivity.this, 12));
                     if (lp.width != want) {
                         lp.width = want;
                         navThumb.setLayoutParams(lp);
@@ -216,35 +218,47 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 底部导航的触摸：按下放大并跟着走，松手吸附到最近的标签。 */
+    /** 底部导航的触摸：按下只放大，拖动才跟手，松手才挪到目标格子。 */
     private boolean navTouch(android.view.MotionEvent e) {
         switch (e.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN:
-                navDragging = true;
+                navDragging = false;
+                navMoved = false;
+                navDownX = e.getX();
                 navThumb.animate().cancel();
-                navThumb.animate().scaleX(1.06f).scaleY(1.06f)
-                        .translationX(thumbX(e.getX()))
-                        .setDuration(140)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                navThumb.animate().scaleX(1.12f).scaleY(1.12f)
+                        .setDuration(130)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
                         .start();
                 return true;
             case android.view.MotionEvent.ACTION_MOVE:
+                if (!navMoved && Math.abs(e.getX() - navDownX) > Ui.dp(this, 6)) {
+                    navMoved = true;
+                    navDragging = true;
+                }
                 if (navDragging) {
                     navThumb.animate().cancel();
-                    navThumb.setScaleX(1.06f);
-                    navThumb.setScaleY(1.06f);
+                    navThumb.setScaleX(1.12f);
+                    navThumb.setScaleY(1.12f);
                     navThumb.setTranslationX(thumbX(e.getX()));
                 }
                 return true;
             case android.view.MotionEvent.ACTION_UP:
             case android.view.MotionEvent.ACTION_CANCEL: {
+                int t;
+                if (navDragging) {
+                    t = Math.round(navP);
+                } else {
+                    float p = navItemW <= 0 ? 0f : (e.getX() - navItemW / 2f) / navItemW;
+                    t = Math.round(Math.max(0f, Math.min(navItems.size() - 1, p)));
+                }
                 navDragging = false;
-                int t = Math.round(navP);
+                navMoved = false;
                 t = Math.max(0, Math.min(navItems.size() - 1, t));
                 boolean changed = t != tab;
                 tab = t;
                 lastTab = t;
-                if (changed) render();
+                if (changed) render();          // render -> updateNav 会带动画挪过去
                 else settleThumb();
                 return true;
             }
