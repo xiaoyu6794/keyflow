@@ -123,11 +123,20 @@ public final class Ui {
     }
 
     /** 液态玻璃：上浅下深的半透明白 + 细高光边。 */
+    /** 页面背景：淡紫渐变，卡片半透明叠在上面才有"玻璃"的感觉。 */
+    public static GradientDrawable bg(Context c) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0xFF16161B, 0xFF0C0C10, 0xFF121216}
+                        : new int[]{0xFFF7F5FE, 0xFFE7E4F5, 0xFFF1EFFB});
+        g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+        return g;
+    }
+
     public static GradientDrawable glass(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xF219191E, 0xF216161A} : new int[]{0xFAFFFFFF, 0xE6F3F1FA});
+                dark ? new int[]{0xD91D1D23, 0xC014141A} : new int[]{0xE6FFFFFF, 0xC7F6F4FD});
         g.setCornerRadius(dp(c, radiusDp));
-        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x12FFFFFF : 0x99FFFFFF);
+        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x1FFFFFFF : 0xE6FFFFFF);
         return g;
     }
 
@@ -148,7 +157,7 @@ public final class Ui {
 
     public static LinearLayout card(Context c) {
         LinearLayout v = col(c);
-        v.setBackground(glass(c, 18));
+        v.setBackground(glass(c, 22));
         v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
         return v;
     }

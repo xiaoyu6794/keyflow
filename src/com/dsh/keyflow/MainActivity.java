@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
 
     private View buildRoot() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackground(Ui.bg(this));
 
         ScrollView sc = new ScrollView(this);
         sc.setFillViewport(true);
@@ -138,7 +138,9 @@ public class MainActivity extends Activity {
         bar.setBackground(Ui.glass(this, 24));
         bar.setElevation(Ui.dp(this, 10));
         navThumb = new View(this);
-        navThumb.setBackground(Ui.glassThumb(this, 20));
+        navThumb.setBackground(Ui.dark
+                ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
+                : Ui.round(0x66BFC3CC, 20, this, 0x99FFFFFF, 2));
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(Ui.dp(this, 80), -1);
         tlp.setMargins(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
         bar.addView(navThumb, tlp);

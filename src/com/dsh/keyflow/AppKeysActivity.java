@@ -47,7 +47,7 @@ public class AppKeysActivity extends ZoomActivity {
 
     private View build() {
         LinearLayout root = Ui.col(this);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackground(Ui.bg(this));
         root.setFitsSystemWindows(true);
         root.addView(topBar());
 

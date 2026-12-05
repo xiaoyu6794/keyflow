@@ -71,7 +71,7 @@ public class DiagActivity extends ZoomActivity {
 
     private View build() {
         LinearLayout root = Ui.col(this);
-        root.setBackgroundColor(Ui.BG);
+        root.setBackground(Ui.bg(this));
         root.setFitsSystemWindows(true);
 
         LinearLayout bar = Ui.row(this);
