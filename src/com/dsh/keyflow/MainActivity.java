@@ -71,7 +71,7 @@ public class MainActivity extends Activity {
         if (OverlayService.I == null && Cfg.overlayOn(this)) {
             Cfg.setBool(this, "overlay_on", false);
         }
-        if (OverlayService.I == null && Cfg.sp(this).getBoolean("svc_warn", true) && !warnedOnce) {
+        if (!a11yOn() && Cfg.sp(this).getBoolean("svc_warn", true) && !warnedOnce) {
             warnedOnce = true;
             Notif.toast(this, "无障碍服务没开启，键位不会生效");
         }
@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean lastOv = false;
-    private boolean warnedOnce = false;
+    private static boolean warnedOnce = false;
     private final Runnable ovRefresh = new Runnable() {
         @Override public void run() { render(); }
     };
@@ -217,6 +217,11 @@ public class MainActivity extends Activity {
                 }
             });
         }
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration cfg) {
+        super.onConfigurationChanged(cfg);
+        recreate();
     }
 
     private void render() {
@@ -891,6 +896,24 @@ public class MainActivity extends Activity {
 
         content.addView(Ui.section(this, "外观"));
         LinearLayout look = Ui.card(this);
+        LinearLayout arow2 = Ui.row(this);
+        LinearLayout acol2 = Ui.col(this);
+        acol2.addView(Ui.text(this, "页面动画", 13.5f, Ui.INK, true));
+        TextView asub2 = Ui.text(this, Cfg.sp(this).getBoolean("anim_slide", false) ? "从右侧滑入" : "渐隐", 10, Ui.FAINT, false);
+        asub2.setPadding(0, Ui.dp(this, 2), 0, 0);
+        acol2.addView(asub2);
+        arow2.addView(acol2, new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView aw = Ui.text(this, "切换", 12.5f, Ui.ACCENT, true);
+        arow2.addView(aw);
+        arow2.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean slide = !Cfg.sp(MainActivity.this).getBoolean("anim_slide", false);
+                Cfg.setBool(MainActivity.this, "anim_slide", slide);
+                asub2.setText(slide ? "从右侧滑入" : "渐隐");
+            }
+        });
+        look.addView(divider());
+        look.addView(arow2);
         LinearLayout lrow = Ui.row(this);
         LinearLayout lcol = Ui.col(this);
         lcol.addView(Ui.text(this, "暗色模式", 13.5f, Ui.INK, true));
@@ -909,7 +932,23 @@ public class MainActivity extends Activity {
         });
         lrow.addView(lsw);
         look.addView(lrow);
-        content.addView(look);
+                LinearLayout animRow = Ui.row(this);
+        animRow.setPadding(0, Ui.dp(this, 12), 0, 0);
+        animRow.addView(Ui.text(this, "页面动画", 13.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView anFade = Ui.text(this, "渐隐", 12, Ui.ACCENT, true);
+        final TextView anSlide = Ui.text(this, "滑入", 12, Ui.SUB, true);
+        anFade.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        anSlide.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        animRow.addView(anFade);
+        animRow.addView(anSlide);
+        anFade.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { Cfg.sp(MainActivity.this).edit().putString("anim", "fade").apply(); anFade.setTextColor(Ui.ACCENT); anSlide.setTextColor(Ui.SUB); }
+        });
+        anSlide.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { Cfg.sp(MainActivity.this).edit().putString("anim", "slide").apply(); anSlide.setTextColor(Ui.ACCENT); anFade.setTextColor(Ui.SUB); }
+        });
+        look.addView(animRow);
+content.addView(look);
 
         content.addView(Ui.section(this, "时序"));
         LinearLayout tim = Ui.card(this);
