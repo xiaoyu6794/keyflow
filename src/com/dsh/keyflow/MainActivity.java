@@ -403,6 +403,10 @@ public class MainActivity extends Activity {
                 }
             }
         }
+        for (String k : Cfg.knownPkgs(this)) {
+            if (k.equals(getPackageName())) continue;
+            if (!groups.containsKey(k)) groups.put(k, new ArrayList<MapItem>());
+        }
         final List<String> order = new ArrayList<>(groups.keySet());
         Collections.sort(order, new Comparator<String>() {
             @Override public int compare(String a, String b) {
@@ -522,6 +526,7 @@ public class MainActivity extends Activity {
                                     if (Cfg.inPkg(all.get(i), pkg)) all.remove(i);
                                 }
                                 Cfg.saveItems(MainActivity.this, all);
+                                Cfg.removeKnown(MainActivity.this, pkg);
                                 if (MapService.I != null) MapService.I.reload();
                                 render();
                             }

@@ -282,13 +282,10 @@ public class MapService extends AccessibilityService {
     private boolean hasConfig(String pkg) {
         if (pkg == null || pkg.length() == 0) return false;
         for (MapItem m : items) {
-            if (m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) {
-                if (m.matches(pkg)) return true;
-                continue;
-            }
             if (m.matches(pkg)) return true;
         }
-        return false;
+        // 刚点「添加键位」跳过去、还没放键位的应用也算已配置，否则前台会一直认成键流
+        return Cfg.knownPkgs(this).contains(pkg);
     }
 
     /** 只认"有配置的应用"：输入法、游戏助手、系统弹窗都不改变当前应用。 */

@@ -228,6 +228,7 @@ public class AppPickerActivity extends ZoomActivity {
             return;
         }
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Cfg.addKnown(this, pkg);   // 还没放键位也先登记成「已配置」，前台才认得出
         try {
             OverlayService.start(this);
         } catch (Throwable ignored) {}

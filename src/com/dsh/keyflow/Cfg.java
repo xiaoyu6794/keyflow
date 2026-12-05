@@ -121,6 +121,55 @@ public final class Cfg {
     private static String lk(String pkg) { return "ly_" + (pkg == null ? "" : pkg); }
     private static String lak(String pkg) { return "lya_" + (pkg == null ? "" : pkg); }
 
+    private static final String KNOWN = "known_pkgs";
+
+    /** 配置过的应用（哪怕还没放键位）。前台识别也认它。 */
+    public static List<String> knownPkgs(Context c) {
+        ArrayList<String> out = new ArrayList<>();
+        String s = sp(c).getString(KNOWN, "");
+        if (s == null) return out;
+        for (String p : s.split(",")) {
+            String t = p.trim();
+            if (t.length() > 0 && !out.contains(t)) out.add(t);
+        }
+        return out;
+    }
+
+    public static void addKnown(Context c, String pkg) {
+        if (pkg == null || pkg.trim().length() == 0) return;
+        String p = pkg.trim();
+        if (p.equals(c.getPackageName())) return;
+        List<String> ks = knownPkgs(c);
+        if (ks.contains(p)) return;
+        ks.add(p);
+        StringBuilder b = new StringBuilder();
+        for (String s : ks) {
+            if (b.length() > 0) b.append(',');
+            b.append(s);
+        }
+        sp(c).edit().putString(KNOWN, b.toString()).apply();
+    }
+
+    public static void removeKnown(Context c, String pkg) {
+        if (pkg == null || pkg.length() == 0) return;
+        List<String> ks = knownPkgs(c);
+        if (!ks.remove(pkg.trim())) return;
+        StringBuilder b = new StringBuilder();
+        for (String s : ks) {
+            if (b.length() > 0) b.append(',');
+            b.append(s);
+        }
+        sp(c).edit().putString(KNOWN, b.toString()).apply();
+    }
+
+    /** 认前台用：这个包名算不算「已配置」——登记过，或者已经有键位。 */
+    public static boolean hasConfig(Context c, String pkg) {
+        if (pkg == null || pkg.length() == 0) return false;
+        if (knownPkgs(c).contains(pkg)) return true;
+        for (MapItem m : items(c)) if (m.matches(pkg)) return true;
+        return false;
+    }
+
     public static boolean inPkg(MapItem m, String pkg) {
         String p = m.pkgs == null ? "" : m.pkgs.trim();
         if (pkg == null || pkg.length() == 0) return p.length() == 0;

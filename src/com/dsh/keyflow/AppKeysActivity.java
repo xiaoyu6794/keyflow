@@ -102,6 +102,7 @@ public class AppKeysActivity extends ZoomActivity {
                                     if (Cfg.inPkg(all.get(i), pkg)) all.remove(i);
                                 }
                                 Cfg.saveItems(AppKeysActivity.this, all);
+                                Cfg.removeKnown(AppKeysActivity.this, pkg);
                                 if (MapService.I != null) MapService.I.reload();
                                 fill();
                                 Notif.toast(AppKeysActivity.this, "已清空");

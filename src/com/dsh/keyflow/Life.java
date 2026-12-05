@@ -51,11 +51,9 @@ public final class Life {
         Diag.add("打开已配置的应用，自动开启悬浮窗");
     }
 
-    /** 这个包名有没有键位配置。 */
+    /** 这个包名有没有配置（登记过或已放键位）。 */
     public static boolean configured(Context c, String pkg) {
-        if (pkg == null || pkg.length() == 0) return false;
-        for (MapItem m : Cfg.items(c)) if (m.matches(pkg)) return true;
-        return false;
+        return Cfg.hasConfig(c, pkg);
     }
 
     /** 能不能自动开：开关打开、有悬浮窗权限、这个应用确实配置过。 */

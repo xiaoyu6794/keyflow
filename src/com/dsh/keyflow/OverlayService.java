@@ -811,6 +811,10 @@ public class OverlayService extends Service {
             Integer c = apps.get(p);
             apps.put(p, c == null ? 1 : c + 1);
         }
+        for (String k : Cfg.knownPkgs(this)) {
+            if (k.equals(getPackageName())) continue;
+            if (!apps.containsKey(k)) apps.put(k, 0);
+        }
         if (apps.isEmpty()) {
             TextView empty = label("还没有配置过键位", 12, 0xFF8A8A98, false);
             empty.setPadding(dp(4), dp(8), 0, dp(8));
