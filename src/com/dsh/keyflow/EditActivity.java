@@ -261,7 +261,7 @@ public class EditActivity extends ZoomActivity {
         jRow.setPadding(0, Ui.dp(this, 12), 0, 0);
         LinearLayout jCol = Ui.col(this);
         jCol.addView(Ui.text(this, "自动偏移", 13, Ui.INK, true));
-        TextView js = Ui.text(this, "每次按下在设定范围内随机落点，避免游戏靠固定坐标判断外设", 10, Ui.FAINT, false);
+        TextView js = Ui.text(this, "每次按下时在设定范围内随机落点", 10, Ui.FAINT, false);
         js.setLineSpacing(Ui.dp(this, 2), 1f);
         js.setPadding(0, Ui.dp(this, 2), 0, 0);
         jCol.addView(js);
@@ -414,6 +414,9 @@ public class EditActivity extends ZoomActivity {
                 Notif.toast(EditActivity.this, item.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
             }
         });
+        TextView switchTip = Ui.text(this, "点击可切换滑动模式", 9.5f, Ui.FAINT, false);
+        switchTip.setPadding(0, 0, Ui.dp(this, 6), 0);
+        vhead.addView(switchTip);
         vhead.addView(viewModeBar);
         card.addView(vhead);
         TextView s = Ui.text(this, "用方向键模拟一根手指从视野中心往外移。平滑：按住越久滑得越远；间隔：点一下滑固定一段，长按也只算一次。方向键不用定位。", 10.5f, Ui.FAINT, false);

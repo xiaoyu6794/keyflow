@@ -37,6 +37,7 @@ public class AppPickerActivity extends ZoomActivity {
         String pkg;
         String name;
         Drawable icon;
+        ApplicationInfo ai;
     }
 
     private final List<App> all = new ArrayList<>();
@@ -44,6 +45,7 @@ public class AppPickerActivity extends ZoomActivity {
     private final Set<String> sel = new HashSet<>();
     private AppAdapter adapter;
     private TextView count;
+    private TextView loading;
     private String query = "";
     private boolean single;
 
@@ -57,11 +59,30 @@ public class AppPickerActivity extends ZoomActivity {
         if (init != null) {
             for (String s : init.split(",")) if (s.trim().length() > 0) sel.add(s.trim());
         }
-        load();
+        // 先把页面显示出来，应用列表在后台线程读，避免点进来先白屏等好几秒
         setContentView(build());
+        loadAsync();
     }
 
-    private void load() {
+    private void loadAsync() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final List<App> list = queryApps();
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        all.clear();
+                        all.addAll(list);
+                        if (loading != null) loading.setVisibility(View.GONE);
+                        filter(query);
+                        if (list.isEmpty()) Notif.toast(AppPickerActivity.this, "没读到应用列表");
+                    }
+                });
+            }
+        }, "app-list").start();
+    }
+
+    private List<App> queryApps() {
+        List<App> out = new ArrayList<>();
         PackageManager pm = getPackageManager();
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> list = pm.queryIntentActivities(i, 0);
@@ -75,15 +96,15 @@ public class AppPickerActivity extends ZoomActivity {
                 ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
                 App a = new App();
                 a.pkg = pkg;
+                a.ai = ai;
                 a.name = pm.getApplicationLabel(ai).toString();
-                a.icon = pm.getApplicationIcon(ai);
-                all.add(a);
+                out.add(a);   // 图标不在这里读，等滚动到那一行再读
             } catch (Throwable ignored) {}
         }
-        Collections.sort(all, new Comparator<App>() {
+        Collections.sort(out, new Comparator<App>() {
             @Override public int compare(App a, App b) { return a.name.compareToIgnoreCase(b.name); }
         });
-        filter("");
+        return out;
     }
 
     private void filter(String q) {
@@ -132,6 +153,10 @@ public class AppPickerActivity extends ZoomActivity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { filter(s.toString()); }
             @Override public void afterTextChanged(Editable s) {}
         });
+
+        loading = Ui.text(this, "正在读取应用列表…", 11.5f, Ui.FAINT, false);
+        loading.setPadding(Ui.dp(this, 22), 0, Ui.dp(this, 22), Ui.dp(this, 8));
+        root.addView(loading);
 
         ListView lv = new ListView(this);
         lv.setDivider(null);
@@ -235,7 +260,10 @@ public class AppPickerActivity extends ZoomActivity {
             row.removeAllViews();
             App a = shown.get(pos);
             ImageView iv = new ImageView(AppPickerActivity.this);
-            iv.setImageDrawable(a.icon);
+            if (a.icon == null && a.ai != null) {
+                try { a.icon = getPackageManager().getApplicationIcon(a.ai); } catch (Throwable ignored) {}
+            }
+            if (a.icon != null) iv.setImageDrawable(a.icon);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(AppPickerActivity.this, 38), Ui.dp(AppPickerActivity.this, 38));
             row.addView(iv, ilp);
             LinearLayout mid = Ui.col(AppPickerActivity.this);

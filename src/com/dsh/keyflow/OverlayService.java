@@ -2921,6 +2921,23 @@ public class OverlayService extends Service {
             canvas.drawLine(cx, 0, cx, h, p);
             canvas.drawLine(0, cy, w, cy, p);
 
+            // 自动偏移开着时，把范围画出来（琥珀色和主题色区分），半径就是实际随机范围
+            if (item != null && item.jitter > 0) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x26FFB300);
+                canvas.drawCircle(cx, cy, item.jitter, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.5f * d);
+                p.setColor(0xD9FFB300);
+                canvas.drawCircle(cx, cy, item.jitter, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFFB300);
+                p.setTextSize(11 * d);
+                p.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText("±" + item.jitter + " px", cx, cy - item.jitter - 6 * d, p);
+                p.setTextAlign(Paint.Align.LEFT);
+            }
+            p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(2f * d);
             p.setColor(0xCCFFFFFF);
             canvas.drawCircle(cx, cy, 22 * d, p);
