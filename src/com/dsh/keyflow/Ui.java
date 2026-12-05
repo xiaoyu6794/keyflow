@@ -135,11 +135,11 @@ public final class Ui {
     public static android.graphics.drawable.Drawable glassThumb(Context c, float radiusDp) {
         int r = dp(c, radiusDp);
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0x40FFFFFF, 0x1AFFFFFF} : new int[]{0xEBDDE2F6, 0xD1C0C8E6});
+                dark ? new int[]{0x40FFFFFF, 0x1AFFFFFF} : new int[]{0x99BFC3CC, 0x66A9AFC2});
         base.setCornerRadius(r);
-        base.setStroke(Math.max(1, dp(c, 1)), dark ? 0x4DFFFFFF : 0xF2FFFFFF);
+        base.setStroke(Math.max(1, dp(c, 1)), dark ? 0x4DFFFFFF : 0xCCFFFFFF);
         GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x4DFFFFFF, 0x00FFFFFF, dark ? 0x24000000 : 0x1A000000});
+                new int[]{0x59FFFFFF, 0x00FFFFFF, dark ? 0x24000000 : 0x1A000000});
         sheen.setCornerRadius(r);
         android.graphics.drawable.LayerDrawable ld =
                 new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, sheen});

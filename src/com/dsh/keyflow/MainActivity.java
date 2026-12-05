@@ -1029,25 +1029,25 @@ public class MainActivity extends Activity {
         LinearLayout animRow = Ui.row(this);
         animRow.setPadding(0, Ui.dp(this, 12), 0, 0);
         animRow.addView(Ui.text(this, "页面动画", 13.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        String curAnim = Cfg.sp(this).getString("anim", "fade");
-        final TextView anFade = animChip("渐隐", "fade".equals(curAnim));
-        final TextView anSlide = animChip("滑入", "slide".equals(curAnim));
-        final TextView anZoom = animChip("缩放", "zoom".equals(curAnim));
+        boolean isSlide = "slide".equals(Cfg.sp(this).getString("anim", "fade"));
+        final TextView anFade = animChip("渐隐", !isSlide);
+        final TextView anSlide = animChip("滑入", isSlide);
         animRow.addView(anFade);
         animRow.addView(anSlide);
-        animRow.addView(anZoom);
-        View.OnClickListener pick = new View.OnClickListener() {
+        anFade.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                String mode = v == anFade ? "fade" : (v == anSlide ? "slide" : "zoom");
-                Cfg.sp(MainActivity.this).edit().putString("anim", mode).apply();
-                anFade.setTextColor(v == anFade ? Ui.ACCENT : Ui.SUB);
-                anSlide.setTextColor(v == anSlide ? Ui.ACCENT : Ui.SUB);
-                anZoom.setTextColor(v == anZoom ? Ui.ACCENT : Ui.SUB);
+                Cfg.sp(MainActivity.this).edit().putString("anim", "fade").apply();
+                anFade.setTextColor(Ui.ACCENT);
+                anSlide.setTextColor(Ui.SUB);
             }
-        };
-        anFade.setOnClickListener(pick);
-        anSlide.setOnClickListener(pick);
-        anZoom.setOnClickListener(pick);
+        });
+        anSlide.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Cfg.sp(MainActivity.this).edit().putString("anim", "slide").apply();
+                anSlide.setTextColor(Ui.ACCENT);
+                anFade.setTextColor(Ui.SUB);
+            }
+        });
         look.addView(animRow);
         look.addView(divider());
         LinearLayout crow = Ui.row(this);

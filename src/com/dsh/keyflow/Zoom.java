@@ -29,8 +29,9 @@ public final class Zoom {
 
     private static WeakReference<Activity> dimmed = new WeakReference<Activity>(null);
 
+    /** 缩放转场暂时停用（等 Flutter 那边定稿后再照搬）。 */
     static boolean mode(Activity a) {
-        return "zoom".equals(Cfg.sp(a).getString("anim", "fade"));
+        return false;
     }
 
     private static int dp(Activity a, float v) {
