@@ -2,6 +2,7 @@ package com.dsh.keyflow;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.provider.Settings;
 
 /** App 前后台 + 「打开配置过的应用就自动开悬浮窗」。 */
@@ -34,12 +35,20 @@ public final class Life {
         if (!autoAssist(c, pkg)) return;
         try {
             OverlayService.start(c);
-            Cfg.setBool(c, "overlay_on", true);
-            Cfg.setBool(c, "overlay_auto", true);
-            Diag.add("打开已配置的应用，自动开启悬浮窗");
         } catch (Throwable t) {
-            Diag.add("自动开启悬浮窗失败 " + t);
+            // Android 12+ 后台起前台服务可能被拒，退一步试普通 startService
+            Diag.add("自动开启失败(前台服务) " + t);
+            try {
+                c.startService(new Intent(c, OverlayService.class)
+                        .setAction(OverlayService.ACTION_START));
+            } catch (Throwable t2) {
+                Diag.add("自动开启失败(普通服务) " + t2);
+                return;
+            }
         }
+        Cfg.setBool(c, "overlay_on", true);
+        Cfg.setBool(c, "overlay_auto", true);
+        Diag.add("打开已配置的应用，自动开启悬浮窗");
     }
 
     /** 这个包名有没有键位配置。 */
