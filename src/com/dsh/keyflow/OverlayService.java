@@ -524,17 +524,20 @@ public class OverlayService extends Service {
         }
 
         final Switch swView = new Switch(this);
-        swView.setChecked(Cfg.showMarkers(this));
         Ui.tintSwitch(swView);
+        swView.setChecked(Cfg.showMarkers(this));
+        swView.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                Cfg.setBool(OverlayService.this, "markers", checked);
+                Cfg.setBool(OverlayService.this, "auto_hide", !checked);
+                refreshMarkers();
+            }
+        });
         LinearLayout swRow = actionRow("◉", "显示键位点", "在屏幕上标出已定位的键位", null);
         swRow.addView(swView, new LinearLayout.LayoutParams(-2, -2));
         swRow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 swView.setChecked(!swView.isChecked());
-                Cfg.setBool(OverlayService.this, "markers", swView.isChecked());
-                Cfg.setBool(OverlayService.this, "marker_lock", swView.isChecked());
-                if (swView.isChecked()) Cfg.setBool(OverlayService.this, "auto_hide", false);
-                refreshMarkers();
             }
         });
         card.addView(swRow);
@@ -1122,11 +1125,13 @@ public class OverlayService extends Service {
         if (!Cfg.showMarkers(this)) return;
         if (cross != null) return;
         String fg = MapService.fgStatic();
-        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return;
+        // 在键流自己界面（或拿不到前台应用）时，把所有已定位的键位点都画出来；
+        // 在别的应用里只画属于那个应用的键位。
+        boolean all = fg == null || fg.length() == 0 || fg.equals(getPackageName());
         for (MapItem m : Cfg.items(this)) {
             if (m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
             if (!m.positioned()) continue;
-            if (!Cfg.active(m, this, fg)) continue;
+            if (!all && !Cfg.active(m, this, fg)) continue;
             addMarker(m);
         }
     }

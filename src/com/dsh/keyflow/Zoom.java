@@ -16,8 +16,9 @@ import android.view.animation.DecelerateInterpolator;
 public final class Zoom {
     private Zoom() {}
 
+    /** 缩放转场暂时停用（效果不达标，等找到合适的做法再说）。 */
     static boolean mode(Activity a) {
-        return "zoom".equals(Cfg.sp(a).getString("anim", "fade"));
+        return false;
     }
 
     /** 从横条展开。横条拿不到位置时退回普通渐隐。 */
