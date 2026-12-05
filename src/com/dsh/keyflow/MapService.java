@@ -793,9 +793,20 @@ public class MapService extends AccessibilityService {
         int x = it.x + Cfg.offsetX(this) + it.ox;
         int y = it.y + Cfg.offsetY(this) + it.oy;
         if (it.isSwipe()) {
-            int sx = it.sx + Cfg.offsetX(this) + it.ox;
-            int sy = it.sy + Cfg.offsetY(this) + it.oy;
-            inj.swipe(sx, sy, x, y, 130);
+            final int sx = it.sx + Cfg.offsetX(this) + it.ox;
+            final int sy = it.sy + Cfg.offsetY(this) + it.oy;
+            if (it.mode == MapItem.MODE_DRAG) {
+                // 拖动：先等设定好的延迟，再滑到终点
+                final int dur = Math.max(80, it.dragMs);
+                final int tx = x, ty = y;
+                h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (inj != null) inj.swipe(sx, sy, tx, ty, dur);
+                    }
+                }, Math.max(0, it.dragDelay));
+            } else {
+                inj.swipe(sx, sy, x, y, 130);
+            }
             return;
         }
         if (it.mode == MapItem.MODE_TAP) {

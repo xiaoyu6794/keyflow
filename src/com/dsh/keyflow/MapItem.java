@@ -7,6 +7,7 @@ public class MapItem {
     public static final int MODE_TAP = 0;
     public static final int MODE_HOLD = 1;
     public static final int MODE_REPEAT = 2;
+    public static final int MODE_DRAG = 3;
     public static final int KIND_KEY = 0;
     public static final int KIND_JOY = 1;
     public static final int KIND_WHEEL = 2;
@@ -35,6 +36,10 @@ public class MapItem {
     /** 鼠标滑动灵敏度（百分比）。 */
     public int vsens = 100;
     public int repeatMs = 90;
+    /** 拖动：按下后多久才开始滑到终点（ms）。 */
+    public int dragDelay = 120;
+    /** 拖动：从起点滑到终点用多久（ms）。 */
+    public int dragMs = 220;
     public int ox = 0, oy = 0;
     public int screenW = 0, screenH = 0;
     public String pkgs = "";
@@ -126,6 +131,8 @@ public class MapItem {
             o.put("kl", kl);
             o.put("kr", kr);
             o.put("rep", repeatMs);
+            o.put("dd", dragDelay);
+            o.put("dm", dragMs);
             o.put("ox", ox);
             o.put("oy", oy);
             o.put("sw", screenW);
@@ -165,6 +172,8 @@ public class MapItem {
             m.kl = o.optInt("kl", -1);
             m.kr = o.optInt("kr", -1);
             m.repeatMs = o.optInt("rep", 90);
+            m.dragDelay = Math.max(0, Math.min(2000, o.optInt("dd", 120)));
+            m.dragMs = Math.max(80, Math.min(1200, o.optInt("dm", 220)));
             m.ox = o.optInt("ox", 0);
             m.oy = o.optInt("oy", 0);
             m.screenW = o.optInt("sw", 0);

@@ -63,6 +63,7 @@ public final class Keys {
         switch (mode) {
             case MapItem.MODE_HOLD: return "按住";
             case MapItem.MODE_REPEAT: return "连点";
+            case MapItem.MODE_DRAG: return "拖动";
             default: return "点击";
         }
     }

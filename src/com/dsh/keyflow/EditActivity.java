@@ -30,12 +30,14 @@ public class EditActivity extends ZoomActivity {
     private MapItem item;
     private boolean isNew;
     private int mode;
-    private final TextView[] chips = new TextView[3];
+    private final TextView[] chips = new TextView[4];
     private TextView keyText;
     private TextView posText;
     private TextView targetText;
     private TextView repeatValue;
     private LinearLayout repeatBox;
+    private TextView dragValue;
+    private LinearLayout dragBox;
     private int repeatMs;
     private int ox, oy;
     private int dir;
@@ -129,6 +131,7 @@ public class EditActivity extends ZoomActivity {
             content.addView(Ui.section(this, "摇杆方向"));
             content.addView(dirCard());
             content.addView(repeatCard());
+            content.addView(dragCard());
         }
 
         content.addView(Ui.section(this, "范围"));
@@ -214,8 +217,8 @@ public class EditActivity extends ZoomActivity {
     private View modeCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
-        String[] names = {"点击", "按住", "连点"};
-        for (int i = 0; i < 3; i++) {
+        String[] names = {"点击", "按住", "连点", "拖动"};
+        for (int i = 0; i < 4; i++) {
             final int m = i;
             TextView c = Ui.text(this, names[i], 13, Ui.SUB, true);
             c.setGravity(Gravity.CENTER);
@@ -803,6 +806,43 @@ public class EditActivity extends ZoomActivity {
         return card;
     }
 
+    /** 拖动：按下后多久才开始滑到终点。 */
+    private View dragCard() {
+        dragBox = Ui.card(this);
+        dragBox.setVisibility(mode == MapItem.MODE_DRAG ? View.VISIBLE : View.GONE);
+        LinearLayout row = Ui.row(this);
+        row.addView(Ui.text(this, "点击后延迟", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView minus = smallBtn("−");
+        dragValue = Ui.text(this, "", 13, Ui.SUB, true);
+        dragValue.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+        TextView plus = smallBtn("＋");
+        row.addView(minus);
+        row.addView(dragValue);
+        row.addView(plus);
+        dragBox.addView(row);
+        minus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.dragDelay = Math.max(0, item.dragDelay - 20);
+                updateDrag();
+            }
+        });
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.dragDelay = Math.min(2000, item.dragDelay + 20);
+                updateDrag();
+            }
+        });
+        TextView s = Ui.text(this, "按下这个键后，先等这么久，再从起点滑到终点（起点/终点在下面「位置」里定）。", 10, Ui.FAINT, false);
+        s.setLineSpacing(Ui.dp(this, 3), 1f);
+        s.setPadding(0, Ui.dp(this, 6), 0, 0);
+        dragBox.addView(s);
+        return dragBox;
+    }
+
+    private void updateDrag() {
+        if (dragValue != null) dragValue.setText(item.dragDelay + " ms");
+    }
+
     private View repeatCard() {
         repeatBox = Ui.card(this);
         repeatBox.setVisibility(View.GONE);
@@ -870,15 +910,16 @@ public class EditActivity extends ZoomActivity {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
+        final boolean drag = mode == MapItem.MODE_DRAG;
         String posTitle = kind == MapItem.KIND_WHEEL ? "轮盘中心"
                 : (kind == MapItem.KIND_VIEW ? "视野中心"
-                : (kind == MapItem.KIND_JOY ? "圆心位置" : "屏幕位置"));
+                : (kind == MapItem.KIND_JOY ? "圆心位置" : (drag ? "起点 / 终点" : "屏幕位置")));
         col.addView(Ui.text(this, posTitle, 13, Ui.INK, true));
         posText = Ui.text(this, "", 10.5f, Ui.SUB, false);
         posText.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(posText);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView go = Ui.text(this, "去定位", 12.5f, Color.WHITE, true);
+        TextView go = Ui.text(this, drag ? "定位起点" : "去定位", 12.5f, Color.WHITE, true);
         go.setGravity(Gravity.CENTER);
         go.setBackground(Ui.ripple(this, Ui.round(Ui.ACCENT, 11, this, 0, 0)));
         go.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
@@ -965,6 +1006,7 @@ public class EditActivity extends ZoomActivity {
         updateMode();
         updateDir();
         updateRepeat();
+        updateDrag();
         updateTarget();
         updatePos();
         updateFine();
@@ -981,7 +1023,7 @@ public class EditActivity extends ZoomActivity {
     private void updateMode() {
         if (chips[0] == null) return;
         if (dir > 0) mode = MapItem.MODE_HOLD;
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < chips.length; i++) {
             boolean on = i == mode;
             chips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
             chips[i].setBackground(Ui.round(on ? Ui.ACCENT : Ui.LAV, 12, this, 0, 0));
@@ -990,9 +1032,11 @@ public class EditActivity extends ZoomActivity {
         if (desc != null) {
             if (mode == MapItem.MODE_TAP) desc.setText("点击：按下时发一次短按（" + Cfg.tapMs(this) + "ms），松开不再动作。适合开火、跳。");
             else if (mode == MapItem.MODE_REPEAT) desc.setText("连点：按住期间按固定间隔连续点击，松开立刻停。适合连续射击。");
+            else if (mode == MapItem.MODE_DRAG) desc.setText("拖动：按一下，等设定的延迟后从起点滑到终点再抬起。适合拖技能、翻页、滑动视角。");
             else desc.setText("按住：按下 = 手指按住屏幕，松开 = 立刻抬起。适合移动、瞄准、技能蓄力。");
         }
         if (repeatBox != null) repeatBox.setVisibility(mode == MapItem.MODE_REPEAT ? View.VISIBLE : View.GONE);
+        if (dragBox != null) dragBox.setVisibility(mode == MapItem.MODE_DRAG ? View.VISIBLE : View.GONE);
     }
 
     private void updateRepeat() {
@@ -1016,6 +1060,24 @@ public class EditActivity extends ZoomActivity {
 
     private void updatePos() {
         if (posText == null) return;
+        if (mode == MapItem.MODE_DRAG) {
+            boolean hasS = item.sx >= 0 && item.sy >= 0;
+            boolean hasE = item.positioned();
+            if (hasS && hasE) {
+                posText.setText("起 " + item.sx + "," + item.sy + "  →  终 " + item.x + "," + item.y);
+                posText.setTextColor(Ui.SUB);
+            } else if (hasS) {
+                posText.setText("起点 " + item.sx + "," + item.sy + " · 还差终点");
+                posText.setTextColor(Ui.AMBER);
+            } else if (hasE) {
+                posText.setText("终点 " + item.x + "," + item.y + " · 还差起点");
+                posText.setTextColor(Ui.AMBER);
+            } else {
+                posText.setText("还没定位：先定起点（起），再定终点（终）");
+                posText.setTextColor(Ui.AMBER);
+            }
+            return;
+        }
         if (item.positioned()) {
             posText.setText(item.x + ", " + item.y + " px");
             posText.setTextColor(Ui.SUB);
@@ -1072,7 +1134,8 @@ public class EditActivity extends ZoomActivity {
                         OverlayService.start(this);
                         Cfg.setBool(this, "overlay_on", true);
                     }
-                    OverlayService.position(this, item.id, 1600);
+                    OverlayService.position(this, item.id, 1600,
+                            mode == MapItem.MODE_DRAG ? 1 : 0);
                     startActivity(launch);
                     finish();
                     return;

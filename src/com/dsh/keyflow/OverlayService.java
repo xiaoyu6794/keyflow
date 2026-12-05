@@ -112,10 +112,16 @@ public class OverlayService extends Service {
     }
 
     public static void position(Context c, int id, long delayMs) {
+        position(c, id, delayMs, 0);
+    }
+
+    /** mode：0 普通；1 拖动起点；2 拖动终点。 */
+    public static void position(Context c, int id, long delayMs, int mode) {
         Intent i = new Intent(c, OverlayService.class)
                 .setAction(ACTION_POSITION)
                 .putExtra("id", id)
-                .putExtra("delay", delayMs);
+                .putExtra("delay", delayMs)
+                .putExtra("mode", mode);
         try {
             if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
             else c.startService(i);
@@ -159,9 +165,10 @@ public class OverlayService extends Service {
         }
         if (ACTION_POSITION.equals(a) && intent != null) {
             final int id = intent.getIntExtra("id", -1);
+            final int pMode = intent.getIntExtra("mode", 0);
             long delay = intent.getLongExtra("delay", 0);
             h.postDelayed(new Runnable() {
-                @Override public void run() { startPositioning(id); }
+                @Override public void run() { startPositioning(id, pMode); }
             }, Math.max(0, delay));
             return START_STICKY;
         }
@@ -1250,6 +1257,8 @@ public class OverlayService extends Service {
         final FrameLayout root = new FrameLayout(this);
         final CrossView cv = new CrossView(this, item);
         crossView = cv;
+        if (posMode == 1) cv.setBadge("起");
+        else if (posMode == 2) cv.setBadge("终");
         root.addView(cv, new FrameLayout.LayoutParams(-1, -1));
 
         // 顶部一行提示，能多小就多小
@@ -1260,14 +1269,15 @@ public class OverlayService extends Service {
         hint.setPadding(dp(12), dp(7), dp(12), dp(7));
         TextView ht = label(item.title(), 12, 0xFFFFFFFF, true);
         String hintText;
+        boolean drag = item.mode == MapItem.MODE_DRAG;
         if (item.kind == MapItem.KIND_JOY) {
             hintText = " · 半径 " + item.radius + "    拖动圆心到游戏摇杆";
         } else if (item.kind == MapItem.KIND_WHEEL) {
             hintText = " · 拖到游戏轮盘中心";
         } else if (posMode == 1) {
-            hintText = " · 滑动起点    拖到滑动开始的位置";
+            hintText = drag ? " · 拖动起点    对准按下的位置" : " · 滑动起点    拖到滑动开始的位置";
         } else if (posMode == 2) {
-            hintText = " · 滑动终点    拖到滑动结束的位置";
+            hintText = drag ? " · 拖动终点    对准滑到的位置" : " · 滑动终点    拖到滑动结束的位置";
         } else {
             hintText = " · " + Keys.modeName(item.mode) + "    拖动屏幕移动准星";
         }
@@ -2339,6 +2349,12 @@ public class OverlayService extends Service {
         private final float d;
         private MoveListener move;
         private boolean laid;
+        private String badge;
+
+        void setBadge(String s) {
+            badge = s;
+            invalidate();
+        }
 
         CrossView(Context c, MapItem it) {
             super(c);
@@ -2386,6 +2402,22 @@ public class OverlayService extends Service {
             }
         }
 
+        private void drawBadge(Canvas canvas) {
+            if (badge == null) return;
+            float by = cy - 54 * d;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor("终".equals(badge) ? 0xF2FF5A5F : 0xF23D5AFE);
+            canvas.drawCircle(cx, by, 15 * d, p);
+            p.setColor(Color.WHITE);
+            p.setTextSize(15 * d);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            float th = -(p.descent() + p.ascent()) / 2f;
+            canvas.drawText(badge, cx, by + th, p);
+            p.setTextAlign(Paint.Align.LEFT);
+            p.setTypeface(android.graphics.Typeface.DEFAULT);
+        }
+
         void nudge(int dx, int dy) {
             cx += dx;
             cy += dy;
@@ -2413,6 +2445,7 @@ public class OverlayService extends Service {
         @Override protected void onDraw(Canvas canvas) {
             int w = getWidth(), h = getHeight();
             canvas.drawColor(0x33000000);
+            drawBadge(canvas);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1f);
             p.setColor(0x803D5AFE);
