@@ -52,7 +52,7 @@ public class DiagActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        Nav.enter(this);
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
@@ -407,5 +407,10 @@ public class DiagActivity extends Activity {
             String s = events.length() == 0 ? "（还没收到触摸）" : events.toString();
             touchLog.setText(s);
         }
+    }
+
+    @Override public void finish() {
+        super.finish();
+        Nav.exit(this);
     }
 }

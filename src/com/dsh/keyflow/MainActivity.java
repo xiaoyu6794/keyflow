@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        
         tab = lastTab;
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);

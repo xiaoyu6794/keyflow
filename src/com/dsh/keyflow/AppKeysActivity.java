@@ -29,7 +29,7 @@ public class AppKeysActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        Nav.enter(this);
         super.onCreate(b);
         String p = getIntent().getStringExtra("pkg");
         pkg = p == null ? "" : p;
@@ -649,5 +649,10 @@ public class AppKeysActivity extends Activity {
                 })
                 .setNegativeButton("取消", null)
                 .show();
+    }
+
+    @Override public void finish() {
+        super.finish();
+        Nav.exit(this);
     }
 }

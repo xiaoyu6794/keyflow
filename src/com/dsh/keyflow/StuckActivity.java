@@ -15,7 +15,7 @@ public class StuckActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        Nav.enter(this);
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
@@ -333,5 +333,10 @@ content.addView(intro);
         });
         card.addView(cfg, new LinearLayout.LayoutParams(-1, Ui.dp(this, 46)));
         return card;
+    }
+
+    @Override public void finish() {
+        super.finish();
+        Nav.exit(this);
     }
 }
