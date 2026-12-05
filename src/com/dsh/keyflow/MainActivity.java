@@ -74,6 +74,9 @@ public class MainActivity extends Activity {
     }
 
     private boolean lastOv = false;
+    private final Runnable ovRefresh = new Runnable() {
+        @Override public void run() { render(); }
+    };
 
     @Override public void onWindowFocusChanged(boolean has) {
         super.onWindowFocusChanged(has);
@@ -714,8 +717,54 @@ public class MainActivity extends Activity {
         col.addView(t);
         col.addView(s);
         top.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        final android.widget.Switch ovSw2 = new android.widget.Switch(this);
+        Ui.tintSwitch(ovSw2);
+        ovSw2.setChecked(Cfg.overlayOn(this) && OverlayService.I != null);
+        top.addView(ovSw2);
+        ovSw2.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                if (on) {
+                    if (!Settings.canDrawOverlays(MainActivity.this)) {
+                        b.setChecked(false);
+                        Notif.toast(MainActivity.this, "先给悬浮窗权限");
+                        try { startActivity(Notif.overlayPermissionIntent(MainActivity.this)); } catch (Throwable ignored) {}
+                        return;
+                    }
+                    OverlayService.start(MainActivity.this);
+                    Cfg.setBool(MainActivity.this, "overlay_on", true);
+                } else {
+                    OverlayService.stop(MainActivity.this);
+                    Cfg.setBool(MainActivity.this, "overlay_on", false);
+                }
+                content.removeCallbacks(ovRefresh);
+                content.postDelayed(ovRefresh, 450);
+            }
+        });
         hero.addView(top);
 
+        final android.widget.Switch ovSw = new android.widget.Switch(this);
+        Ui.tintSwitch(ovSw);
+        ovSw.setChecked(Cfg.overlayOn(this) && OverlayService.I != null);
+        top.addView(ovSw, new LinearLayout.LayoutParams(-2, -2));
+        ovSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                if (on) {
+                    if (!Settings.canDrawOverlays(MainActivity.this)) {
+                        b.setChecked(false);
+                        Notif.toast(MainActivity.this, "先给悬浮窗权限");
+                        try { startActivity(Notif.overlayPermissionIntent(MainActivity.this)); } catch (Throwable ignored) {}
+                        return;
+                    }
+                    OverlayService.start(MainActivity.this);
+                    Cfg.setBool(MainActivity.this, "overlay_on", true);
+                } else {
+                    OverlayService.stop(MainActivity.this);
+                    Cfg.setBool(MainActivity.this, "overlay_on", false);
+                }
+                content.removeCallbacks(ovRefresh);
+                content.postDelayed(ovRefresh, 450);
+            }
+        });
         LinearLayout btnRow = Ui.row(this);
         TextView open = Ui.button(this, Cfg.overlayOn(this) ? "关闭悬浮窗" : "开启悬浮窗", !Cfg.overlayOn(this), 50);
         open.setOnClickListener(new View.OnClickListener() {
@@ -981,6 +1030,10 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { captureReset(); }
         }));
         more.addView(divider());
+        more.addView(moreRow("更新日志", "所有版本改了什么", new View.OnClickListener() {
+            @Override public void onClick(View v) { showChangelog(); }
+        }));
+        more.addView(divider());
         more.addView(moreRow("卡键解决", "对账 / 兜底释放 / 防抖 / 状态转储", new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, StuckActivity.class)); }
         }));
@@ -999,6 +1052,36 @@ public class MainActivity extends Activity {
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, Ui.dp(this, 22), 0, 0);
         content.addView(v);
+    }
+
+    private void showChangelog() {
+        String[] log = new String[]{
+                "v6.4 · 无障碍关闭自动同步开关；鼠标滑动卡片不再提示未设置中心；跳转自动开悬浮窗；暗色就绪卡描边调暗",
+                "v6.3 · 底部按钮改悬浮胶囊，去掉白底",
+                "v6.2 · 添加键位改悬浮胶囊",
+                "v6.1 · 当前应用只认有配置的应用",
+                "v6.0 · 恢复可聚焦接管窗口 + 两道保险",
+                "v5.7 · 防干扰移入键盘滑动模式",
+                "v5.5 · 接管鼠标可取消、隐藏鼠块、过滤系统包",
+                "v5.1 · 视野滑动双模式独立，新增灵敏度",
+                "v4.0 · 面板去掉整屏模糊",
+                "v3.0 · 面板按方案分层、新增防干扰、复位移到更多"
+        };
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 8));
+        for (String line : log) {
+            TextView t = Ui.text(this, line, 12, Ui.SUB, false);
+            t.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
+            t.setLineSpacing(Ui.dp(this, 3), 1f);
+            box.addView(t);
+        }
+        android.widget.ScrollView scv = new android.widget.ScrollView(this);
+        scv.addView(box);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("更新日志")
+                .setView(scv)
+                .setPositiveButton("知道了", null)
+                .show();
     }
 
     private void captureReset() {
