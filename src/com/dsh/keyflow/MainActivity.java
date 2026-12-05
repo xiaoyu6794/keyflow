@@ -396,7 +396,7 @@ public class MainActivity extends Activity {
         alp.topMargin = Ui.dp(this, 14);
         b.addView(addRow, alp);
 
-        TextView tip = Ui.text(this, "定位：切到游戏 → 点悬浮球 → 拖动准星 → 保存。所见即所得，不做比例换算。", 10.5f, Ui.FAINT, false);
+        TextView tip = Ui.text(this, "仅限单机或自用，联机竞技有封号风险", 10.5f, Ui.FAINT, false);
         tip.setPadding(0, Ui.dp(this, 14), 0, 0);
         tip.setLineSpacing(Ui.dp(this, 3), 1f);
         b.addView(tip);
@@ -817,12 +817,19 @@ public class MainActivity extends Activity {
         ss.setPadding(0, Ui.dp(this, 1), 0, 0);
         scol.addView(ss);
         srow.addView(scol, new LinearLayout.LayoutParams(0, -2, 1));
+        final Switch asw = new Switch(this);
         Switch sw = new Switch(this);
         Ui.tintSwitch(sw);
         sw.setChecked(Cfg.showMarkers(this));
         sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
                 Cfg.setBool(MainActivity.this, "markers", checked);
+                // 显示键位点优先级更高：钉住圆点，并把「自动隐藏」关掉
+                Cfg.setBool(MainActivity.this, "marker_lock", checked);
+                if (checked && Cfg.autoHideMarkers(MainActivity.this)) {
+                    Cfg.setBool(MainActivity.this, "auto_hide", false);
+                    asw.setChecked(false);
+                }
                 if (OverlayService.I != null) OverlayService.I.refreshMarkers();
             }
         });
@@ -837,7 +844,6 @@ public class MainActivity extends Activity {
         as.setPadding(0, Ui.dp(this, 1), 0, 0);
         acol.addView(as);
         arow.addView(acol, new LinearLayout.LayoutParams(0, -2, 1));
-        Switch asw = new Switch(this);
         Ui.tintSwitch(asw);
         asw.setChecked(Cfg.autoHideMarkers(this));
         asw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
@@ -875,17 +881,6 @@ public class MainActivity extends Activity {
         steps.addView(stepRow("3", "拖动准星对准按钮", "可点 ← ↑ ↓ → 做 1 像素微调"));
         steps.addView(stepRow("4", "保存位置", "以后按这个键就是按那个位置"));
         content.addView(steps);
-
-        LinearLayout note = Ui.card(this);
-        note.setBackground(Ui.round(0xFFFFF8EA, 18, this, 0xFFF0DFBC, 1));
-        TextView nt = Ui.text(this, "关于多键同时按住", 13, 0xFF7A5A12, true);
-        TextView ns = Ui.text(this, "单键的按住/松开是精确的。两个键叠在一起时，Android 无障碍注入必须先取消手势再重按，先按住的键会有一次极短的中断——这是系统限制，不是键位的锅。", 10.5f, 0xFF8A6A1F, false);
-        ns.setLineSpacing(Ui.dp(this, 3), 1f);
-        note.addView(nt);
-        note.addView(ns);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
-        nlp.topMargin = Ui.dp(this, 12);
-        content.addView(note, nlp);
     }
 
     /** 悬浮窗页那一行的小字：当前闲置变淡参数。 */
@@ -1026,6 +1021,18 @@ content.addView(look);
                 new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "rebuild_ms", v); } }));
         content.addView(tim);
 
+        LinearLayout note = Ui.card(this);
+        note.setBackground(Ui.round(0xFFFFF8EA, 18, this, 0xFFF0DFBC, 1));
+        TextView nt = Ui.text(this, "关于多键同时按住", 13, 0xFF7A5A12, true);
+        TextView ns = Ui.text(this, "单键的按住/松开是精确的。两个键叠在一起时，Android 无障碍注入必须先取消手势再重按，先按住的键会有一次极短的中断——这是系统限制，不是键位的锅。",
+                10.5f, 0xFF8A6A1F, false);
+        ns.setLineSpacing(Ui.dp(this, 3), 1f);
+        note.addView(nt);
+        note.addView(ns);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
+        nlp.topMargin = Ui.dp(this, 12);
+        content.addView(note, nlp);
+
         content.addView(Ui.section(this, "按住保持"));
         LinearLayout hold = Ui.card(this);
         hold.addView(Ui.text(this, "长按超过 60 秒时怎么续接", 13, Ui.INK, true));
@@ -1137,17 +1144,7 @@ content.addView(look);
         more.addView(moreRow("诊断", "键盘高亮、外设、注入结果、触摸测试", new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, DiagActivity.class)); }
         }));
-        more.addView(divider());
-        more.addView(moreRow("关于键流", "v2.3 · 无障碍按键映射", new View.OnClickListener() {
-            @Override public void onClick(View v) { about(); }
-        }));
-
         content.addView(more);
-
-        TextView v = Ui.text(this, "键流 v2.3 · 换设备后需要重新定位", 10.5f, Ui.FAINT, false);
-        v.setGravity(Gravity.CENTER);
-        v.setPadding(0, Ui.dp(this, 22), 0, 0);
-        content.addView(v);
     }
 
     /** 先列出 GitHub 上的历代版本号，点某个版本再看那一版的更新公告。 */
@@ -1336,20 +1333,6 @@ content.addView(look);
         });
         box.addView(sb);
         return box;
-    }
-
-    private void about() {
-        String msg = "键流把键盘按键变成屏幕上的真实触摸。\n\n"
-                + "· 按住键 = 手指按住屏幕，松开 = 立刻抬起\n"
-                + "· 悬浮球在游戏里直接定位，所见即所得\n"
-                + "· 连点 / 点击 / 按住三种模式\n"
-                + "· 诊断页可以看按键码、注入结果和触摸测试\n\n"
-                + "限制：两个键同时按住时，系统手势需要重新下发，先按住的键会有一次极短中断；单键不受影响。";
-        new AlertDialog.Builder(this)
-                .setTitle("键流 v1.6")
-                .setMessage(msg)
-                .setPositiveButton("知道了", null)
-                .show();
     }
 
     private boolean a11yOn() {

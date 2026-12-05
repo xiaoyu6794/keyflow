@@ -530,7 +530,8 @@ public class OverlayService extends Service {
             @Override public void onClick(View v) {
                 swView.setChecked(!swView.isChecked());
                 Cfg.setBool(OverlayService.this, "markers", swView.isChecked());
-                if (swView.isChecked()) Cfg.setBool(OverlayService.this, "marker_lock", true);
+                Cfg.setBool(OverlayService.this, "marker_lock", swView.isChecked());
+                if (swView.isChecked()) Cfg.setBool(OverlayService.this, "auto_hide", false);
                 refreshMarkers();
             }
         });
