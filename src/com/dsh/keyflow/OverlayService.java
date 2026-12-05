@@ -2122,7 +2122,7 @@ public class OverlayService extends Service {
             if (capChips[i] == null) continue;
             boolean sel = multi && i == capCombo;
             capChips[i].setTextColor(sel ? 0xFFFFFFFF : 0xFF6E6E7A);
-            capChips[i].setBackground(round(sel ? Ui.ACCENT : 0xFFF0EEFA, 12, 0, 0));
+            capChips[i].setBackground(sel ? Ui.accentGrad(this, 12) : round(0xFFF0EEFA, 12, 0, 0));
         }
         for (int i = 0; i < capModeChips.length; i++) {
             if (capModeChips[i] == null) continue;
@@ -2207,7 +2207,10 @@ public class OverlayService extends Service {
         card.setPadding(dp(20), dp(18), dp(20), dp(16));
         card.setClickable(true);
         TextView t = label("新键位 · " + keyName, 18, 0xFF17171C, true);
-        TextView s = label("选一个模式，然后去游戏里定位", 11.5f, 0xFF8A8A98, false);
+        String trig = keys.length >= 2
+                ? (combo == 1 ? "顺序按" : "同时按") + " · 选一个模式，然后去游戏里定位"
+                : "选一个模式，然后去游戏里定位";
+        TextView s = label(trig, 11.5f, 0xFF8A8A98, false);
         s.setPadding(0, dp(4), 0, dp(12));
         card.addView(t);
         card.addView(s);
@@ -2241,40 +2244,6 @@ public class OverlayService extends Service {
         chips[chosen[0]].setBackground(Ui.accentGrad(this, 12));
         card.addView(modes);
 
-        final int[] comboChoice = {combo};
-        if (keys.length >= 2) {
-            final TextView ch = label("触发：" + (combo == 1 ? "按这个顺序依次按下" : "几个键一起按住才生效"),
-                    10, 0xFF8A8A98, false);
-            ch.setPadding(0, dp(12), 0, dp(6));
-            card.addView(ch);
-            LinearLayout crow = new LinearLayout(this);
-            crow.setOrientation(LinearLayout.HORIZONTAL);
-            final TextView[] cc = new TextView[2];
-            String[] cnames = {"同时按", "顺序按"};
-            for (int i = 0; i < 2; i++) {
-                final int ci = i;
-                TextView c = label(cnames[i], 13, 0xFF6E6E7A, true);
-                c.setGravity(Gravity.CENTER);
-                c.setBackground(combo == i ? Ui.accentGrad(this, 12) : round(0xFFF0EEFA, 12, 0, 0));
-                c.setTextColor(combo == i ? 0xFFFFFFFF : 0xFF6E6E7A);
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(40), 1);
-                if (i > 0) p.leftMargin = dp(8);
-                c.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        comboChoice[0] = ci;
-                        ch.setText("触发：" + (ci == 1 ? "按这个顺序依次按下" : "几个键一起按住才生效"));
-                        for (int k = 0; k < cc.length; k++) {
-                            cc[k].setTextColor(k == ci ? 0xFFFFFFFF : 0xFF6E6E7A);
-                            cc[k].setBackground(k == ci ? Ui.accentGrad(OverlayService.this, 12)
-                                    : round(0xFFF0EEFA, 12, 0, 0));
-                        }
-                    }
-                });
-                cc[i] = c;
-                crow.addView(c, p);
-            }
-            card.addView(crow);
-        }
 
         TextView next = label("下一步：定位", 14, 0xFFFFFFFF, true);
         next.setGravity(Gravity.CENTER);
@@ -2287,7 +2256,7 @@ public class OverlayService extends Service {
                 m.mode = chosen[0];
                 if (keys.length >= 2) {
                     m.comboKeys = keys;
-                    m.combo = comboChoice[0];
+                    m.combo = combo;
                 }
                 String fg = MapService.fgStatic();
                 if (fg != null && fg.length() > 0 && !fg.equals(getPackageName())) {
