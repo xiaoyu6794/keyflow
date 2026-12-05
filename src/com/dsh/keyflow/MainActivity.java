@@ -110,7 +110,10 @@ public class MainActivity extends Activity {
     }
 
     private FrameLayout navBox;
-    private View navIndicator;
+    private View navThumb;
+    private int navItemW = 0;
+    private float navP = 0f;          // 滑块的连续位置，0..2
+    private boolean navDragging = false;
     /** 切暗色模式会重建页面，用它把当前标签留住。 */
     private static int lastTab = 0;
 
@@ -130,23 +133,49 @@ public class MainActivity extends Activity {
         navBox = new FrameLayout(this);
         navBox.setBackground(Ui.glass(this, 24));
         navBox.setElevation(Ui.dp(this, 10));
-        navIndicator = new View(this);
-        navIndicator.setBackground(Ui.dark
+        navThumb = new View(this);
+        navThumb.setBackground(Ui.dark
                 ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
                 : Ui.round(0x66BFC3CC, 20, this, 0x99FFFFFF, 2));
-        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Ui.dp(this, 10), -1);
-        ilp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        navBox.addView(navIndicator, ilp);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(Ui.dp(this, 80), -1);
+        tlp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
+        navBox.addView(navThumb, tlp);
+        // 按住变大一点；按住可以拖着走，松手吸到最近的标签
         navBox.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, android.view.MotionEvent e) {
-                if (e.getAction() == android.view.MotionEvent.ACTION_DOWN) {
-                    v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(90).start();
-                } else if (e.getAction() == android.view.MotionEvent.ACTION_UP
-                        || e.getAction() == android.view.MotionEvent.ACTION_CANCEL) {
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(200)
-                            .setInterpolator(new android.view.animation.OvershootInterpolator(2f)).start();
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        navDragging = true;
+                        navThumb.animate().cancel();
+                        navThumb.animate().scaleX(1.06f).scaleY(1.06f)
+                                .translationX(thumbX(e.getX()))
+                                .setDuration(140)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                                .start();
+                        return true;
+                    case android.view.MotionEvent.ACTION_MOVE:
+                        if (navDragging) {
+                            navThumb.animate().cancel();
+                            navThumb.setScaleX(1.06f);
+                            navThumb.setScaleY(1.06f);
+                            navThumb.setTranslationX(thumbX(e.getX()));
+                        }
+                        return true;
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL: {
+                        navDragging = false;
+                        int t = Math.round(navP);
+                        t = Math.max(0, Math.min(navItems.size() - 1, t));
+                        boolean changed = t != tab;
+                        tab = t;
+                        lastTab = t;
+                        if (changed) render();
+                        else settleThumb();
+                        return true;
+                    }
+                    default:
+                        return false;
                 }
-                return false;
             }
         });
 
@@ -198,25 +227,49 @@ public class MainActivity extends Activity {
             navLabels.get(i).setTextColor(on ? Ui.ACCENT : 0xFF9C99AF);
             navLabels.get(i).setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
-        if (navIndicator != null && nav != null) {
-            navIndicator.post(new Runnable() {
+        if (navThumb != null && nav != null) {
+            nav.post(new Runnable() {
                 @Override public void run() {
                     int total = nav.getWidth();
                     if (total <= 0 || navItems.isEmpty()) return;
-                    int gap = Ui.dp(MainActivity.this, 8);
-                    int w = (total - gap) / navItems.size();
-                    ViewGroup.LayoutParams lp = navIndicator.getLayoutParams();
-                    if (lp.width != w) {
-                        lp.width = w;
-                        navIndicator.setLayoutParams(lp);
+                    navItemW = total / navItems.size();
+                    ViewGroup.LayoutParams lp = navThumb.getLayoutParams();
+                    int want = Math.max(1, navItemW - Ui.dp(MainActivity.this, 8));
+                    if (lp.width != want) {
+                        lp.width = want;
+                        navThumb.setLayoutParams(lp);
                     }
-                    navIndicator.animate().translationX((float) tab * w)
-                            .setDuration(220)
-                            .setInterpolator(new android.view.animation.OvershootInterpolator(1.25f))
+                    navP = tab;
+                    navThumb.animate().cancel();
+                    navThumb.animate().scaleX(1f).scaleY(1f)
+                            .translationX(tab * (float) navItemW)
+                            .setDuration(240)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
                             .start();
                 }
             });
         }
+    }
+
+    /** 手指位置换成滑块的 translationX；两端夹住，滑块不会越出导航条。 */
+    private float thumbX(float x) {
+        if (navItemW <= 0) return 0f;
+        float p = (x - navItemW / 2f) / navItemW;
+        p = Math.max(0f, Math.min(navItems.size() - 1, p));
+        navP = p;
+        return p * navItemW;
+    }
+
+    /** 松手后回到当前标签，顺便把放大的滑块收回去。 */
+    private void settleThumb() {
+        if (navThumb == null) return;
+        navThumb.animate().cancel();
+        navThumb.animate().scaleX(1f).scaleY(1f)
+                .translationX(tab * (float) navItemW)
+                .setDuration(200)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.1f))
+                .start();
+        navP = tab;
     }
 
     @Override public void onConfigurationChanged(android.content.res.Configuration cfg) {
@@ -1097,33 +1150,62 @@ content.addView(look);
         content.addView(v);
     }
 
+    /** 先列出 GitHub 上的历代版本号，点某个版本再看那一版的更新公告。 */
     private void showChangelog() {
-        String[] log = new String[]{
-                "v6.4 · 无障碍关闭自动同步开关；鼠标滑动卡片不再提示未设置中心；跳转自动开悬浮窗；暗色就绪卡描边调暗",
-                "v6.3 · 底部按钮改悬浮胶囊，去掉白底",
-                "v6.2 · 添加键位改悬浮胶囊",
-                "v6.1 · 当前应用只认有配置的应用",
-                "v6.0 · 恢复可聚焦接管窗口 + 两道保险",
-                "v5.7 · 防干扰移入键盘滑动模式",
-                "v5.5 · 接管鼠标可取消、隐藏鼠块、过滤系统包",
-                "v5.1 · 视野滑动双模式独立，新增灵敏度",
-                "v4.0 · 面板去掉整屏模糊",
-                "v3.0 · 面板按方案分层、新增防干扰、复位移到更多"
-        };
-        LinearLayout box = Ui.col(this);
-        box.setPadding(Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 8));
-        for (String line : log) {
-            TextView t = Ui.text(this, line, 12, Ui.SUB, false);
-            t.setPadding(0, Ui.dp(this, 7), 0, Ui.dp(this, 7));
-            t.setLineSpacing(Ui.dp(this, 3), 1f);
-            box.addView(t);
-        }
-        android.widget.ScrollView scv = new android.widget.ScrollView(this);
-        scv.addView(box);
-        new android.app.AlertDialog.Builder(this)
+        final AlertDialog loading = new AlertDialog.Builder(this)
                 .setTitle("更新日志")
+                .setMessage("正在从 GitHub 取版本列表…")
+                .setNegativeButton("取消", null)
+                .create();
+        loading.show();
+        Updater.releases(this, new Updater.ListCb() {
+            @Override public void onResult(final java.util.List<Updater.Release> list) {
+                try { loading.dismiss(); } catch (Throwable ignored) {}
+                if (list == null || list.isEmpty()) {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("取不到版本列表")
+                            .setMessage("网络或 GitHub 不通，可以先去 Releases 页看。")
+                            .setPositiveButton("去 GitHub", new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int w) {
+                                    Updater.openReleasesPage(MainActivity.this);
+                                }
+                            })
+                            .setNegativeButton("关闭", null)
+                            .show();
+                    return;
+                }
+                String[] items = new String[list.size()];
+                for (int i = 0; i < list.size(); i++) items[i] = list.get(i).tag;
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("更新日志")
+                        .setItems(items, new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int which) {
+                                showReleaseNote(list.get(which));
+                            }
+                        })
+                        .setNegativeButton("关闭", null)
+                        .show();
+            }
+        });
+    }
+
+    private void showReleaseNote(final Updater.Release r) {
+        String body = r.body == null ? "" : r.body.trim();
+        if (body.length() == 0) body = "这一版没有写更新说明。";
+        TextView t = Ui.text(this, body, 12, Ui.SUB, false);
+        t.setLineSpacing(Ui.dp(this, 3), 1f);
+        t.setPadding(Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 8));
+        android.widget.ScrollView scv = new android.widget.ScrollView(this);
+        scv.addView(t);
+        new AlertDialog.Builder(this)
+                .setTitle(r.tag)
                 .setView(scv)
-                .setPositiveButton("知道了", null)
+                .setPositiveButton("在 GitHub 打开", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        Updater.openUrl(MainActivity.this, r.url);
+                    }
+                })
+                .setNegativeButton("关闭", null)
                 .show();
     }
 
