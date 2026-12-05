@@ -687,12 +687,15 @@ public class MapService extends AccessibilityService {
             try { fg = foreground(); } catch (Throwable ignored) {}
         }
         if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
+        MapItem any = null;
         for (MapItem m : items) {
             if (m.kind != MapItem.KIND_VIEW || !m.enabled || m.vinput != 1) continue;
-            if (!Cfg.active(m, this, fg)) continue;
-            return m;
+            if (!m.matches(fg)) continue;
+            if (Cfg.active(m, this, fg)) return m;
+            if (any == null) any = m;
         }
-        return null;
+        // 当前方案里没有就用找到的这条：面板上能点「接管鼠标」，注入就得跟着走
+        return any;
     }
 
     private boolean dirOn(int i) {

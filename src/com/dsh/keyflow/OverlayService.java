@@ -575,7 +575,7 @@ public class OverlayService extends Service {
 
         if (scoped && mouseMode) {
             card.addView(actionRow("▣", mouseCaptured ? "取消接管" : "接管鼠标",
-                    mouseCaptured ? "鼠标正被键流接管，点一下还给系统" : "点一下，移动鼠标转视角",
+                    mouseCaptured ? "鼠标正被键流接管，点一下还给系统" : "点一下，移动鼠标转视角；游戏本身认鼠标的话不用接管",
                     new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (mouseCaptured) stopMouseCapture();
@@ -599,6 +599,16 @@ public class OverlayService extends Service {
                 @Override public void onClick(View v) { swLock.setChecked(!swLock.isChecked()); }
             });
             card.addView(lockRow);
+            String probe;
+            if (mouseEventCount > 0) {
+                probe = "已收到 " + mouseEventCount + " 次 · 最近 "
+                        + Math.round(mouseLastDx) + ", " + Math.round(mouseLastDy);
+            } else if (mouseCaptured) {
+                probe = "还没收到移动数据；晃一下鼠标再打开面板看这里";
+            } else {
+                probe = "接管鼠标后这里会显示有没有收到数据";
+            }
+            card.addView(actionRow("◔", "鼠标数据", probe, null));
         }
 
         if (panelLayout == null) card.addView(actionRow("▸", "打开键流", "编辑模式、时序、诊断", new View.OnClickListener() {
@@ -908,6 +918,11 @@ public class OverlayService extends Service {
         String fg = MapService.fgStatic();
         if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
         for (MapItem m : Cfg.items(this)) {
+            if (m.kind != MapItem.KIND_VIEW || !m.enabled || !m.matches(fg)) continue;
+            // 只认当前方案里的那条：否则面板上显示「接管鼠标」，注入那条其实没生效
+            if (m.vinput == 1 && Cfg.active(m, this, fg)) return m;
+        }
+        for (MapItem m : Cfg.items(this)) {
             if (m.kind == MapItem.KIND_VIEW && m.enabled && m.matches(fg)) return m;
         }
         return null;
@@ -938,6 +953,11 @@ public class OverlayService extends Service {
         return null;
     }
 
+    static volatile int mouseEventCount = 0;
+    static volatile float mouseLastDx = 0, mouseLastDy = 0;
+    static volatile long mouseLastAt = 0;
+    static volatile boolean mouseCaptureOk = false;
+
     void stopMouseCapture() {
         if (mousePad != null) {
             try { mousePad.releasePointerCapture(); } catch (Throwable ignored) {}
@@ -946,7 +966,8 @@ public class OverlayService extends Service {
             mousePad = null;
         }
         mouseCaptured = false;
-        Notif.toast(this, "已取消接管鼠标");
+        mouseCaptureOk = false;
+        Notif.toast(this, "已取消接管。鼠标会重新变成普通指针（游戏支持的话可以直接按住左键拖视野）");
         openPanel();
     }
 
@@ -959,35 +980,77 @@ public class OverlayService extends Service {
         }
         closePanel();
         if (mousePad != null) return;
-        MousePadView pad = new MousePadView(this);
-        WindowManager.LayoutParams p = lp(dp(40), dp(40),
+        mouseEventCount = 0;
+        mouseLastDx = mouseLastDy = 0;
+        mouseLastAt = 0;
+        mouseCaptureOk = false;
+        final MousePadView pad = new MousePadView(this);
+        // 指针捕获要求这个 view 能拿到焦点，否则拿到的永远是空事件
+        pad.setFocusable(true);
+        pad.setFocusableInTouchMode(true);
+        WindowManager.LayoutParams p = lp(dp(48), dp(48),
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL);
         p.gravity = Gravity.TOP | Gravity.LEFT;
-        p.x = sw - dp(56);
-        p.y = sh / 2 - dp(20);
+        p.x = sw - dp(60);
+        p.y = sh / 2 - dp(24);
         try {
             wm.addView(pad, p);
             mousePad = pad;
-            pad.postDelayed(new Runnable() {
+            pad.post(new Runnable() {
                 @Override public void run() {
-                    if (mousePad == null) return;
-                    try {
-                        mousePad.requestPointerCapture();
-                        mousePad.setPointerIcon(android.view.PointerIcon.getSystemIcon(
-                                OverlayService.this, android.view.PointerIcon.TYPE_NULL));
-                        mousePad.setAlpha(0f);   // 接管后不再显示小圆块
-                        mouseCaptured = true;
-                        Notif.toast(OverlayService.this, "已接管鼠标：移动鼠标转视角");
-                    } catch (Throwable t) {
-                        Notif.toast(OverlayService.this, "这台设备不支持接管鼠标");
-                    }
+                    pad.requestFocus();
+                    pad.requestFocusFromTouch();
                 }
-            }, 260);
+            });
+            tryCapture(pad, 0);
         } catch (Throwable ignored) {}
+    }
+
+    /** 捕获可能因为窗口还没焦点而失败，最多重试 3 次。 */
+    private void tryCapture(final MousePadView pad, final int attempt) {
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (mousePad != pad) return;
+                boolean ok = false;
+                try {
+                    pad.requestFocus();
+                    pad.requestPointerCapture();
+                    ok = pad.hasPointerCapture();
+                    pad.setPointerIcon(android.view.PointerIcon.getSystemIcon(
+                            OverlayService.this, android.view.PointerIcon.TYPE_NULL));
+                } catch (Throwable t) {
+                    Diag.add("指针捕获失败(" + attempt + ") " + t);
+                }
+                if (!ok && attempt < 3) {
+                    tryCapture(pad, attempt + 1);
+                    return;
+                }
+                if (!ok) {
+                    mouseCaptured = false;
+                    Notif.toast(OverlayService.this, "这台设备不给捕获指针，只能用普通鼠标（按住左键拖视野）");
+                    Diag.add("指针捕获没成功，已放弃");
+                    return;
+                }
+                pad.setAlpha(0f);   // 接管后不再显示小圆块
+                mouseCaptured = true;
+                Notif.toast(OverlayService.this, "已接管鼠标：移动鼠标转视角；没反应就再点一次取消接管");
+                Diag.add("已接管鼠标，等待移动事件");
+                h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (mousePad != pad || mouseEventCount > 0) return;
+                        Diag.add("接管了鼠标但没收到任何移动数据");
+                        Notif.toast(OverlayService.this,
+                                "没收到鼠标移动数据：这台设备的捕获指针可能不兼容，先取消接管试试");
+                    }
+                }, 4000);
+            }
+        }, attempt == 0 ? 260 : 600);
     }
 
     class MousePadView extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float lastX, lastY;
+        private boolean hasLast = false;
         MousePadView(Context c) { super(c); }
         @Override protected void onDraw(Canvas canvas) {
             float r = Math.min(getWidth(), getHeight()) / 2f;
@@ -1013,16 +1076,46 @@ public class OverlayService extends Service {
         }
         @Override public boolean onCapturedPointerEvent(MotionEvent e) {
             int a = e.getActionMasked();
-            if (a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_HOVER_MOVE
-                    || a == MotionEvent.ACTION_BUTTON_PRESS
+            boolean move = a == MotionEvent.ACTION_MOVE || a == MotionEvent.ACTION_HOVER_MOVE;
+            if (move || a == MotionEvent.ACTION_BUTTON_PRESS
                     || a == MotionEvent.ACTION_BUTTON_RELEASE) {
                 MapService.mouseLeftDown =
                         (e.getButtonState() & MotionEvent.BUTTON_PRIMARY) != 0;
             }
             float dx = e.getAxisValue(MotionEvent.AXIS_RELATIVE_X);
             float dy = e.getAxisValue(MotionEvent.AXIS_RELATIVE_Y);
-            if (MapService.I != null) MapService.I.mousePan(dx, dy);
+            if (move && dx == 0f && dy == 0f) {
+                // 有些设备在捕获模式下不填 RELATIVE 轴，退到绝对轴
+                float ax = e.getAxisValue(MotionEvent.AXIS_X);
+                float ay = e.getAxisValue(MotionEvent.AXIS_Y);
+                dx = ax;
+                dy = ay;
+            }
+            if (move && dx == 0f && dy == 0f && hasLast) {
+                // 再退一步：用指针坐标差（被视图大小夹住，但动着总比不动好）
+                dx = e.getX() - lastX;
+                dy = e.getY() - lastY;
+            }
+            lastX = e.getX();
+            lastY = e.getY();
+            hasLast = true;
+            if (move) {
+                mouseEventCount++;
+                mouseLastDx = dx;
+                mouseLastDy = dy;
+                mouseLastAt = SystemClock.uptimeMillis();
+                mouseCaptureOk = true;
+            }
+            if (move) {
+                mousePanSafely(dx, dy);
+            } else if (MapService.I != null) {
+                MapService.I.mousePan(0, 0);   // 只更新左键状态
+            }
             return true;
+        }
+
+        private void mousePanSafely(float dx, float dy) {
+            if (MapService.I != null) MapService.I.mousePan(dx, dy);
         }
     }
 
