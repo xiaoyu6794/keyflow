@@ -453,8 +453,9 @@ public class AppKeysActivity extends Activity {
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
         col.addView(Ui.text(this, "视野滑动", 15, Ui.INK, true));
-        String where = v != null && v.positioned() ? (v.x + ", " + v.y) : "未设置中心";
-        TextView s = Ui.text(this, where, 10, v != null && v.positioned() ? Ui.SUB : Ui.AMBER, false);
+        String where = v == null ? "未设置中心"
+                : (v.positioned() ? (v.x + ", " + v.y) : (v.vinput == 1 ? "鼠标滑动" : "未设置中心"));
+        TextView s = Ui.text(this, where, 10, (v != null && v.positioned()) || (v != null && v.vinput == 1) ? Ui.SUB : Ui.AMBER, false);
         s.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(s);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));

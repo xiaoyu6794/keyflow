@@ -1065,6 +1065,10 @@ public class EditActivity extends Activity {
                 if (launch != null) {
                     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                             | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    if (!Cfg.overlayOn(this)) {
+                        OverlayService.start(this);
+                        Cfg.setBool(this, "overlay_on", true);
+                    }
                     OverlayService.position(this, item.id, 1600);
                     startActivity(launch);
                     finish();

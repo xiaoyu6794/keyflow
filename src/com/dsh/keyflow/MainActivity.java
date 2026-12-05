@@ -67,6 +67,9 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (OverlayService.I == null && Cfg.overlayOn(this)) {
+            Cfg.setBool(this, "overlay_on", false);
+        }
         render();
     }
 
@@ -248,7 +251,7 @@ public class MainActivity extends Activity {
         LinearLayout banner = Ui.col(this);
         boolean ready = missing == 0;
         banner.setBackground(Ui.round(ready ? Ui.GREEN_BG : Ui.AMBER_BG, 20, this,
-                ready ? 0xFFC4EBD4 : 0xFFF3DFB8, 1));
+                Ui.dark ? (ready ? 0x332A7F52 : 0x33A0761F) : (ready ? 0xFFC4EBD4 : 0xFFF3DFB8), 1));
         banner.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16));
         LinearLayout brow = Ui.row(this);
         View badge = new View(this);
