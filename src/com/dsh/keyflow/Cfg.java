@@ -46,6 +46,11 @@ public final class Cfg {
     public static int bubbleY(Context c) { return sp(c).getInt("bubble_y", -1); }
     public static int bubbleAlpha(Context c) { return clamp(sp(c).getInt("bubble_alpha", 92), 30, 100); }
 
+    // ---- 悬浮球闲置变淡 ----
+    public static boolean idleDimOn(Context c) { return sp(c).getBoolean("idle_dim", true); }
+    public static int idleDimSec(Context c) { return clamp(sp(c).getInt("idle_dim_s", 30), 5, 120); }
+    public static int idleDimAlpha(Context c) { return clamp(sp(c).getInt("idle_dim_a", 45), 20, 90); }
+
     public static void setInt(Context c, String k, int v) { sp(c).edit().putInt(k, v).apply(); }
     public static void setBool(Context c, String k, boolean v) { sp(c).edit().putBoolean(k, v).apply(); }
     public static void setString(Context c, String k, String v) { sp(c).edit().putString(k, v).apply(); }

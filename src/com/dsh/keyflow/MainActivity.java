@@ -796,6 +796,23 @@ public class MainActivity extends Activity {
         });
         arow.addView(asw);
         show.addView(arow);
+        show.addView(divider());
+        LinearLayout irow = Ui.row(this);
+        irow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 6));
+        LinearLayout icol = Ui.col(this);
+        icol.addView(Ui.text(this, "闲置自动降低透明度", 13.5f, Ui.INK, true));
+        TextView isub = Ui.text(this, idleDimSub(), 10, Ui.FAINT, false);
+        isub.setPadding(0, Ui.dp(this, 1), 0, 0);
+        icol.addView(isub);
+        irow.addView(icol, new LinearLayout.LayoutParams(0, -2, 1));
+        irow.addView(new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6),
+                new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
+        irow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, IdleDimActivity.class));
+            }
+        });
+        show.addView(irow);
         content.addView(show);
 
         content.addView(Ui.section(this, "怎么用"));
@@ -816,6 +833,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
         nlp.topMargin = Ui.dp(this, 12);
         content.addView(note, nlp);
+    }
+
+    /** 悬浮窗页那一行的小字：当前闲置变淡参数。 */
+    private String idleDimSub() {
+        if (!Cfg.idleDimOn(this)) return "已关闭 · 悬浮球一直不透明";
+        return "闲置 " + Cfg.idleDimSec(this) + " 秒后变淡到 " + Cfg.idleDimAlpha(this)
+                + "% · 点这里调";
     }
 
     private View offsetCard() {

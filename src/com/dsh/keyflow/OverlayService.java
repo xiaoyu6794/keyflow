@@ -67,24 +67,31 @@ public class OverlayService extends Service {
     private long lastMarkerAt = 0;
     private int sw, sh;
 
-    /** 悬浮球闲置 30 秒自动变淡，摸一下立刻恢复；变淡后仍然看得清。 */
-    private static final long BUBBLE_IDLE_MS = 30000L;
-    private static final float BUBBLE_DIM_ALPHA = 0.45f;
+    /** 悬浮球闲置后自动变淡（时长 / 透明度在「闲置变淡」页里调），摸一下立刻恢复。 */
     private boolean bubbleDimmed = false;
     private final Runnable bubbleIdle = new Runnable() {
         @Override public void run() {
-            if (bubble == null) return;
+            if (bubble == null || !Cfg.idleDimOn(OverlayService.this)) return;
             // 面板 / 定位 / 抓键 / 多键录制打开时先别变淡，等它们收起来再说
             if (panel != null || cross != null || capture != null
                     || sheet != null || multi != null) {
-                h.postDelayed(this, BUBBLE_IDLE_MS);
+                h.postDelayed(this, idleMs());
                 return;
             }
             bubbleDimmed = true;
             bubble.animate().cancel();
-            bubble.animate().alpha(BUBBLE_DIM_ALPHA).setDuration(260).start();
+            bubble.animate().alpha(Cfg.idleDimAlpha(OverlayService.this) / 100f)
+                    .setDuration(260).start();
         }
     };
+
+    private long idleMs() { return Cfg.idleDimSec(this) * 1000L; }
+
+    /** 设置页改完闲置参数后调用：让正在运行的悬浮球立刻按新参数重新计时。 */
+    public static void reloadIdleDim() {
+        OverlayService s = I;
+        if (s != null) s.wakeBubble();
+    }
 
     public static void start(Context c) {
         Intent i = new Intent(c, OverlayService.class).setAction(ACTION_START);
@@ -343,7 +350,7 @@ public class OverlayService extends Service {
         }
     }
 
-    /** 触摸 / 新建时：恢复不透明，并把闲置计时重新拨回 30 秒。 */
+    /** 触摸 / 新建时：恢复不透明，并按当前设置重新开始闲置计时。 */
     private void wakeBubble() {
         h.removeCallbacks(bubbleIdle);
         if (bubble != null && bubbleDimmed) {
@@ -351,7 +358,7 @@ public class OverlayService extends Service {
             bubble.animate().cancel();
             bubble.animate().alpha(1f).setDuration(140).start();
         }
-        h.postDelayed(bubbleIdle, BUBBLE_IDLE_MS);
+        if (Cfg.idleDimOn(this)) h.postDelayed(bubbleIdle, idleMs());
     }
 
     private void saveBubblePos() {
