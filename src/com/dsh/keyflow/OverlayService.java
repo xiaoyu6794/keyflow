@@ -47,7 +47,7 @@ public class OverlayService extends Service {
 
     private WindowManager wm;
     private final Handler h = new Handler(Looper.getMainLooper());
-    private final List<View> markers = new ArrayList<>();
+    private MarkerLayer markerLayer;
     private final List<View> joysticks = new ArrayList<>();
     private JoystickView activeJoy;
 
@@ -1126,53 +1126,105 @@ public class OverlayService extends Service {
             h.post(new Runnable() { @Override public void run() { refreshMarkers(); } });
             return;
         }
-        clearMarkers();
-        if (!Cfg.showMarkers(this)) return;
-        if (cross != null) return;
+        if (!Cfg.showMarkers(this) || cross != null) {
+            clearMarkers();
+            return;
+        }
         size();   // 转屏后宽高要重算，不然点会按旧尺寸摆
         String fg = MapService.fgStatic();
         // 在键流自己界面（或拿不到前台应用）时，把所有已定位的键位点都画出来；
         // 在别的应用里只画属于那个应用的键位。
         boolean all = fg == null || fg.length() == 0 || fg.equals(getPackageName());
+        java.util.List<Dot> dots = new java.util.ArrayList<>();
+        int offX = Cfg.offsetX(this), offY = Cfg.offsetY(this);
         for (MapItem m : Cfg.items(this)) {
             if (m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
             if (!m.positioned()) continue;
             if (!all && !Cfg.active(m, this, fg)) continue;
-            addMarker(m);
+            Dot dot = new Dot();
+            dot.x = m.x + offX + m.ox;
+            dot.y = m.y + offY + m.oy;
+            dot.color = modeColor(m.mode);
+            dot.text = m.kind == MapItem.KIND_JOY ? "摇" : m.title();
+            dots.add(dot);
         }
+        if (dots.isEmpty()) {
+            clearMarkers();
+            return;
+        }
+        if (markerLayer == null) {
+            markerLayer = new MarkerLayer(this);
+            WindowManager.LayoutParams p = lp(sw, sh, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+            try {
+                wm.addView(markerLayer, p);
+            } catch (Throwable t) {
+                markerLayer = null;
+                return;
+            }
+        } else {
+            WindowManager.LayoutParams p = (WindowManager.LayoutParams) markerLayer.getLayoutParams();
+            if (p.width != sw || p.height != sh) {
+                p.width = sw;
+                p.height = sh;
+                safeUpdate(markerLayer, p);
+            }
+        }
+        markerLayer.setDots(dots);
     }
 
     private void clearMarkers() {
-        for (View v : markers) remove(v);
-        markers.clear();
+        if (markerLayer != null) {
+            remove(markerLayer);
+            markerLayer = null;
+        }
     }
 
-    private void addMarker(MapItem m) {
-        TextView t = new TextView(this);
-        t.setText(m.kind == MapItem.KIND_JOY ? "摇" : m.title());
-        t.setTextSize(9.5f);
-        t.setTextColor(Color.WHITE);
-        t.setSingleLine(true);
-        t.setGravity(Gravity.CENTER);
-        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        GradientDrawable g = new GradientDrawable();
-        g.setShape(GradientDrawable.OVAL);
-        g.setColor(modeColor(m.mode) & 0xE6FFFFFF);
-        g.setStroke(dp(1.2f), 0xE6FFFFFF);
-        t.setBackground(g);
-        t.setAlpha(0.92f);
-        int size = dp(36);
-        WindowManager.LayoutParams p = lp(size, size, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        int mx = m.x + Cfg.offsetX(this) + m.ox;
-        int my = m.y + Cfg.offsetY(this) + m.oy;
-        p.x = Cfg.clamp(mx - size / 2, 0, Math.max(0, sw - size));
-        p.y = Cfg.clamp(my - size / 2, 0, Math.max(0, sh - size));
-        try {
-            wm.addView(t, p);
-            markers.add(t);
-        } catch (Throwable ignored) {}
+    static final class Dot {
+        float x, y;
+        int color;
+        String text;
+    }
+
+    /** 所有键位点画在一层画布上，改状态只重绘，不再一个个加窗口。 */
+    static class MarkerLayer extends View {
+        private final java.util.List<Dot> dots = new java.util.ArrayList<>();
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float r;
+
+        MarkerLayer(Context c) {
+            super(c);
+            float d = c.getResources().getDisplayMetrics().density;
+            r = 18f * d;
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeWidth(1.2f * d);
+            line.setColor(0xE6FFFFFF);
+            text.setColor(Color.WHITE);
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            text.setTextSize(9.5f * c.getResources().getDisplayMetrics().scaledDensity);
+        }
+
+        void setDots(java.util.List<Dot> list) {
+            dots.clear();
+            dots.addAll(list);
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            for (Dot dot : dots) {
+                fill.setColor(dot.color & 0xE6FFFFFF);
+                canvas.drawCircle(dot.x, dot.y, r, fill);
+                canvas.drawCircle(dot.x, dot.y, r, line);
+                if (dot.text != null && dot.text.length() > 0) {
+                    float ty = dot.y - (text.descent() + text.ascent()) / 2f;
+                    canvas.drawText(dot.text, dot.x, ty, text);
+                }
+            }
+        }
     }
 
     // ---------- 定位准星 ----------

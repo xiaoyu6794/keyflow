@@ -130,52 +130,19 @@ public class MainActivity extends Activity {
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new FrameLayout.LayoutParams(-1, -1));
 
-        navBox = new FrameLayout(this);
-        navBox.setBackground(Ui.glass(this, 24));
-        navBox.setElevation(Ui.dp(this, 10));
+        NavBar bar = new NavBar(this);
+        navBox = bar;
+        bar.setBackground(Ui.glass(this, 24));
+        bar.setElevation(Ui.dp(this, 10));
         navThumb = new View(this);
         navThumb.setBackground(Ui.glassThumb(this, 20));
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(Ui.dp(this, 80), -1);
         tlp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        navBox.addView(navThumb, tlp);
-        // 按住变大一点；按住可以拖着走，松手吸到最近的标签
-        navBox.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case android.view.MotionEvent.ACTION_DOWN:
-                        navDragging = true;
-                        navThumb.animate().cancel();
-                        navThumb.animate().scaleX(1.06f).scaleY(1.06f)
-                                .translationX(thumbX(e.getX()))
-                                .setDuration(140)
-                                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
-                                .start();
-                        return true;
-                    case android.view.MotionEvent.ACTION_MOVE:
-                        if (navDragging) {
-                            navThumb.animate().cancel();
-                            navThumb.setScaleX(1.06f);
-                            navThumb.setScaleY(1.06f);
-                            navThumb.setTranslationX(thumbX(e.getX()));
-                        }
-                        return true;
-                    case android.view.MotionEvent.ACTION_UP:
-                    case android.view.MotionEvent.ACTION_CANCEL: {
-                        navDragging = false;
-                        int t = Math.round(navP);
-                        t = Math.max(0, Math.min(navItems.size() - 1, t));
-                        boolean changed = t != tab;
-                        tab = t;
-                        lastTab = t;
-                        if (changed) render();
-                        else settleThumb();
-                        return true;
-                    }
-                    default:
-                        return false;
-                }
-            }
-        });
+        bar.addView(navThumb, tlp);
+        // 整条导航自己接管触摸：子项不抢，按住才能拖着走
+        bar.touch = new NavBar.Touch() {
+            @Override public boolean on(android.view.MotionEvent e) { return navTouch(e); }
+        };
 
         nav = Ui.row(this);
         String[] names = {"键位", "悬浮窗", "设置"};
@@ -246,6 +213,54 @@ public class MainActivity extends Activity {
                             .start();
                 }
             });
+        }
+    }
+
+    /** 底部导航的触摸：按下放大并跟着走，松手吸附到最近的标签。 */
+    private boolean navTouch(android.view.MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                navDragging = true;
+                navThumb.animate().cancel();
+                navThumb.animate().scaleX(1.06f).scaleY(1.06f)
+                        .translationX(thumbX(e.getX()))
+                        .setDuration(140)
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f))
+                        .start();
+                return true;
+            case android.view.MotionEvent.ACTION_MOVE:
+                if (navDragging) {
+                    navThumb.animate().cancel();
+                    navThumb.setScaleX(1.06f);
+                    navThumb.setScaleY(1.06f);
+                    navThumb.setTranslationX(thumbX(e.getX()));
+                }
+                return true;
+            case android.view.MotionEvent.ACTION_UP:
+            case android.view.MotionEvent.ACTION_CANCEL: {
+                navDragging = false;
+                int t = Math.round(navP);
+                t = Math.max(0, Math.min(navItems.size() - 1, t));
+                boolean changed = t != tab;
+                tab = t;
+                lastTab = t;
+                if (changed) render();
+                else settleThumb();
+                return true;
+            }
+            default:
+                return true;
+        }
+    }
+
+    /** 底部导航容器：所有触摸都归自己，不派发给子项（否则子项一吃 DOWN 就没法拖动了）。 */
+    static class NavBar extends FrameLayout {
+        interface Touch { boolean on(android.view.MotionEvent e); }
+        Touch touch;
+        NavBar(Context c) { super(c); }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+            if (touch != null) return touch.on(e);
+            return super.dispatchTouchEvent(e);
         }
     }
 
