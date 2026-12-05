@@ -15,6 +15,7 @@ public class StuckActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
@@ -49,7 +50,9 @@ public class StuckActivity extends Activity {
                 10.5f, Ui.FAINT, false);
         intro.setLineSpacing(Ui.dp(this, 3), 1f);
         intro.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 12));
-        content.addView(intro);
+                content.addView(resetCard());
+
+content.addView(intro);
 
         content.addView(cardOne());
         content.addView(cardTwo());
@@ -298,5 +301,37 @@ public class StuckActivity extends Activity {
         t.setBackground(Ui.round(Ui.LAV, 10, this, 0, 0));
         t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
         return t;
+    }
+
+    private View resetCard() {
+        LinearLayout card = Ui.card(this);
+        card.addView(Ui.text(this, "复位热键", 15, Ui.INK, true));
+        TextView sub = Ui.text(this, "卡键、松不开时按一下这个键，立刻松开屏幕上所有手指。", 10, Ui.FAINT, false);
+        sub.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 10));
+        sub.setLineSpacing(Ui.dp(this, 3), 1f);
+        card.addView(sub);
+        TextView cfg = Ui.button(this, Cfg.resetKey(this) < 0 ? "配置复位热键" : "复位热键：" + Keys.name(Cfg.resetKey(this)), true, 46);
+        cfg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (MapService.I == null) {
+                    Notif.toast(StuckActivity.this, "先开启无障碍服务");
+                    return;
+                }
+                Notif.toast(StuckActivity.this, "按一个键设为复位热键");
+                MapService.capture = new MapService.KeyCapture() {
+                    @Override public void onCaptured(final int code) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                Cfg.setInt(StuckActivity.this, "reset_key", code);
+                                Notif.toast(StuckActivity.this, "复位热键：" + Keys.name(code));
+                                recreate();
+                            }
+                        });
+                    }
+                };
+            }
+        });
+        card.addView(cfg, new LinearLayout.LayoutParams(-1, Ui.dp(this, 46)));
+        return card;
     }
 }

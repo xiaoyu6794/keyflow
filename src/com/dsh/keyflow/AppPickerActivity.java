@@ -49,6 +49,7 @@ public class AppPickerActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
         single = getIntent().getBooleanExtra("single", false);

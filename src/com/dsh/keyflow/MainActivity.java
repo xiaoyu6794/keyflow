@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         tab = lastTab;
         super.onCreate(b);
         getWindow().setStatusBarColor(Ui.BG);
@@ -70,10 +71,15 @@ public class MainActivity extends Activity {
         if (OverlayService.I == null && Cfg.overlayOn(this)) {
             Cfg.setBool(this, "overlay_on", false);
         }
+        if (OverlayService.I == null && Cfg.sp(this).getBoolean("svc_warn", true) && !warnedOnce) {
+            warnedOnce = true;
+            Notif.toast(this, "无障碍服务没开启，键位不会生效");
+        }
         render();
     }
 
     private boolean lastOv = false;
+    private boolean warnedOnce = false;
     private final Runnable ovRefresh = new Runnable() {
         @Override public void run() { render(); }
     };
@@ -717,29 +723,6 @@ public class MainActivity extends Activity {
         col.addView(t);
         col.addView(s);
         top.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        final android.widget.Switch ovSw2 = new android.widget.Switch(this);
-        Ui.tintSwitch(ovSw2);
-        ovSw2.setChecked(Cfg.overlayOn(this) && OverlayService.I != null);
-        top.addView(ovSw2);
-        ovSw2.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                if (on) {
-                    if (!Settings.canDrawOverlays(MainActivity.this)) {
-                        b.setChecked(false);
-                        Notif.toast(MainActivity.this, "先给悬浮窗权限");
-                        try { startActivity(Notif.overlayPermissionIntent(MainActivity.this)); } catch (Throwable ignored) {}
-                        return;
-                    }
-                    OverlayService.start(MainActivity.this);
-                    Cfg.setBool(MainActivity.this, "overlay_on", true);
-                } else {
-                    OverlayService.stop(MainActivity.this);
-                    Cfg.setBool(MainActivity.this, "overlay_on", false);
-                }
-                content.removeCallbacks(ovRefresh);
-                content.postDelayed(ovRefresh, 450);
-            }
-        });
         hero.addView(top);
 
         final android.widget.Switch ovSw = new android.widget.Switch(this);
@@ -765,31 +748,6 @@ public class MainActivity extends Activity {
                 content.postDelayed(ovRefresh, 450);
             }
         });
-        LinearLayout btnRow = Ui.row(this);
-        TextView open = Ui.button(this, Cfg.overlayOn(this) ? "关闭悬浮窗" : "开启悬浮窗", !Cfg.overlayOn(this), 50);
-        open.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (!Settings.canDrawOverlays(MainActivity.this)) {
-                    Notif.toast(MainActivity.this, "先给悬浮窗权限");
-                    try { startActivity(Notif.overlayPermissionIntent(MainActivity.this)); } catch (Throwable ignored) {}
-                    return;
-                }
-                if (Cfg.overlayOn(MainActivity.this)) {
-                    OverlayService.stop(MainActivity.this);
-                    Cfg.setBool(MainActivity.this, "overlay_on", false);
-                } else {
-                    OverlayService.start(MainActivity.this);
-                    Cfg.setBool(MainActivity.this, "overlay_on", true);
-                }
-                content.postDelayed(new Runnable() {
-                    @Override public void run() { render(); }
-                }, 450);
-            }
-        });
-        btnRow.addView(open);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
-        blp.topMargin = Ui.dp(this, 14);
-        hero.addView(btnRow, blp);
         content.addView(hero);
 
         content.addView(Ui.section(this, "显示"));
@@ -1023,13 +981,30 @@ public class MainActivity extends Activity {
         svc.addView(guide);
         content.addView(svc);
 
+        content.addView(Ui.section(this, "提醒"));
+        LinearLayout warn = Ui.card(this);
+        LinearLayout wr = Ui.row(this);
+        LinearLayout wc = Ui.col(this);
+        wc.addView(Ui.text(this, "服务断开提醒", 13.5f, Ui.INK, true));
+        TextView wsub = Ui.text(this, "无障碍被系统关掉时，回应用会提示一次", 10, Ui.FAINT, false);
+        wsub.setPadding(0, Ui.dp(this, 2), 0, 0);
+        wc.addView(wsub);
+        wr.addView(wc, new LinearLayout.LayoutParams(0, -2, 1));
+        android.widget.Switch wsw = new android.widget.Switch(this);
+        Ui.tintSwitch(wsw);
+        wsw.setChecked(Cfg.sp(this).getBoolean("svc_warn", true));
+        wsw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                Cfg.setBool(MainActivity.this, "svc_warn", on);
+            }
+        });
+        wr.addView(wsw);
+        warn.addView(wr);
+        content.addView(warn);
+
         content.addView(Ui.section(this, "更多"));
         LinearLayout more = Ui.card(this);
         more.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        more.addView(moreRow("复位热键", Cfg.resetKey(this) < 0 ? "未设置" : Keys.name(Cfg.resetKey(this)), new View.OnClickListener() {
-            @Override public void onClick(View v) { captureReset(); }
-        }));
-        more.addView(divider());
         more.addView(moreRow("更新日志", "所有版本改了什么", new View.OnClickListener() {
             @Override public void onClick(View v) { showChangelog(); }
         }));

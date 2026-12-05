@@ -50,6 +50,7 @@ public class EditActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
         super.onCreate(b);
         int id = getIntent().getIntExtra("id", -1);
         isNew = id < 0;
