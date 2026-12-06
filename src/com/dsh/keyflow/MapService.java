@@ -46,6 +46,10 @@ public class MapService extends AccessibilityService {
     private boolean mouseHeld = false;
     private int mouseX, mouseY;
     private static final int JOY_ID = -1;
+    /** 摇杆收尾的代号：期间又按了方向，就把还没执行的“回中+抬起”作废。 */
+    private int joyGen = 0;
+    /** 本轮摇杆的圆心，松开时滑回这里。 */
+    private int joyCx = Integer.MIN_VALUE, joyCy = Integer.MIN_VALUE;
     private static final int JOY_TOUCH_ID = -2;
     public volatile boolean joyTouching = false;
     private final MapItem[] dirItems = new MapItem[5];
@@ -933,13 +937,31 @@ public class MapService extends AccessibilityService {
         int dy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
         if (dx == 0 && dy == 0) {
             if (joyDown) {
-                inj.release(JOY_ID);
                 joyDown = false;
+                final int g = ++joyGen;
+                int[] zero = wheelCenter();
+                int zx = zero != null ? zero[0] : joyCx;
+                int zy = zero != null ? zero[1] : joyCy;
+                // 先滑回圆心：就算后面的“抬起”手势被系统吞掉，角色也会立刻停下
+                if (zx != Integer.MIN_VALUE) inj.move(JOY_ID, zx, zy, 40);
+                h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (g != joyGen || inj == null) return;   // 期间又按了方向，交给新的一次
+                        inj.release(JOY_ID);
+                        h.postDelayed(new Runnable() {
+                            @Override public void run() {
+                                if (g != joyGen || inj == null) return;
+                                inj.forceRelease(JOY_ID);   // 还没抬起来就再强制抬一次
+                            }
+                        }, 130);
+                    }
+                }, 70);
             }
             inj.clearPivot();
             lastJoyX = Integer.MIN_VALUE;
             return;
         }
+        joyGen++;   // 有方向了：作废上一轮还没执行的收尾
 
         int[] wc = wheelCenter();
         int cx, cy;
@@ -977,6 +999,7 @@ public class MapService extends AccessibilityService {
             inj.setPivot(cx, cy);
             if (inj.holdPath(JOY_ID, from[0], from[1], tx, ty, 24)) {
                 joyDown = true;
+                joyCx = cx; joyCy = cy;
                 lastJoyX = tx;
                 lastJoyY = ty;
             } else if (inj.hold(JOY_ID, tx, ty)) {
