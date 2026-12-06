@@ -215,7 +215,8 @@ public class MapService extends AccessibilityService {
         super.onServiceConnected();
         I = this;
         Diag.service = "已连接";
-        Diag.add("无障碍服务已连接");
+        Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
+                + " 重建=" + Cfg.rebuildMs(this) + "ms");
         inj = new Injector(this);
         reload();
         try {

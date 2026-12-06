@@ -419,6 +419,24 @@ public class Injector {
 
     /** 上一次注入提交的时刻，用来在日志里看待发间隔。 */
     private long lastDispatchAt = 0;
+    /** 摇杆类下发的间隔统计（探针，只记日志）。 */
+    private final int[] probeBuf = new int[64];
+    private int probeN = 0;
+
+    private void probeGap(String why, long gap) {
+        if (!(why.startsWith("滑动") || why.startsWith("转向") || why.startsWith("滑出"))) return;
+        if (gap < 0 || gap > 60000) return;
+        probeBuf[probeN % probeBuf.length] = (int) gap;
+        probeN++;
+        int n = Math.min(probeN, probeBuf.length);
+        if (n > 0 && probeN % 50 == 0) {
+            int[] a = new int[n];
+            System.arraycopy(probeBuf, 0, a, 0, n);
+            java.util.Arrays.sort(a);
+            int p50 = a[n / 2], p90 = a[(int) (n * 0.9)], max = a[n - 1];
+            Diag.add("摇杆间隔 共" + probeN + " n=" + n + " p50=" + p50 + "ms p90=" + p90 + "ms max=" + max + "ms");
+        }
+    }
 
     private boolean dispatch(GestureDescription g, String why) {
         long t0 = SystemClock.uptimeMillis();
@@ -428,7 +446,12 @@ public class Injector {
         final String tag = why;
         try {
             ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
-                @Override public void onCompleted(GestureDescription d) { }
+                @Override public void onCompleted(GestureDescription d) {
+                    long done = SystemClock.uptimeMillis() - t0;
+                    Diag.add("完成[" + tag + "] 用时=" + done + "ms #" + my);
+                    probeGap(tag, gap);
+
+                }
                 @Override public void onCancelled(GestureDescription d) {
                     if (my != seq) {
                         Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略");
