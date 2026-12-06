@@ -344,11 +344,13 @@ public class MapService extends AccessibilityService {
                 CharSequence p = root.getPackageName();
                 if (p != null && p.length() > 0) {
                     String s = p.toString();
-                    if (isSelf(s) || isHome(s)) {
-                        lastPkg = "";          // 回到键流 / 桌面，不能让上一次的游戏粘住
+                    if (isHome(s)) {
+                        lastPkg = "";          // 桌面：不能让上一次的游戏粘住
                         return "";
                     }
-                    if (!noisePkg(s)) {
+                    // 活动窗口是自己时不能直接当成「在键流里」：接管鼠标/面板拿到的
+                    // 是 TYPE_APPLICATION_OVERLAY，真正的前台是下面的游戏。交给窗口层判断。
+                    if (!isSelf(s) && !noisePkg(s)) {
                         lastPkg = s;
                         return s;
                     }

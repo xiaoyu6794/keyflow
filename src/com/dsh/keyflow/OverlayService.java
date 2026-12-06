@@ -66,6 +66,8 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams sheetLp;
 
     private int pendingId = -1;
+    /** 连续配置：定位保存后自动再弹一次录制面板。 */
+    private boolean captureLoop = false;
     private long lastMarkerAt = 0;
     private int sw, sh;
 
@@ -1474,7 +1476,7 @@ public class OverlayService extends Service {
         cancel.setGravity(Gravity.CENTER);
         cancel.setBackground(round(0x24FFFFFF, 18, 0, 0));
         cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { closeCross(); refreshMarkers(); }
+            @Override public void onClick(View v) { captureLoop = false; closeCross(); refreshMarkers(); }
         });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(36), dp(34));
         clp.leftMargin = dp(2);
@@ -1575,6 +1577,14 @@ public class OverlayService extends Service {
         }
         Diag.add("定位保存 " + item.title() + " -> " + x + "," + y);
         pendingId = -1;
+        // 连续配置：这个键配完，自动再弹一次录制面板
+        if (captureLoop && item.kind == MapItem.KIND_KEY) {
+            h.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (captureLoop) startCapture();
+                }
+            }, 700);
+        }
     }
 
     private void closeCross() {
@@ -1652,13 +1662,13 @@ public class OverlayService extends Service {
 
         LinearLayout one = choiceRow("单独配置", "只配置一个键位");
         one.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { closeSheet(); startCapture(); }
+            @Override public void onClick(View v) { captureLoop = false; closeSheet(); startCapture(); }
         });
         card.addView(one, new LinearLayout.LayoutParams(-1, -2));
 
-        LinearLayout many = choiceRow("连续配置", "一次配置多个键位");
+        LinearLayout many = choiceRow("连续配置", "配完一个自动接着配下一个");
         many.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { closeSheet(); startMultiCapture(); }
+            @Override public void onClick(View v) { captureLoop = true; closeSheet(); startCapture(); }
         });
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
         mlp.topMargin = dp(10);
@@ -2043,7 +2053,7 @@ public class OverlayService extends Service {
         card.setGravity(Gravity.CENTER);
         card.setBackground(round(0xFFFFFFFF, 22, 0, 0));
         card.setPadding(dp(18), dp(22), dp(18), dp(16));
-        TextView t = label("按下要映射的按键", 18, 0xFF17171C, true);
+        TextView t = label(captureLoop ? "按下要映射的按键（连续配置）" : "按下要映射的按键", 18, 0xFF17171C, true);
         t.setGravity(Gravity.CENTER);
         TextView s = label("可以连续按多个键，点「确定」才结束\n返回键 = 取消", 11.5f, 0xFF8A8A98, false);
         s.setGravity(Gravity.CENTER);
@@ -2130,6 +2140,7 @@ public class OverlayService extends Service {
             @Override public void onClick(View v) {
                 capKeys.clear();
                 captureSwipe = false;
+                captureLoop = false;
                 hideCapture();
                 refreshMarkers();
             }
@@ -2215,6 +2226,7 @@ public class OverlayService extends Service {
                         if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
                             capKeys.clear();
                             captureSwipe = false;
+                            captureLoop = false;
                             hideCapture();
                             refreshMarkers();
                             return;
@@ -2406,6 +2418,7 @@ public class OverlayService extends Service {
         LinearLayout btns = new LinearLayout(this);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         TextView cancel = label("取消", 14, 0xFF6E6E7A, true);
+        captureLoop = false;   // 新键位弹层里点取消就不再连续配置
         cancel.setGravity(Gravity.CENTER);
         cancel.setBackground(round(0xFFF0EEFA, 14, 0, 0));
         cancel.setOnClickListener(new View.OnClickListener() {
