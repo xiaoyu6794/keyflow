@@ -496,6 +496,16 @@ public class Injector {
 
     public int dispatched() { return dispatched; }
 
+    /** 诊断：当前期望按着的触点（id@x,y）。系统真实状态查不到，只能对照回调日志。 */
+    public synchronized String heldDump() {
+        StringBuilder b = new StringBuilder();
+        for (Press p : held.values()) {
+            if (b.length() > 0) b.append(';');
+            b.append(p.id).append('@').append(p.x).append(',').append(p.y);
+        }
+        return b.length() == 0 ? "-" : b.toString();
+    }
+
     public synchronized List<Integer> heldIds() {
         return new ArrayList<>(held.keySet());
     }

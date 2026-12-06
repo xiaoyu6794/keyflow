@@ -166,7 +166,11 @@ public class MapService extends AccessibilityService {
         for (int id : ids) {
             if (id == JOY_ID) {
                 // 鼠标滑动转视角时这根手指是故意按着的，别被守卫收回
-                if (!joyDown && !mouseHeld) { in.release(id); Diag.add("守卫：补松残留摇杆"); }
+                if (!joyDown && !mouseHeld) {
+                    Diag.add("守卫：补松残留摇杆 · 期望=" + in.heldDump()
+                            + " joyDown=" + joyDown + " 鼠标=" + mouseHeld);
+                    in.release(id);
+                }
                 continue;
             }
             if (id == JOY_TOUCH_ID) {
