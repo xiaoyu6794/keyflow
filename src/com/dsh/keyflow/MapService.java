@@ -58,6 +58,8 @@ public class MapService extends AccessibilityService {
     private String curFg = "";
     private final LinkedHashMap<Integer, Runnable> repeaters = new LinkedHashMap<>();
     private final LinkedHashMap<Integer, Long> keyDown = new LinkedHashMap<>();
+    /** 长按触发的待触发任务：keyCode -> 任务。 */
+    private final LinkedHashMap<Integer, Runnable> trigs = new LinkedHashMap<>();
     private Injector inj;
     private List<MapItem> items = new ArrayList<>();
     private long lastKeyAt = 0;
@@ -495,6 +497,133 @@ public class MapService extends AccessibilityService {
             if (Cfg.active(it, this, fg)) return it;
         }
         return null;
+    }
+
+    @Override protected boolean onKeyEvent(KeyEvent event) {
+        if (event == null) return false;
+        int code = event.getKeyCode();
+        int action = event.getAction();
+        long now = SystemClock.uptimeMillis();
+
+        if (action == KeyEvent.ACTION_DOWN) {
+            lastKeyAt = now;
+            Long prevDown = keyDown.get(code);
+            keyDown.put(code, now);
+            KeyCapture cap = capture;
+            if (cap != null && event.getRepeatCount() == 0) {
+                capture = null;
+                try { cap.onCaptured(code); } catch (Throwable ignored) {}
+                return true;
+            }
+            KeyCapture live = liveCapture;
+            if (live != null && event.getRepeatCount() == 0) {
+                try { live.onCaptured(code); } catch (Throwable ignored) {}
+                return true;
+            }
+            Diag.key(code, "");
+            if (code == Cfg.resetKey(this) && event.getRepeatCount() == 0) {
+                Diag.add("复位热键");
+                releaseAll();
+                Notif.toast(this, "已复位：松开全部");
+                return true;
+            }
+            if (event.getRepeatCount() > 0) {
+                // 长按重复事件：只当心跳，绝不重复触发
+                return down.containsKey(code) || resolve(code, foreground()) != null;
+            }
+            String fg = foreground();
+            curFg = fg;
+            if (comboDown(code, fg)) return true;
+            MapItem it = resolve(code, fg);
+            MapItem vw = viewItem();
+            MapItem wl = wheelItem();
+            int d = 0, src = 0;
+            if (vw != null) {
+                int k = vw.dirFor(code);
+                if (k > 0) { d = k; src = 1; }
+            }
+            if (d == 0 && wl != null) {
+                int k = wl.dirFor(code);
+                if (k > 0) { d = k; src = 0; }
+            }
+            if (d == 0 && it != null && it.dir > 0) {
+                d = it.dir;
+                src = 0;
+            }
+            if (d == 0 && it == null) return false;
+            if (down.containsKey(code)) {
+                if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
+                    Diag.add("防抖：忽略重复按下 " + Keys.name(code));
+                    return true;
+                }
+                Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
+            }
+            if (d > 0) {
+                if (it == null) {
+                    it = new MapItem();
+                    it.keyCode = code;
+                    it.dir = d;
+                    it.enabled = true;
+                }
+                down.put(code, it);
+                Diag.downs++;
+                dirSrc = src;
+                if (Cfg.antiOn(this)) {
+                    if (activeSrc != src && joyDown) {
+                        // 另一套接管：先松开摇杆，让它回中心，再由新的一套重新滑出
+                        inj.release(JOY_ID);
+                        joyDown = false;
+                        h.removeCallbacks(viewTick);
+                        lastJoyX = Integer.MIN_VALUE;
+                        Diag.add("切换方向来源，摇杆回中心");
+                    }
+                    activeSrc = src;        // 后按的接管
+                    MapItem[] arr = src == 1 ? vDirItems : dirItems;
+                    arr[d] = it;
+                    dirSrcOf.put(code, src);
+                } else {
+                    dirItems[d] = it;
+                }
+                applyDirs();
+                return true;
+            }
+            down.put(code, it);
+            Diag.downs++;
+            if (it.trigHold > 0) scheduleTrigger(code, it);   // 长按触发：按住够久才执行
+            else fire(it);
+            return true;
+        }
+
+        if (action == KeyEvent.ACTION_UP) {
+            keyDown.remove(code);
+            cancelTrigger(code);
+            comboUp(code);
+            MapItem it = down.remove(code);
+            if (it == null) return false;
+            Diag.ups++;
+            stopRepeat(it.id);
+            if (it.dir > 0) {
+                if (Cfg.antiOn(this)) {
+                    Integer s = dirSrcOf.remove(code);
+                    MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
+                    MapItem[] other = arr == vDirItems ? dirItems : vDirItems;
+                    MapItem remain = null;
+                    for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
+                    arr[it.dir] = remain;
+                    // 当前这套松完了、另一套还按着 → 交还给另一套
+                    if (!hasDir(arr) && hasDir(other)) activeSrc = (arr == vDirItems) ? 0 : 1;
+                } else {
+                    MapItem remain = null;
+                    for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
+                    dirItems[it.dir] = remain;
+                }
+                applyDirs();
+            } else if (it.mode == MapItem.MODE_HOLD && inj != null) {
+                inj.release(it.id);
+            }
+            return true;
+        }
+        return false;
     }
 
     private int px(MapItem m) { return m.x + Cfg.offsetX(this) + m.ox; }
@@ -976,6 +1105,25 @@ public class MapService extends AccessibilityService {
         }
     }
 
+    /** 长按触发：按住够久才执行；中途松开就取消。 */
+    private void scheduleTrigger(final int code, final MapItem it) {
+        cancelTrigger(code);
+        Runnable r = new Runnable() {
+            @Override public void run() {
+                trigs.remove(code);
+                if (!down.containsKey(code)) return;
+                fire(it);
+            }
+        };
+        trigs.put(code, r);
+        h.postDelayed(r, Math.max(80, it.trigHold));
+    }
+
+    private void cancelTrigger(int code) {
+        Runnable r = trigs.remove(code);
+        if (r != null) h.removeCallbacks(r);
+    }
+
     private void startRepeat(final MapItem it, final int x, final int y) {
         stopRepeat(it.id);
         final int gap = it.repeatMs > 0 ? it.repeatMs : Cfg.repeatMs(this);
@@ -1080,6 +1228,8 @@ public class MapService extends AccessibilityService {
     public void releaseAll() {
         for (Runnable r : repeaters.values()) h.removeCallbacks(r);
         repeaters.clear();
+        for (Runnable r : trigs.values()) h.removeCallbacks(r);
+        trigs.clear();
         down.clear();
         comboHeld.clear();
         comboTrigger.clear();

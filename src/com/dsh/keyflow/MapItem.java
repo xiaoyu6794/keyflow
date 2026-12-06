@@ -44,6 +44,8 @@ public class MapItem {
     public int mouseLock = 0;
     /** 自动偏移：0 = 关；否则为随机半径（像素），每次点击落点都不同。 */
     public int jitter = 0;
+    /** 触发方式：0 = 短按（按下即触发）；>0 = 长按，需按住这么久（ms）才触发。 */
+    public int trigHold = 0;
     public int repeatMs = 90;
     /** 拖动：按下后多久才开始滑到终点（ms）。 */
     public int dragDelay = 120;
@@ -173,6 +175,7 @@ public class MapItem {
             o.put("vsn", vsens);
             o.put("ml", mouseLock);
             o.put("jt", jitter);
+            o.put("th", trigHold);
             o.put("ku", ku);
             o.put("kd", kd);
             o.put("kl", kl);
@@ -223,6 +226,7 @@ public class MapItem {
             m.vsens = o.optInt("vsn", 100);
             m.mouseLock = o.optInt("ml", 0);
             m.jitter = o.optInt("jt", 0);
+            m.trigHold = o.optInt("th", 0);
             m.ku = o.optInt("ku", -1);
             m.kd = o.optInt("kd", -1);
             m.kl = o.optInt("kl", -1);

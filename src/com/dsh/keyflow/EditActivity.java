@@ -790,7 +790,7 @@ public class EditActivity extends ZoomActivity {
     private void captureDir(final int d) {
         final KeyDialog dlg = new KeyDialog(this);
         dlg.l = new KeyDialog.Listener() {
-            @Override public void onKeys(int[] keys, int combo, int md) {
+            @Override public void onKeys(int[] keys, int combo, int md, int th) {
                 if (keys == null || keys.length == 0) return;
                 int code = keys[0];
                 item.setDirKey(d, code);
@@ -1289,10 +1289,11 @@ public class EditActivity extends ZoomActivity {
     private void captureKey() {
         final KeyDialog d = new KeyDialog(this);
         d.l = new KeyDialog.Listener() {
-            @Override public void onKeys(int[] keys, int combo, int md) {
+            @Override public void onKeys(int[] keys, int combo, int md, int th) {
                 if (keys == null || keys.length == 0) return;
                 item.keyCode = keys[0];
                 mode = md;
+                item.trigHold = th;
                 if (keys.length >= 2) {
                     item.comboKeys = keys;
                     item.combo = combo;
@@ -1430,13 +1431,15 @@ public class EditActivity extends ZoomActivity {
     static class KeyDialog extends Dialog {
         interface Listener {
             /** keys 按录制顺序；combo 0 同时按 / 1 顺序按（只有一个键时忽略）；mode 短按 / 长按。 */
-            void onKeys(int[] keys, int combo, int mode);
+            void onKeys(int[] keys, int combo, int mode, int trigHold);
         }
         Listener l;
 
         private final ArrayList<Integer> rec = new ArrayList<>();
         private int combo = 0;
         private int mode = MapItem.MODE_HOLD;
+        /** 0 = 短按（按下即触发）；350 = 长按。和屏幕模式互不影响。 */
+        private int trigHold = 0;
         private TextView listText;
         private TextView hintText;
         private LinearLayout comboRow;
@@ -1474,9 +1477,12 @@ public class EditActivity extends ZoomActivity {
             hintText.setLineSpacing(Ui.dp(a, 2), 1f);
             hintText.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 2));
 
+            TextView trigLabel = Ui.text(a, "按键触发方式", 10, Ui.FAINT, false);
+            trigLabel.setPadding(0, Ui.dp(a, 14), 0, 0);
+
             // 长按 / 短按 和 同时按 / 顺序按 是两回事，可以同时选
             LinearLayout modeRow = Ui.row(a);
-            modeRow.setPadding(0, Ui.dp(a, 10), 0, 0);
+            modeRow.setPadding(0, Ui.dp(a, 8), 0, 0);
             String[] mn = {"短按", "长按"};
             for (int i = 0; i < 2; i++) {
                 final int mi = i;
@@ -1487,7 +1493,7 @@ public class EditActivity extends ZoomActivity {
                 if (i > 0) p.leftMargin = Ui.dp(a, 8);
                 chip.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        mode = mi == 0 ? MapItem.MODE_TAP : MapItem.MODE_HOLD;
+                        trigHold = mi == 0 ? 0 : 350;
                         refresh();
                     }
                 });
@@ -1567,6 +1573,7 @@ public class EditActivity extends ZoomActivity {
 
             box.addView(keyBox);
             box.addView(hintText);
+            box.addView(trigLabel);
             box.addView(modeRow);
             box.addView(arrowView);
             box.addView(comboRow);
@@ -1581,7 +1588,7 @@ public class EditActivity extends ZoomActivity {
             if (rec.isEmpty()) {
                 listText.setText("等待输入…");
                 listText.setTextSize(22);
-                hintText.setText("单键 = 普通键位；按两个以上就能当组合键");
+                hintText.setText("单键 = 普通键位；按两个以上就能当组合键\n长按：按住 350ms 才会触发");
             } else {
                 StringBuilder b = new StringBuilder();
                 for (int i = 0; i < rec.size(); i++) {
@@ -1605,7 +1612,7 @@ public class EditActivity extends ZoomActivity {
             }
             for (int i = 0; i < modeChips.length; i++) {
                 if (modeChips[i] == null) continue;
-                boolean sel = (i == 0) == (mode == MapItem.MODE_TAP);
+                boolean sel = (i == 0) == (trigHold == 0);
                 modeChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
                 modeChips[i].setBackground(sel ? Ui.accentGrad(getContext(), 12)
                         : Ui.round(Ui.LAV, 12, getContext(), 0, 0));
@@ -1622,8 +1629,9 @@ public class EditActivity extends ZoomActivity {
             for (int i = 0; i < keys.length; i++) keys[i] = rec.get(i);
             Listener ll = l;
             int md = mode;
+            int th = trigHold;
             dismiss();
-            if (ll != null) ll.onKeys(keys, combo, md);
+            if (ll != null) ll.onKeys(keys, combo, md, th);
         }
 
         @Override public boolean dispatchKeyEvent(KeyEvent e) {

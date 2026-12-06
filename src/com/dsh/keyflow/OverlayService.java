@@ -2024,6 +2024,8 @@ public class OverlayService extends Service {
     private final List<Integer> capKeys = new ArrayList<>();
     private int capCombo = 0;
     private int capMode = MapItem.MODE_HOLD;
+    /** 0 = 短按触发；350 = 长按触发（和屏幕模式互不影响）。 */
+    private int capTrig = 0;
     private TextView capList, capHint, capOk, capArrow;
     private LinearLayout capComboRow;
     private final TextView[] capChips = new TextView[2];
@@ -2078,10 +2080,13 @@ public class OverlayService extends Service {
         capHint.setLineSpacing(dp(2), 1f);
         capHint.setPadding(0, dp(8), 0, 0);
 
+        TextView capTrigLabel = label("按键触发方式", 9.5f, 0xFF8A8A98, false);
+        capTrigLabel.setPadding(0, dp(14), 0, 0);
+
         // 长按 / 短按：和下面的同时按 / 顺序按是两回事，互相独立
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        modeRow.setPadding(0, dp(10), 0, 0);
+        modeRow.setPadding(0, dp(8), 0, 0);
         String[] mn = {"短按", "长按"};
         for (int i = 0; i < 2; i++) {
             final int mi = i;
@@ -2092,7 +2097,7 @@ public class OverlayService extends Service {
             if (i > 0) p.leftMargin = dp(8);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    capMode = mi == 0 ? MapItem.MODE_TAP : MapItem.MODE_HOLD;
+                    capTrig = mi == 0 ? 0 : 350;
                     refreshCapture();
                 }
             });
@@ -2179,6 +2184,7 @@ public class OverlayService extends Service {
 
         card.addView(capBox, new LinearLayout.LayoutParams(-1, -2));
         card.addView(capHint);
+        card.addView(capTrigLabel);
         card.addView(modeRow);
         card.addView(capArrow);
         card.addView(capComboRow);
@@ -2272,7 +2278,7 @@ public class OverlayService extends Service {
         }
         for (int i = 0; i < capModeChips.length; i++) {
             if (capModeChips[i] == null) continue;
-            boolean sel = (i == 0) == (capMode == MapItem.MODE_TAP);
+            boolean sel = (i == 0) == (capTrig == 0);
             capModeChips[i].setTextColor(sel ? 0xFFFFFFFF : 0xFF6E6E7A);
             capModeChips[i].setBackground(sel ? Ui.accentGrad(this, 12)
                     : round(0xFFF0EEFA, 12, 0, 0));
@@ -2289,6 +2295,7 @@ public class OverlayService extends Service {
         for (int i = 0; i < keys.length; i++) keys[i] = capKeys.get(i);
         int combo = capCombo;
         int mode = capMode;
+        int trig = capTrig;
         capKeys.clear();
         hideCapture();
         if (keys.length == 1 && captureSwipe) {
@@ -2296,7 +2303,7 @@ public class OverlayService extends Service {
             return;
         }
         captureSwipe = false;
-        showNewKeySheet(keys, combo, mode);
+        showNewKeySheet(keys, combo, mode, trig);
     }
 
     private boolean captureSwipe = false;
@@ -2333,7 +2340,7 @@ public class OverlayService extends Service {
         capComboRow = null;
     }
 
-    private void showNewKeySheet(final int[] keys, final int combo, int selMode) {
+    private void showNewKeySheet(final int[] keys, final int combo, int selMode, final int trigHoldMs) {
         closeSheet();
         final int code = keys[0];
         final StringBuilder kb = new StringBuilder();
@@ -2400,6 +2407,7 @@ public class OverlayService extends Service {
                 m.id = Cfg.nextId(OverlayService.this);
                 m.keyCode = code;
                 m.mode = chosen[0];
+                m.trigHold = trigHoldMs;
                 if (keys.length >= 2) {
                     m.comboKeys = keys;
                     m.combo = combo;
