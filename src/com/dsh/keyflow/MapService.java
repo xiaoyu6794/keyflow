@@ -272,8 +272,8 @@ public class MapService extends AccessibilityService {
         String ok = pickFg(s);
         if (ok == null || ok.length() == 0) return;
         boolean changed = !ok.equals(prev);
-        Diag.lastFg = ok;
         if (changed) {
+            Diag.lastFg = ok;   // 只记真正切换过去的已配置应用，未配置应用不写旧值
             Life.targetForeground(this, ok);
             if (OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(ok);
         }
@@ -371,7 +371,7 @@ public class MapService extends AccessibilityService {
                     String s = p.toString();
                     if (isSelf(s) || isHome(s)) {
                         selfHit = true;
-                        if (w.isActive()) active = "";   // 键流 / 桌面真的拿到焦点
+                        if (w.isActive() && active == null) active = "";   // 键流 / 桌面真的拿到焦点
                         continue;
                     }
                     if (noisePkg(s)) continue;
