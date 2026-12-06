@@ -262,7 +262,11 @@ public class MapService extends AccessibilityService {
         CharSequence p = event.getPackageName();
         if (p == null) return;
         String s = p.toString();
-        if (s.length() == 0 || noisePkg(s) || s.equals(getPackageName())) return;
+        if (isSelf(s) || isHome(s)) {
+            lastPkg = "";   // 回到键流 / 桌面：清掉上一次的游戏，别让它粘住
+            return;
+        }
+        if (s.length() == 0 || noisePkg(s)) return;
         String prev = lastPkg;
         String ok = pickFg(s);
         if (ok == null || ok.length() == 0) return;
@@ -303,7 +307,35 @@ public class MapService extends AccessibilityService {
         return lastPkg;
     }
 
-    /** 当前前台包名：活动窗口 → 所有应用窗口 → 上次记住的。 */
+    /** 桌面 launcher 的包名缓存：在桌面也算「不在任何应用里」。 */
+    private String homePkg = null;
+
+    private String homePackage() {
+        if (homePkg != null) return homePkg;
+        try {
+            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+            android.content.pm.ResolveInfo ri = getPackageManager()
+                    .resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            if (ri != null && ri.activityInfo != null) homePkg = ri.activityInfo.packageName;
+        } catch (Throwable ignored) {}
+        if (homePkg == null) homePkg = "";
+        return homePkg;
+    }
+
+    private boolean isSelf(String pkg) {
+        return pkg != null && pkg.equals(getPackageName());
+    }
+
+    private boolean isHome(String pkg) {
+        if (pkg == null || pkg.length() == 0) return false;
+        String h = homePackage();
+        return h.length() > 0 && h.equals(pkg);
+    }
+
+    /**
+     * 当前前台包名：活动窗口 → 应用窗口（Z 序最上层）→ lastPkg。
+     * 在键流自己里或桌面上返回空串（面板据此显示「当前应用」）。
+     */
     public String foreground() {
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -311,32 +343,44 @@ public class MapService extends AccessibilityService {
                 CharSequence p = root.getPackageName();
                 if (p != null && p.length() > 0) {
                     String s = p.toString();
+                    if (isSelf(s) || isHome(s)) {
+                        lastPkg = "";          // 回到键流 / 桌面，不能让上一次的游戏粘住
+                        return "";
+                    }
                     if (!noisePkg(s)) {
-                        String ok = pickFg(s);
-                        if (ok != null && ok.length() > 0) return ok;
+                        lastPkg = s;
+                        return s;
                     }
                 }
             }
         } catch (Throwable ignored) {}
-        // 悬浮球面板拿到焦点时，活动窗口会变成键流自己；改从应用窗口里找游戏
+        // 悬浮球面板拿到焦点时活动窗口会变成键流自己；从应用窗口里找真正那一层
         try {
             List<AccessibilityWindowInfo> ws = getWindows();
             if (ws != null) {
-                String fallback = null;
+                String first = null;
                 for (AccessibilityWindowInfo w : ws) {
                     if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                    AccessibilityNodeInfo r = w.getRoot();
+                    AccessibilityNodeInfo r = w.getRoot();   // 非活动窗口可能没根节点
                     if (r == null) continue;
                     CharSequence p = r.getPackageName();
                     if (p == null || p.length() == 0) continue;
                     String s = p.toString();
+                    if (isSelf(s) || isHome(s)) {
+                        lastPkg = "";
+                        return "";
+                    }
                     if (noisePkg(s)) continue;
-                    if (!hasConfig(s)) continue;
-                    lastPkg = s;
-                    if (w.isActive()) return s;
-                    if (fallback == null) fallback = s;
+                    if (w.isActive()) {
+                        lastPkg = s;
+                        return s;
+                    }
+                    if (first == null) first = s;
                 }
-                if (fallback != null) return fallback;
+                if (first != null) {
+                    lastPkg = first;
+                    return first;
+                }
             }
         } catch (Throwable ignored) {}
         return lastPkg == null ? "" : lastPkg;
