@@ -337,6 +337,56 @@ public class MapService extends AccessibilityService {
      * 当前前台包名：活动窗口 → 应用窗口（Z 序最上层）→ lastPkg。
      * 在键流自己里或桌面上返回空串（面板据此显示「当前应用」）。
      */
+    private long fgLogAt = 0;
+    private String fgLogLast = "";
+
+    private static String winType(int t) {
+        switch (t) {
+            case AccessibilityWindowInfo.TYPE_APPLICATION: return "APP";
+            case AccessibilityWindowInfo.TYPE_INPUT_METHOD: return "IME";
+            case AccessibilityWindowInfo.TYPE_SYSTEM: return "SYSTEM";
+            case AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY: return "A11Y";
+            case AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER: return "SPLIT";
+            default: return "T" + t;
+        }
+    }
+
+    /** 诊断：前台判断的来源 + 结果 + 窗口列表；只在结果变化或间隔够久时记，避免刷屏。 */
+    private void logFg(String src, String pkg) {
+        long now = SystemClock.uptimeMillis();
+        String val = pkg == null ? "" : pkg;
+        boolean changed = !val.equals(fgLogLast);
+        if (!changed && now - fgLogAt < 8000) return;
+        fgLogAt = now;
+        fgLogLast = val;
+        StringBuilder b = new StringBuilder("前台[").append(src).append("] ")
+                .append(val.length() == 0 ? "空" : val);
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            if (ws != null) {
+                b.append(" · ").append(ws.size()).append(" 窗");
+                int n = 0;
+                for (AccessibilityWindowInfo w : ws) {
+                    if (w == null || n >= 6) continue;
+                    String wp = "-";
+                    AccessibilityNodeInfo r = null;
+                    try { r = w.getRoot(); } catch (Throwable ignored) {}
+                    if (r != null) {
+                        CharSequence p = r.getPackageName();
+                        if (p != null && p.length() > 0) wp = p.toString();
+                    }
+                    b.append("\n  #").append(n)
+                            .append(' ').append(winType(w.getType()))
+                            .append(' ').append(wp)
+                            .append(w.isActive() ? " ACT" : "")
+                            .append(r == null ? " root=null" : "");
+                    n++;
+                }
+            }
+        } catch (Throwable ignored) {}
+        Diag.add(b.toString());
+    }
+
     public String foreground() {
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -346,12 +396,14 @@ public class MapService extends AccessibilityService {
                     String s = p.toString();
                     if (isHome(s)) {
                         lastPkg = "";          // 桌面：不能让上一次的游戏粘住
+                        logFg("root", "");
                         return "";
                     }
                     // 活动窗口是自己时不能直接当成「在键流里」：接管鼠标/面板拿到的
                     // 是 TYPE_APPLICATION_OVERLAY，真正的前台是下面的游戏。交给窗口层判断。
                     if (!isSelf(s) && !noisePkg(s)) {
                         lastPkg = s;
+                        logFg("root", s);
                         return s;
                     }
                 }
@@ -381,11 +433,12 @@ public class MapService extends AccessibilityService {
                     if (first == null) first = s;
                 }
                 // 分屏 / 画中画：键流可见但不是焦点时，不能先命中自身把游戏盖掉
-                if (active != null) { lastPkg = active; return active; }
-                if (first != null) { lastPkg = first; return first; }
-                if (selfHit) { lastPkg = ""; return ""; }
+                if (active != null) { lastPkg = active; logFg("win-active", active); return active; }
+                if (first != null) { lastPkg = first; logFg("win-first", first); return first; }
+                if (selfHit) { lastPkg = ""; logFg("win-self", ""); return ""; }
             }
         } catch (Throwable ignored) {}
+        logFg("fallback", lastPkg);
         return lastPkg == null ? "" : lastPkg;
     }
 
