@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-2.3-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.4-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,12 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.4 更新
+
+- 修「进游戏点悬浮球，面板还显示当前应用 / 键流」：前台识别拿不到活动窗口时，会从所有应用窗口里找已配置的那个（之前只认 isActive，面板自己拿到焦点时就找不到游戏）。
+- 录键弹层：长按/短按 和 同时按/顺序按 之间加了「↓」，明确是先后两级；鼠标键改成用鼠标点一下输入框就自动识别，胶囊缩小放在提示下面。
+- 悬浮窗的录制面板同步这些改动。
 
 ## v2.3 更新
 

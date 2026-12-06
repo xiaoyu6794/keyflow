@@ -12,6 +12,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -1439,6 +1440,7 @@ public class EditActivity extends ZoomActivity {
         private TextView listText;
         private TextView hintText;
         private LinearLayout comboRow;
+        private TextView arrowView;
         private final TextView[] comboChips = new TextView[2];
         private final TextView[] modeChips = new TextView[2];
         private TextView ok;
@@ -1546,10 +1548,10 @@ public class EditActivity extends ZoomActivity {
             int[] mcodes = {Keys.M_LEFT, Keys.M_RIGHT, Keys.M_MIDDLE, Keys.M_BACK, Keys.M_FORWARD};
             for (int i = 0; i < mnames.length; i++) {
                 final int mc = mcodes[i];
-                TextView chip = Ui.text(a, mnames[i], 10.5f, Ui.SUB, true);
+                TextView chip = Ui.text(a, mnames[i], 10, Ui.SUB, true);
                 chip.setGravity(Gravity.CENTER);
                 chip.setBackground(Ui.round(Ui.LAV, 10, a, 0, 0));
-                LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, Ui.dp(a, 34), 1);
+                LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, Ui.dp(a, 30), 1);
                 if (i > 0) mp.leftMargin = Ui.dp(a, 4);
                 chip.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -1561,10 +1563,32 @@ public class EditActivity extends ZoomActivity {
                 mouseRow.addView(chip, mp);
             }
 
+            // 用鼠标点一下输入框就能识别鼠标键，和键盘按键一个感觉
+            listText.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
+                    int code = Keys.codeOfEvent(e);
+                    if (code != 0 && !rec.contains(code)) {
+                        rec.add(code);
+                        refresh();
+                    }
+                    return true;
+                }
+            });
+
+            arrowView = Ui.text(a, "↓", 13, Ui.FAINT, true);
+            arrowView.setGravity(Gravity.CENTER);
+            arrowView.setPadding(0, Ui.dp(a, 4), 0, 0);
+            TextView mouseCap = Ui.text(a, "鼠标键 · 用鼠标点一下上面的框就识别", 9.5f, Ui.FAINT, false);
+            mouseCap.setGravity(Gravity.CENTER);
+            mouseCap.setPadding(0, Ui.dp(a, 12), 0, 0);
+
             box.addView(listText);
             box.addView(hintText);
             box.addView(modeRow);
+            box.addView(arrowView);
             box.addView(comboRow);
+            box.addView(mouseCap);
             box.addView(mouseRow);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
             bp.topMargin = Ui.dp(a, 14);
@@ -1592,6 +1616,7 @@ public class EditActivity extends ZoomActivity {
             }
             boolean multi = rec.size() >= 2;
             comboRow.setVisibility(multi ? View.VISIBLE : View.GONE);
+            if (arrowView != null) arrowView.setVisibility(multi ? View.VISIBLE : View.GONE);
             for (int i = 0; i < comboChips.length; i++) {
                 boolean sel = multi && i == combo;
                 comboChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);

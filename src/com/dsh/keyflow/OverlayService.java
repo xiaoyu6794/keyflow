@@ -2014,7 +2014,7 @@ public class OverlayService extends Service {
     private final List<Integer> capKeys = new ArrayList<>();
     private int capCombo = 0;
     private int capMode = MapItem.MODE_HOLD;
-    private TextView capList, capHint, capOk;
+    private TextView capList, capHint, capOk, capArrow;
     private LinearLayout capComboRow;
     private final TextView[] capChips = new TextView[2];
     private final TextView[] capModeChips = new TextView[2];
@@ -2143,12 +2143,28 @@ public class OverlayService extends Service {
 
         card.addView(t);
         card.addView(s);
+        capList.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
+                int code = Keys.codeOfEvent(e);
+                if (code != 0 && !capKeys.contains(code)) {
+                    capKeys.add(code);
+                    refreshCapture();
+                }
+                return true;
+            }
+        });
+        capArrow = label("↓", 13, 0xFF8A8A98, true);
+        capArrow.setGravity(Gravity.CENTER);
+        capArrow.setPadding(0, dp(4), 0, 0);
+
         card.addView(capList, new LinearLayout.LayoutParams(-1, -2));
         card.addView(capHint);
         card.addView(modeRow);
+        card.addView(capArrow);
         card.addView(capComboRow);
 
-        TextView mouseTip = label("鼠标键（要先接管鼠标才响应）", 9.5f, 0xFF8A8A98, false);
+        TextView mouseTip = label("鼠标键 · 用鼠标点一下上面的框就识别", 9.5f, 0xFF8A8A98, false);
         mouseTip.setPadding(0, dp(10), 0, dp(4));
         card.addView(mouseTip);
         LinearLayout mouseRow = new LinearLayout(this);
@@ -2157,10 +2173,10 @@ public class OverlayService extends Service {
         int[] mcodes = {Keys.M_LEFT, Keys.M_RIGHT, Keys.M_MIDDLE, Keys.M_BACK, Keys.M_FORWARD};
         for (int i = 0; i < mnames.length; i++) {
             final int mc = mcodes[i];
-            TextView chip = label(mnames[i], 11, 0xFF6E6E7A, true);
+            TextView chip = label(mnames[i], 10.5f, 0xFF6E6E7A, true);
             chip.setGravity(Gravity.CENTER);
             chip.setBackground(round(0xFFF0EEFA, 10, 0, 0));
-            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, dp(34), 1);
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, dp(30), 1);
             if (i > 0) mp.leftMargin = dp(4);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -2251,6 +2267,7 @@ public class OverlayService extends Service {
         }
         boolean multi = capKeys.size() >= 2;
         if (capComboRow != null) capComboRow.setVisibility(multi ? View.VISIBLE : View.GONE);
+        if (capArrow != null) capArrow.setVisibility(multi ? View.VISIBLE : View.GONE);
         for (int i = 0; i < capChips.length; i++) {
             if (capChips[i] == null) continue;
             boolean sel = multi && i == capCombo;

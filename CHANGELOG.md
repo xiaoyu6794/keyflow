@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4
+
+- 前台识别：getRootInActiveWindow 是键流自己（悬浮面板拿到焦点）时会跳过，再从 getWindows() 里找已配置的 TYPE_APPLICATION 窗口，优先 active、其次任意一个，避免面板显示「当前应用」。
+- 录键弹层：长按/短按 与 同时按/顺序按 之间加「↓」箭头（只有一个键时箭头和组合行一起隐藏）；鼠标键支持鼠标点一下输入框直接识别（Keys.codeOfEvent），胶囊缩小并挪到提示下面；悬浮窗录制面板同步。
+
 ## 2.3
 
 - 鼠标按键可当键位：Keys 新增伪键码（鼠标左键 -101 / 右键 -102 / 中键 -103 / 侧1 -104 / 侧2 -105），接管鼠标时 MousePadView 把 ACTION_BUTTON_PRESS/RELEASE 交给 MapService.mouseButton()，和键盘键走同一条映射（点击/按住/连点/拖动、组合键都通用）。

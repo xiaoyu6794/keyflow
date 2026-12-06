@@ -17,6 +17,21 @@ public final class Keys {
         return code <= M_LEFT && code >= M_FORWARD;
     }
 
+    /** 从指针事件里认出鼠标按键（点上面那个输入框就行）；认不出返回 0。 */
+    public static int codeOfEvent(android.view.MotionEvent e) {
+        if (e == null) return 0;
+        if ((e.getSource() & android.view.InputDevice.SOURCE_MOUSE) == 0) return 0;
+        int a = e.getActionMasked();
+        if (a == android.view.MotionEvent.ACTION_BUTTON_PRESS) return mouseCode(e.getActionButton());
+        int st = e.getButtonState();
+        if ((st & android.view.MotionEvent.BUTTON_PRIMARY) != 0) return M_LEFT;
+        if ((st & android.view.MotionEvent.BUTTON_SECONDARY) != 0) return M_RIGHT;
+        if ((st & android.view.MotionEvent.BUTTON_TERTIARY) != 0) return M_MIDDLE;
+        if ((st & android.view.MotionEvent.BUTTON_BACK) != 0) return M_BACK;
+        if ((st & android.view.MotionEvent.BUTTON_FORWARD) != 0) return M_FORWARD;
+        return 0;
+    }
+
     /** MotionEvent 的按键位 → 伪键码；不是鼠标键返回 0。 */
     public static int mouseCode(int button) {
         switch (button) {

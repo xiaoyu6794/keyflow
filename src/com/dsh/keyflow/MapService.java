@@ -303,7 +303,7 @@ public class MapService extends AccessibilityService {
         return lastPkg;
     }
 
-    /** 当前前台包名，三层 fallback。 */
+    /** 当前前台包名：活动窗口 → 所有应用窗口 → 上次记住的。 */
     public String foreground() {
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
@@ -311,27 +311,32 @@ public class MapService extends AccessibilityService {
                 CharSequence p = root.getPackageName();
                 if (p != null && p.length() > 0) {
                     String s = p.toString();
-                    String ok = pickFg(s);
-                    if (ok != null && ok.length() > 0) return ok;
+                    if (!noisePkg(s)) {
+                        String ok = pickFg(s);
+                        if (ok != null && ok.length() > 0) return ok;
+                    }
                 }
             }
         } catch (Throwable ignored) {}
+        // 悬浮球面板拿到焦点时，活动窗口会变成键流自己；改从应用窗口里找游戏
         try {
             List<AccessibilityWindowInfo> ws = getWindows();
             if (ws != null) {
+                String fallback = null;
                 for (AccessibilityWindowInfo w : ws) {
                     if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                    if (!w.isActive()) continue;
                     AccessibilityNodeInfo r = w.getRoot();
-                    if (r != null) {
-                        CharSequence p = r.getPackageName();
-                        if (p != null && p.length() > 0) {
-                            String s = p.toString();
-                            String ok = pickFg(s);
-                    if (ok != null && ok.length() > 0) return ok;
-                        }
-                    }
+                    if (r == null) continue;
+                    CharSequence p = r.getPackageName();
+                    if (p == null || p.length() == 0) continue;
+                    String s = p.toString();
+                    if (noisePkg(s)) continue;
+                    if (!hasConfig(s)) continue;
+                    lastPkg = s;
+                    if (w.isActive()) return s;
+                    if (fallback == null) fallback = s;
                 }
+                if (fallback != null) return fallback;
             }
         } catch (Throwable ignored) {}
         return lastPkg == null ? "" : lastPkg;
