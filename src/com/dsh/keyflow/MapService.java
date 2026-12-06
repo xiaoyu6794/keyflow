@@ -338,7 +338,7 @@ public class MapService extends AccessibilityService {
      * 在键流自己里或桌面上返回空串（面板据此显示「当前应用」）。
      */
     private long fgLogAt = 0;
-    private String fgLogLast = "";
+    private String fgLogLast = null;
 
     private static String winType(int t) {
         switch (t) {
@@ -351,59 +351,96 @@ public class MapService extends AccessibilityService {
         }
     }
 
-    /** 诊断：前台判断的来源 + 结果 + 窗口列表；只在结果变化或间隔够久时记，避免刷屏。 */
-    private void logFg(String src, String pkg) {
+    /**
+     * 诊断：一条记录看全「谁在前台、游戏在不在窗口列表、selfHit 有没有触发、最后走的哪条分支」。
+     * 只在结果变化或 8 秒一次时真正收集窗口，避免拖慢按键。
+     */
+    private void logFg(String src, String result, String rootPkg, String prev) {
         long now = SystemClock.uptimeMillis();
-        String val = pkg == null ? "" : pkg;
-        boolean changed = !val.equals(fgLogLast);
+        String val = result == null ? "" : result;
+        boolean changed = fgLogLast == null || !val.equals(fgLogLast);
         if (!changed && now - fgLogAt < 8000) return;
         fgLogAt = now;
         fgLogLast = val;
-        StringBuilder b = new StringBuilder("前台[").append(src).append("] ")
-                .append(val.length() == 0 ? "空" : val);
+        int appCount = 0, appRootNull = 0, sysCount = 0, otherCount = 0;
+        int rootType = -1;
+        boolean rootActive = false, lastSeen = false, lastActive = false;
+        boolean selfSeen = false, selfActive = false;
+        String first = null, active = null;
         try {
             List<AccessibilityWindowInfo> ws = getWindows();
             if (ws != null) {
-                b.append(" · ").append(ws.size()).append(" 窗");
-                int n = 0;
                 for (AccessibilityWindowInfo w : ws) {
-                    if (w == null || n >= 6) continue;
-                    String wp = "-";
+                    if (w == null) continue;
+                    int t = w.getType();
                     AccessibilityNodeInfo r = null;
                     try { r = w.getRoot(); } catch (Throwable ignored) {}
+                    String s = null;
                     if (r != null) {
-                        CharSequence p = r.getPackageName();
-                        if (p != null && p.length() > 0) wp = p.toString();
+                        CharSequence p = null;
+                        try { p = r.getPackageName(); } catch (Throwable ignored) {}
+                        if (p != null && p.length() > 0) s = p.toString();
                     }
-                    b.append("\n  #").append(n)
-                            .append(' ').append(winType(w.getType()))
-                            .append(' ').append(wp)
-                            .append(w.isActive() ? " ACT" : "")
-                            .append(r == null ? " root=null" : "");
-                    n++;
+                    if (t == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        appCount++;
+                        if (r == null) appRootNull++;
+                    } else if (t == AccessibilityWindowInfo.TYPE_SYSTEM) {
+                        sysCount++;
+                    } else {
+                        otherCount++;
+                    }
+                    if (s == null) continue;
+                    if (rootPkg != null && s.equals(rootPkg)) {
+                        rootType = t;
+                        rootActive = w.isActive();
+                    }
+                    if (t != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                    if (first == null) first = s;
+                    if (w.isActive() && active == null) active = s;
+                    if (prev != null && prev.length() > 0 && s.equals(prev)) {
+                        lastSeen = true;
+                        if (w.isActive()) lastActive = true;
+                    }
+                    if (isSelf(s)) {
+                        selfSeen = true;
+                        if (w.isActive()) selfActive = true;
+                    }
                 }
             }
         } catch (Throwable ignored) {}
+        StringBuilder b = new StringBuilder("前台[" + src + "] " + (val.length() == 0 ? "空" : val));
+        b.append("\n  root=").append(rootPkg == null ? "-" : (rootPkg.length() == 0 ? "空" : rootPkg));
+        if (rootType >= 0) b.append(' ').append(winType(rootType)).append(rootActive ? "/ACT" : "/非ACT");
+        b.append("\n  last=").append(prev == null || prev.length() == 0 ? "-" : prev)
+                .append(lastSeen ? (lastActive ? " 在列表·ACT" : " 在列表·非ACT") : " 不在列表");
+        b.append("\n  self=").append(selfSeen ? (selfActive ? "命中·ACT" : "命中·非ACT") : "无")
+                .append(" · first=").append(first == null ? "-" : first)
+                .append(" · active=").append(active == null ? "-" : active);
+        b.append("\n  窗口 APP=").append(appCount).append("(空根 ").append(appRootNull).append(')')
+                .append(" SYS=").append(sysCount).append(" 其他=").append(otherCount);
         Diag.add(b.toString());
     }
 
     public String foreground() {
+        String prev = lastPkg == null ? "" : lastPkg;
+        String rootPkg = null;
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             if (root != null) {
                 CharSequence p = root.getPackageName();
                 if (p != null && p.length() > 0) {
                     String s = p.toString();
+                    rootPkg = s;
                     if (isHome(s)) {
                         lastPkg = "";          // 桌面：不能让上一次的游戏粘住
-                        logFg("root", "");
+                        logFg("root-home", "", rootPkg, prev);
                         return "";
                     }
                     // 活动窗口是自己时不能直接当成「在键流里」：接管鼠标/面板拿到的
                     // 是 TYPE_APPLICATION_OVERLAY，真正的前台是下面的游戏。交给窗口层判断。
                     if (!isSelf(s) && !noisePkg(s)) {
                         lastPkg = s;
-                        logFg("root", s);
+                        logFg("root", s, rootPkg, prev);
                         return s;
                     }
                 }
@@ -433,14 +470,15 @@ public class MapService extends AccessibilityService {
                     if (first == null) first = s;
                 }
                 // 分屏 / 画中画：键流可见但不是焦点时，不能先命中自身把游戏盖掉
-                if (active != null) { lastPkg = active; logFg("win-active", active); return active; }
-                if (first != null) { lastPkg = first; logFg("win-first", first); return first; }
-                if (selfHit) { lastPkg = ""; logFg("win-self", ""); return ""; }
+                if (active != null) { lastPkg = active; logFg("win-active", active, rootPkg, prev); return active; }
+                if (first != null) { lastPkg = first; logFg("win-first", first, rootPkg, prev); return first; }
+                if (selfHit) { lastPkg = ""; logFg("win-self", "", rootPkg, prev); return ""; }
             }
         } catch (Throwable ignored) {}
-        logFg("fallback", lastPkg);
-        return lastPkg == null ? "" : lastPkg;
+        logFg("fallback", prev, rootPkg, prev);
+        return prev;
     }
+
 
     public static String fgStatic() {
         MapService s = I;
@@ -457,131 +495,6 @@ public class MapService extends AccessibilityService {
             if (Cfg.active(it, this, fg)) return it;
         }
         return null;
-    }
-
-    @Override protected boolean onKeyEvent(KeyEvent event) {
-        if (event == null) return false;
-        int code = event.getKeyCode();
-        int action = event.getAction();
-        long now = SystemClock.uptimeMillis();
-
-        if (action == KeyEvent.ACTION_DOWN) {
-            lastKeyAt = now;
-            Long prevDown = keyDown.get(code);
-            keyDown.put(code, now);
-            KeyCapture cap = capture;
-            if (cap != null && event.getRepeatCount() == 0) {
-                capture = null;
-                try { cap.onCaptured(code); } catch (Throwable ignored) {}
-                return true;
-            }
-            KeyCapture live = liveCapture;
-            if (live != null && event.getRepeatCount() == 0) {
-                try { live.onCaptured(code); } catch (Throwable ignored) {}
-                return true;
-            }
-            Diag.key(code, "");
-            if (code == Cfg.resetKey(this) && event.getRepeatCount() == 0) {
-                Diag.add("复位热键");
-                releaseAll();
-                Notif.toast(this, "已复位：松开全部");
-                return true;
-            }
-            if (event.getRepeatCount() > 0) {
-                // 长按重复事件：只当心跳，绝不重复触发
-                return down.containsKey(code) || resolve(code, foreground()) != null;
-            }
-            String fg = foreground();
-            curFg = fg;
-            if (comboDown(code, fg)) return true;
-            MapItem it = resolve(code, fg);
-            MapItem vw = viewItem();
-            MapItem wl = wheelItem();
-            int d = 0, src = 0;
-            if (vw != null) {
-                int k = vw.dirFor(code);
-                if (k > 0) { d = k; src = 1; }
-            }
-            if (d == 0 && wl != null) {
-                int k = wl.dirFor(code);
-                if (k > 0) { d = k; src = 0; }
-            }
-            if (d == 0 && it != null && it.dir > 0) {
-                d = it.dir;
-                src = 0;
-            }
-            if (d == 0 && it == null) return false;
-            if (down.containsKey(code)) {
-                if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
-                    Diag.add("防抖：忽略重复按下 " + Keys.name(code));
-                    return true;
-                }
-                Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
-            }
-            if (d > 0) {
-                if (it == null) {
-                    it = new MapItem();
-                    it.keyCode = code;
-                    it.dir = d;
-                    it.enabled = true;
-                }
-                down.put(code, it);
-                Diag.downs++;
-                dirSrc = src;
-                if (Cfg.antiOn(this)) {
-                    if (activeSrc != src && joyDown) {
-                        // 另一套接管：先松开摇杆，让它回中心，再由新的一套重新滑出
-                        inj.release(JOY_ID);
-                        joyDown = false;
-                        h.removeCallbacks(viewTick);
-                        lastJoyX = Integer.MIN_VALUE;
-                        Diag.add("切换方向来源，摇杆回中心");
-                    }
-                    activeSrc = src;        // 后按的接管
-                    MapItem[] arr = src == 1 ? vDirItems : dirItems;
-                    arr[d] = it;
-                    dirSrcOf.put(code, src);
-                } else {
-                    dirItems[d] = it;
-                }
-                applyDirs();
-                return true;
-            }
-            down.put(code, it);
-            Diag.downs++;
-            fire(it);
-            return true;
-        }
-
-        if (action == KeyEvent.ACTION_UP) {
-            keyDown.remove(code);
-            comboUp(code);
-            MapItem it = down.remove(code);
-            if (it == null) return false;
-            Diag.ups++;
-            stopRepeat(it.id);
-            if (it.dir > 0) {
-                if (Cfg.antiOn(this)) {
-                    Integer s = dirSrcOf.remove(code);
-                    MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
-                    MapItem[] other = arr == vDirItems ? dirItems : vDirItems;
-                    MapItem remain = null;
-                    for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
-                    arr[it.dir] = remain;
-                    // 当前这套松完了、另一套还按着 → 交还给另一套
-                    if (!hasDir(arr) && hasDir(other)) activeSrc = (arr == vDirItems) ? 0 : 1;
-                } else {
-                    MapItem remain = null;
-                    for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
-                    dirItems[it.dir] = remain;
-                }
-                applyDirs();
-            } else if (it.mode == MapItem.MODE_HOLD && inj != null) {
-                inj.release(it.id);
-            }
-            return true;
-        }
-        return false;
     }
 
     private int px(MapItem m) { return m.x + Cfg.offsetX(this) + m.ox; }
