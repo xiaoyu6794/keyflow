@@ -262,11 +262,12 @@ public class MapService extends AccessibilityService {
         CharSequence p = event.getPackageName();
         if (p == null) return;
         String s = p.toString();
+        if (s == null || s.length() == 0) return;
         if (isSelf(s) || isHome(s)) {
             lastPkg = "";   // 回到键流 / 桌面：清掉上一次的游戏，别让它粘住
             return;
         }
-        if (s.length() == 0 || noisePkg(s)) return;
+        if (noisePkg(s)) return;
         String prev = lastPkg;
         String ok = pickFg(s);
         if (ok == null || ok.length() == 0) return;
@@ -358,7 +359,9 @@ public class MapService extends AccessibilityService {
         try {
             List<AccessibilityWindowInfo> ws = getWindows();
             if (ws != null) {
-                String first = null;
+                String active = null;    // 拿到焦点的应用；"" 表示键流自己 / 桌面
+                String first = null;     // 没有活动窗口时，Z 序最上层的应用
+                boolean selfHit = false; // 见过键流 / 桌面的窗口，但它不是焦点
                 for (AccessibilityWindowInfo w : ws) {
                     if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
                     AccessibilityNodeInfo r = w.getRoot();   // 非活动窗口可能没根节点
@@ -367,20 +370,18 @@ public class MapService extends AccessibilityService {
                     if (p == null || p.length() == 0) continue;
                     String s = p.toString();
                     if (isSelf(s) || isHome(s)) {
-                        lastPkg = "";
-                        return "";
+                        selfHit = true;
+                        if (w.isActive()) active = "";   // 键流 / 桌面真的拿到焦点
+                        continue;
                     }
                     if (noisePkg(s)) continue;
-                    if (w.isActive()) {
-                        lastPkg = s;
-                        return s;
-                    }
+                    if (w.isActive() && active == null) active = s;
                     if (first == null) first = s;
                 }
-                if (first != null) {
-                    lastPkg = first;
-                    return first;
-                }
+                // 分屏 / 画中画：键流可见但不是焦点时，不能先命中自身把游戏盖掉
+                if (active != null) { lastPkg = active; return active; }
+                if (first != null) { lastPkg = first; return first; }
+                if (selfHit) { lastPkg = ""; return ""; }
             }
         } catch (Throwable ignored) {}
         return lastPkg == null ? "" : lastPkg;
