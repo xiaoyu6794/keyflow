@@ -311,7 +311,12 @@ public class Injector {
             LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
             for (Press p : held.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                q.stroke = stroke(p, start, seg);
+                try {
+                    // 摇杆等已按着的手指只续接，不重按；重按会引发系统 CANCEL，容易把摇杆卡死
+                    q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, seg, true);
+                } catch (Throwable t) {
+                    q.stroke = stroke(p, start, seg);
+                }
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
@@ -394,7 +399,18 @@ public class Injector {
         try {
             for (Press p : desired.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                q.stroke = stroke(p, start, seg);
+                Press old = held.get(p.id);
+                if (old != null && old.x == p.x && old.y == p.y) {
+                    // 已经在屏幕上的手指（比如摇杆）续接原笔画即可：重新按下会让系统先 CANCEL，
+                    // 部分游戏会忽略 CANCEL，摇杆就一直停在原方向。
+                    try {
+                        q.stroke = old.stroke.continueStroke(path(p.x, p.y), 0, seg, true);
+                    } catch (Throwable t) {
+                        q.stroke = stroke(p, start, seg);
+                    }
+                } else {
+                    q.stroke = stroke(p, start, seg);
+                }
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
