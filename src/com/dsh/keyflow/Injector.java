@@ -311,12 +311,7 @@ public class Injector {
             LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
             for (Press p : held.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                try {
-                    // 摇杆等已按着的手指只续接，不重按；重按会引发系统 CANCEL，容易把摇杆卡死
-                    q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, seg, true);
-                } catch (Throwable t) {
-                    q.stroke = stroke(p, start, seg);
-                }
+                q.stroke = stroke(p, start, seg);
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
@@ -399,18 +394,7 @@ public class Injector {
         try {
             for (Press p : desired.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                Press old = held.get(p.id);
-                if (old != null && old.x == p.x && old.y == p.y) {
-                    // 已经在屏幕上的手指（比如摇杆）续接原笔画即可：重新按下会让系统先 CANCEL，
-                    // 部分游戏会忽略 CANCEL，摇杆就一直停在原方向。
-                    try {
-                        q.stroke = old.stroke.continueStroke(path(p.x, p.y), 0, seg, true);
-                    } catch (Throwable t) {
-                        q.stroke = stroke(p, start, seg);
-                    }
-                } else {
-                    q.stroke = stroke(p, start, seg);
-                }
+                q.stroke = stroke(p, start, seg);
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
@@ -433,15 +417,24 @@ public class Injector {
         }
     };
 
+    /** 上一次注入提交的时刻，用来在日志里看待发间隔。 */
+    private long lastDispatchAt = 0;
+
     private boolean dispatch(GestureDescription g, String why) {
+        long t0 = SystemClock.uptimeMillis();
+        long gap = t0 - lastDispatchAt;
         boolean ok;
         final int my = ++seq;
+        final String tag = why;
         try {
             ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
                 @Override public void onCompleted(GestureDescription d) { }
                 @Override public void onCancelled(GestureDescription d) {
-                    if (my != seq) return;
-                    Diag.add("手势被系统取消，重同步");
+                    if (my != seq) {
+                        Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略");
+                        return;
+                    }
+                    Diag.add("手势被取消[" + tag + "] #" + my);
                     h.post(resync);
                 }
             }, h);
@@ -452,9 +445,13 @@ public class Injector {
             return false;
         }
         dispatched++;
+        lastDispatchAt = t0;
+        long dt = SystemClock.uptimeMillis() - t0;
         Diag.lastInject = why + (ok ? " · 已提交" : " · 被拒绝");
         if (!ok) { Diag.fails++; Diag.lastError = "dispatch 返回 false"; }
-        Diag.add("注入 " + why + (ok ? "  OK" : "  被拒"));
+        Diag.add("注入[" + why + "] 笔画=" + g.getStrokeCount()
+                + (ok ? " 提交OK" : " 被拒")
+                + " 耗时=" + dt + "ms 间隔=" + gap + "ms #" + my);
         return ok;
     }
 
