@@ -1459,8 +1459,15 @@ public class EditActivity extends ZoomActivity {
 
             listText = Ui.text(a, "等待输入…", 22, Ui.ACCENT, true);
             listText.setGravity(Gravity.CENTER);
-            listText.setBackground(Ui.round(Ui.LAV, 14, a, 0, 0));
-            listText.setPadding(Ui.dp(a, 16), Ui.dp(a, 16), Ui.dp(a, 16), Ui.dp(a, 16));
+            TextView mouseTip = Ui.text(a, "（鼠标可点击此区域进行配置）", 10.5f, Ui.FAINT, false);
+            mouseTip.setGravity(Gravity.CENTER);
+            mouseTip.setPadding(0, Ui.dp(a, 6), 0, 0);
+            final LinearLayout keyBox = Ui.col(a);
+            keyBox.setGravity(Gravity.CENTER);
+            keyBox.setBackground(Ui.round(Ui.LAV, 14, a, 0, 0));
+            keyBox.setPadding(Ui.dp(a, 16), Ui.dp(a, 28), Ui.dp(a, 16), Ui.dp(a, 26));
+            keyBox.addView(listText);
+            keyBox.addView(mouseTip);
 
             hintText = Ui.text(a, "", 10, Ui.FAINT, false);
             hintText.setGravity(Gravity.CENTER);
@@ -1541,30 +1548,8 @@ public class EditActivity extends ZoomActivity {
 
             box.addView(t);
             box.addView(s);
-            // 鼠标键没法从键盘事件里录到，做成手动点选（接管鼠标后才响应）
-            LinearLayout mouseRow = Ui.row(a);
-            mouseRow.setPadding(0, Ui.dp(a, 10), 0, 0);
-            String[] mnames = {"鼠标左", "鼠标右", "中键", "侧1", "侧2"};
-            int[] mcodes = {Keys.M_LEFT, Keys.M_RIGHT, Keys.M_MIDDLE, Keys.M_BACK, Keys.M_FORWARD};
-            for (int i = 0; i < mnames.length; i++) {
-                final int mc = mcodes[i];
-                TextView chip = Ui.text(a, mnames[i], 10, Ui.SUB, true);
-                chip.setGravity(Gravity.CENTER);
-                chip.setBackground(Ui.round(Ui.LAV, 10, a, 0, 0));
-                LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, Ui.dp(a, 30), 1);
-                if (i > 0) mp.leftMargin = Ui.dp(a, 4);
-                chip.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        if (rec.contains(mc)) rec.remove(Integer.valueOf(mc));
-                        else rec.add(mc);
-                        refresh();
-                    }
-                });
-                mouseRow.addView(chip, mp);
-            }
-
             // 用鼠标点一下输入框就能识别鼠标键，和键盘按键一个感觉
-            listText.setOnTouchListener(new View.OnTouchListener() {
+            keyBox.setOnTouchListener(new View.OnTouchListener() {
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
                     int code = Keys.codeOfEvent(e);
@@ -1579,17 +1564,12 @@ public class EditActivity extends ZoomActivity {
             arrowView = Ui.text(a, "↓", 13, Ui.FAINT, true);
             arrowView.setGravity(Gravity.CENTER);
             arrowView.setPadding(0, Ui.dp(a, 4), 0, 0);
-            TextView mouseCap = Ui.text(a, "鼠标键 · 用鼠标点一下上面的框就识别", 9.5f, Ui.FAINT, false);
-            mouseCap.setGravity(Gravity.CENTER);
-            mouseCap.setPadding(0, Ui.dp(a, 12), 0, 0);
 
-            box.addView(listText);
+            box.addView(keyBox);
             box.addView(hintText);
             box.addView(modeRow);
             box.addView(arrowView);
             box.addView(comboRow);
-            box.addView(mouseCap);
-            box.addView(mouseRow);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
             bp.topMargin = Ui.dp(a, 14);
             box.addView(btns, bp);

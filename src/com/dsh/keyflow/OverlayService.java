@@ -2052,8 +2052,16 @@ public class OverlayService extends Service {
 
         capList = label("等待输入…", 20, Ui.ACCENT, true);
         capList.setGravity(Gravity.CENTER);
-        capList.setBackground(round(0xFFF0EEFA, 14, 0, 0));
-        capList.setPadding(dp(16), dp(16), dp(16), dp(16));
+        TextView capMouseTip = label("（鼠标可点击此区域进行配置）", 9.5f, 0xFF8A8A98, false);
+        capMouseTip.setGravity(Gravity.CENTER);
+        capMouseTip.setPadding(0, dp(6), 0, 0);
+        final LinearLayout capBox = new LinearLayout(this);
+        capBox.setOrientation(LinearLayout.VERTICAL);
+        capBox.setGravity(Gravity.CENTER);
+        capBox.setBackground(round(0xFFF0EEFA, 14, 0, 0));
+        capBox.setPadding(dp(16), dp(24), dp(16), dp(22));
+        capBox.addView(capList);
+        capBox.addView(capMouseTip);
 
         capHint = label("", 10, 0xFF8A8A98, false);
         capHint.setGravity(Gravity.CENTER);
@@ -2143,7 +2151,7 @@ public class OverlayService extends Service {
 
         card.addView(t);
         card.addView(s);
-        capList.setOnTouchListener(new View.OnTouchListener() {
+        capBox.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent e) {
                 if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
                 int code = Keys.codeOfEvent(e);
@@ -2158,36 +2166,12 @@ public class OverlayService extends Service {
         capArrow.setGravity(Gravity.CENTER);
         capArrow.setPadding(0, dp(4), 0, 0);
 
-        card.addView(capList, new LinearLayout.LayoutParams(-1, -2));
+        card.addView(capBox, new LinearLayout.LayoutParams(-1, -2));
         card.addView(capHint);
         card.addView(modeRow);
         card.addView(capArrow);
         card.addView(capComboRow);
 
-        TextView mouseTip = label("鼠标键 · 用鼠标点一下上面的框就识别", 9.5f, 0xFF8A8A98, false);
-        mouseTip.setPadding(0, dp(10), 0, dp(4));
-        card.addView(mouseTip);
-        LinearLayout mouseRow = new LinearLayout(this);
-        mouseRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] mnames = {"左键", "右键", "中键", "侧1", "侧2"};
-        int[] mcodes = {Keys.M_LEFT, Keys.M_RIGHT, Keys.M_MIDDLE, Keys.M_BACK, Keys.M_FORWARD};
-        for (int i = 0; i < mnames.length; i++) {
-            final int mc = mcodes[i];
-            TextView chip = label(mnames[i], 10.5f, 0xFF6E6E7A, true);
-            chip.setGravity(Gravity.CENTER);
-            chip.setBackground(round(0xFFF0EEFA, 10, 0, 0));
-            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, dp(30), 1);
-            if (i > 0) mp.leftMargin = dp(4);
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (capKeys.contains(mc)) capKeys.remove(Integer.valueOf(mc));
-                    else capKeys.add(mc);
-                    refreshCapture();
-                }
-            });
-            mouseRow.addView(chip, mp);
-        }
-        card.addView(mouseRow);
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
         bp.topMargin = dp(14);
         card.addView(btns, bp);
