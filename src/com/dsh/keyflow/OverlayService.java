@@ -2418,11 +2418,14 @@ public class OverlayService extends Service {
         LinearLayout btns = new LinearLayout(this);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         TextView cancel = label("取消", 14, 0xFF6E6E7A, true);
-        captureLoop = false;   // 新键位弹层里点取消就不再连续配置
         cancel.setGravity(Gravity.CENTER);
         cancel.setBackground(round(0xFFF0EEFA, 14, 0, 0));
         cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { closeSheet(); refreshMarkers(); }
+            @Override public void onClick(View v) {
+                captureLoop = false;   // 在新键位弹层点取消 = 结束连续配置
+                closeSheet();
+                refreshMarkers();
+            }
         });
         LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, dp(48), 1);
         LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, dp(48), 2);
