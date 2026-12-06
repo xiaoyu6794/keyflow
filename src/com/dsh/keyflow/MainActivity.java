@@ -757,10 +757,10 @@ public class MainActivity extends Activity {
         LinearLayout subRow = Ui.row(this);
         subRow.setPadding(0, Ui.dp(this, 3), 0, 0);
         if (joy) {
-            subRow.addView(Ui.pill(this, "滑动", 0xFF2F49E0, 0xFFEAEDFF));
+            subRow.addView(Ui.pill(this, "滑动", 0xFF3F6FE0, 0xFFEAEDFF));
         } else {
             subRow.addView(Ui.pill(this, Keys.modeName(m.mode),
-                    m.mode == MapItem.MODE_HOLD ? 0xFF2F49E0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
+                    m.mode == MapItem.MODE_HOLD ? 0xFF3F6FE0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
                     m.mode == MapItem.MODE_HOLD ? 0xFFEAEDFF : (m.mode == MapItem.MODE_TAP ? Ui.GREEN_BG : Ui.AMBER_BG)));
         }
         String where = m.positioned() ? m.x + ", " + m.y : "未定位";
@@ -1516,7 +1516,7 @@ content.addView(look);
             float w = getWidth(), h = getHeight();
             float cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xE63D5AFE);
+            p.setColor(0xE6518BFF);
             canvas.drawCircle(cx, cy, r, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.5f * d);

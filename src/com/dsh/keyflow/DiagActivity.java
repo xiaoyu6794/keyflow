@@ -288,7 +288,7 @@ public class DiagActivity extends ZoomActivity {
             if (t == null) continue;
             boolean down = on.contains(code);
             t.setTextColor(down ? Color.WHITE : Ui.SUB);
-            t.setBackground(Ui.round(down ? 0xFF2F49E0 : 0xFFF3F1FA, 7, this, 0, 0));
+            t.setBackground(Ui.round(down ? 0xFF3F6FE0 : 0xFFF3F1FA, 7, this, 0, 0));
         }
     }
 
@@ -314,7 +314,7 @@ public class DiagActivity extends ZoomActivity {
                     n++;
                     LinearLayout row = Ui.row(this);
                     row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-                    row.addView(Ui.pill(this, kind, 0xFF2F49E0, 0xFFEAEDFF));
+                    row.addView(Ui.pill(this, kind, 0xFF3F6FE0, 0xFFEAEDFF));
                     TextView name = Ui.text(this, "  " + d.getName(), 11.5f, Ui.INK, false);
                     name.setSingleLine(true);
                     row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));

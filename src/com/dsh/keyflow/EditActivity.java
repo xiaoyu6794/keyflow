@@ -634,7 +634,7 @@ public class EditActivity extends ZoomActivity {
             final int idx = i;
             LinearLayout row = Ui.col(this);
             row.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-            row.setBackground(Ui.round(item.vinput == i ? 0x1A3D5AFE : 0x0A000000, 12, this, 0, 0));
+            row.setBackground(Ui.round(item.vinput == i ? 0x1A518BFF : 0x0A000000, 12, this, 0, 0));
             row.addView(Ui.text(this, names[i], 14, Ui.INK, true));
             row.addView(Ui.text(this, desc[i], 10, Ui.FAINT, false));
             row.setOnClickListener(new View.OnClickListener() {

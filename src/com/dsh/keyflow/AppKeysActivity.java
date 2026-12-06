@@ -280,7 +280,7 @@ public class AppKeysActivity extends ZoomActivity {
             });
             chips.addView(chip, clp);
         }
-        TextView add = Ui.pill(this, "＋ 新方案", 0xFF2F49E0, 0xFFEAEDFF);
+        TextView add = Ui.pill(this, "＋ 新方案", 0xFF3F6FE0, 0xFFEAEDFF);
         add.setTextSize(12);
         add.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
         add.setOnClickListener(new View.OnClickListener() {
@@ -394,7 +394,7 @@ public class AppKeysActivity extends ZoomActivity {
             MapItem k = dirKey(d);
             String label = dirName(d) + " " + (k == null ? "—" : k.title());
             TextView chip = Ui.pill(this, label,
-                    k == null ? 0xFFA16207 : 0xFF2F49E0,
+                    k == null ? 0xFFA16207 : 0xFF3F6FE0,
                     k == null ? Ui.AMBER_BG : 0xFFEAEDFF);
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
             clp.rightMargin = Ui.dp(this, 5);
@@ -583,7 +583,7 @@ public class AppKeysActivity extends ZoomActivity {
             subRow.addView(Ui.pill(this, "滑动", 0xFF8B5CF6, 0xFFF1EBFE));
         } else {
             subRow.addView(Ui.pill(this, Keys.modeName(m.mode),
-                    m.mode == MapItem.MODE_HOLD ? 0xFF2F49E0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
+                    m.mode == MapItem.MODE_HOLD ? 0xFF3F6FE0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
                     m.mode == MapItem.MODE_HOLD ? 0xFFEAEDFF : (m.mode == MapItem.MODE_TAP ? Ui.GREEN_BG : Ui.AMBER_BG)));
         }
         String where = m.positioned() ? m.x + ", " + m.y : "未定位";

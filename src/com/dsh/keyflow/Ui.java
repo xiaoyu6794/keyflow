@@ -21,7 +21,7 @@ public final class Ui {
     public static int SUB = 0xFF6E6E7A;
     public static int FAINT = 0xFF8A8A98;
     public static int LINE = 0xFFE2DFF0;
-    public static int ACCENT = 0xFF3D5AFE;
+    public static int ACCENT = 0xFF518BFF;
     public static int LAV = 0xFFF0EEFA;
     public static int GREEN = 0xFF1DB954;
     public static int GREEN_BG = 0xFFE7F8ED;
@@ -37,7 +37,7 @@ public final class Ui {
         int accent = Cfg.accent(c);
         // 暗色下把自定义色提亮一点，和默认蓝变浅蓝同一个思路
         ACCENT = accent == 0
-                ? (dark ? 0xFF6E8BFF : 0xFF3D5AFE)
+                ? (dark ? 0xFF7CA8FF : 0xFF518BFF)
                 : (dark ? lighten(accent, 0.25f) : accent);
         if (dark) {
             BG = 0xFF0E0E11;
@@ -97,7 +97,7 @@ public final class Ui {
     }
 
     public static RippleDrawable ripple(Context c, GradientDrawable bg) {
-        return new RippleDrawable(ColorStateList.valueOf(0x223D5AFE), bg, null);
+        return new RippleDrawable(ColorStateList.valueOf(0x22518BFF), bg, null);
     }
 
     public static TextView text(Context c, String s, float sp, int color, boolean bold) {

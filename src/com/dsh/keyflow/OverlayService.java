@@ -462,7 +462,7 @@ public class OverlayService extends Service {
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(10), dp(12), dp(10), dp(12));
-                row.setBackground(round(ly.equals(actLayer) ? 0x1A3D5AFE : 0x0A000000, 10, 0, 0));
+                row.setBackground(round(ly.equals(actLayer) ? 0x1A518BFF : 0x0A000000, 10, 0, 0));
                 TextView t = label(ly, 14, 0xFF17171C, true);
                 row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
                 if (ly.equals(actLayer)) row.addView(label("当前  ", 10, 0xFF1DB954, true));
@@ -828,7 +828,7 @@ public class OverlayService extends Service {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(8), dp(10), dp(8), dp(10));
-            row.setBackground(round(0x0F3D5AFE, 10, 0, 0));
+            row.setBackground(round(0x0F518BFF, 10, 0, 0));
             TextView t = label(p.length() == 0 ? "全部应用" : appName(p), 13, 0xFF17171C, true);
             t.setSingleLine(true);
             row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1065,7 +1065,7 @@ public class OverlayService extends Service {
         MousePadView(Context c) { super(c); }
         @Override protected void onDraw(Canvas canvas) {
             float r = Math.min(getWidth(), getHeight()) / 2f;
-            p.setColor(0xCC3D5AFE);
+            p.setColor(0xCC518BFF);
             canvas.drawCircle(r, r, r, p);
             p.setColor(0xFFFFFFFF);
             p.setTextSize(r * 0.85f);
@@ -1916,7 +1916,7 @@ public class OverlayService extends Service {
 
         final Chip c = new Chip();
         c.code = code;
-        final TextView v = label(Keys.name(code), 12, 0xFF2F49E0, true);
+        final TextView v = label(Keys.name(code), 12, 0xFF3F6FE0, true);
         v.setGravity(Gravity.CENTER);
         v.setBackground(round(0xB3FFFFFF, 999, 0, 0));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(54), dp(54));
@@ -2664,7 +2664,7 @@ public class OverlayService extends Service {
             float cx = w / 2f, cy = h / 2f;
             float r = Math.min(w, h) / 2f;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(pressed ? 0xFF2F49E0 : 0xE63D5AFE);
+            p.setColor(pressed ? 0xFF3F6FE0 : 0xE6518BFF);
             canvas.drawCircle(cx, cy, r - 2, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(w * 0.035f);
@@ -2825,17 +2825,17 @@ public class OverlayService extends Service {
             float cx = pr, cy = pr;
             boolean bad = active && blocked();
             p.setStyle(Paint.Style.FILL);
-            p.setColor(moving ? 0x3D3D5AFE : (active ? 0x33000000 : 0x1A000000));
+            p.setColor(moving ? 0x3D518BFF : (active ? 0x33000000 : 0x1A000000));
             canvas.drawCircle(cx, cy, pr - 1, p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(dp(2));
             p.setColor(bad ? 0xFFE5484D : (active ? 0xB3FFFFFF : 0x59FFFFFF));
             canvas.drawCircle(cx, cy, pr - 1, p);
             p.setStrokeWidth(dp(1.5f));
-            p.setColor(0x663D5AFE);
+            p.setColor(0x66518BFF);
             canvas.drawCircle(cx, cy, pr * 0.55f, p);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(bad ? 0xFFE5484D : 0xE63D5AFE);
+            p.setColor(bad ? 0xFFE5484D : 0xE6518BFF);
             canvas.drawCircle(kx, ky, dp(20), p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(dp(2));
@@ -2846,7 +2846,7 @@ public class OverlayService extends Service {
             canvas.drawCircle(gripX(), gripY(), dp(9), p);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(dp(1.5f));
-            p.setColor(0x993D5AFE);
+            p.setColor(0x99518BFF);
             canvas.drawCircle(gripX(), gripY(), dp(9), p);
             p.setStyle(Paint.Style.FILL);
             p.setColor(Ui.ACCENT);
@@ -2932,7 +2932,7 @@ public class OverlayService extends Service {
             if (badge == null) return;
             float by = cy - 54 * d;
             p.setStyle(Paint.Style.FILL);
-            p.setColor("终".equals(badge) ? 0xF2FF5A5F : 0xF23D5AFE);
+            p.setColor("终".equals(badge) ? 0xF2FF5A5F : 0xF2518BFF);
             canvas.drawCircle(cx, by, 15 * d, p);
             p.setColor(Color.WHITE);
             p.setTextSize(15 * d);
@@ -2974,7 +2974,7 @@ public class OverlayService extends Service {
             drawBadge(canvas);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1f);
-            p.setColor(0x803D5AFE);
+            p.setColor(0x80518BFF);
             canvas.drawLine(cx, 0, cx, h, p);
             canvas.drawLine(0, cy, w, cy, p);
 

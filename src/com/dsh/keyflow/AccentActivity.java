@@ -73,7 +73,7 @@ public class AccentActivity extends ZoomActivity {
                 refresh();
             }
         });
-        wheel.setColor(Cfg.accent(this) == 0 ? 0xFF3D5AFE : Cfg.accent(this));
+        wheel.setColor(Cfg.accent(this) == 0 ? 0xFF518BFF : Cfg.accent(this));
         content.addView(withGap(card));
 
         LinearLayout pv = Ui.card(this);
@@ -107,7 +107,7 @@ public class AccentActivity extends ZoomActivity {
             @Override public void onClick(View v) {
                 Cfg.setInt(AccentActivity.this, "accent", 0);
                 Ui.applyTheme(AccentActivity.this);
-                wheel.setColor(0xFF3D5AFE);
+                wheel.setColor(0xFF518BFF);
                 refresh();
             }
         });
