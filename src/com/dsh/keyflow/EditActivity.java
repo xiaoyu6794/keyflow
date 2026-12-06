@@ -1440,6 +1440,9 @@ public class EditActivity extends ZoomActivity {
         private int mode = MapItem.MODE_HOLD;
         /** 0 = 短按（按下即触发）；350 = 长按。和屏幕模式互不影响。 */
         private int trigHold = 0;
+        private LinearLayout trigBox;
+        private TextView trigValue;
+        private android.widget.SeekBar trigBar;
         private TextView listText;
         private TextView hintText;
         private LinearLayout comboRow;
@@ -1493,13 +1496,38 @@ public class EditActivity extends ZoomActivity {
                 if (i > 0) p.leftMargin = Ui.dp(a, 8);
                 chip.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        trigHold = mi == 0 ? 0 : 350;
+                        trigHold = mi == 0 ? 0 : Cfg.trigHoldMs(a);
                         refresh();
                     }
                 });
                 modeChips[i] = chip;
                 modeRow.addView(chip, p);
             }
+
+            trigBox = Ui.col(a);
+            trigBox.setPadding(0, Ui.dp(a, 6), 0, 0);
+            trigBox.setVisibility(View.GONE);
+            LinearLayout trigHead = Ui.row(a);
+            trigHead.addView(Ui.text(a, "长按要按住多久", 10.5f, Ui.SUB, true),
+                    new LinearLayout.LayoutParams(0, -2, 1));
+            trigValue = Ui.text(a, "", 10.5f, Ui.ACCENT, true);
+            trigHead.addView(trigValue);
+            trigBox.addView(trigHead);
+            trigBar = Ui.slider(a);
+            trigBar.setMax(22);
+            trigBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+            trigBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+            trigBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                    if (!fromUser) return;
+                    trigHold = 100 + progress * 50;
+                    Cfg.setInt(a, "trig_hold_ms", trigHold);   // 记住，下次长按默认用这个
+                    refresh();
+                }
+                @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+                @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+            });
+            trigBox.addView(trigBar);
 
             comboRow = Ui.row(a);
             comboRow.setPadding(0, Ui.dp(a, 6), 0, 0);
@@ -1575,6 +1603,7 @@ public class EditActivity extends ZoomActivity {
             box.addView(hintText);
             box.addView(trigLabel);
             box.addView(modeRow);
+            box.addView(trigBox);
             box.addView(arrowView);
             box.addView(comboRow);
             LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
@@ -1609,6 +1638,12 @@ public class EditActivity extends ZoomActivity {
                 comboChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
                 comboChips[i].setBackground(sel ? Ui.accentGrad(getContext(), 12)
                         : Ui.round(Ui.LAV, 12, getContext(), 0, 0));
+            }
+            if (trigBox != null) trigBox.setVisibility(trigHold > 0 ? View.VISIBLE : View.GONE);
+            if (trigValue != null) trigValue.setText(trigHold + " ms");
+            if (trigBar != null && trigHold > 0) {
+                int p = (trigHold - 100) / 50;
+                if (trigBar.getProgress() != p) trigBar.setProgress(p);
             }
             for (int i = 0; i < modeChips.length; i++) {
                 if (modeChips[i] == null) continue;

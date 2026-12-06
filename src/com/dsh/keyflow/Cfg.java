@@ -23,6 +23,8 @@ public final class Cfg {
     public static int repeatMs(Context c) { return clamp(sp(c).getInt("rep_ms", 90), 35, 400); }
     public static int watchdogSec(Context c) { return clamp(sp(c).getInt("dog_s", 90), 20, 600); }
     public static int rebuildMs(Context c) { return clamp(sp(c).getInt("rebuild_ms", 0), 0, 80); }
+    /** 长按触发的判定时长（ms）：按住够久才触发。 */
+    public static int trigHoldMs(Context c) { return clamp(sp(c).getInt("trig_hold_ms", 350), 100, 1200); }
 
     // ---- 卡键策略 ----
     public static boolean scanOn(Context c) { return sp(c).getBoolean("st_scan", true); }

@@ -2026,6 +2026,9 @@ public class OverlayService extends Service {
     private int capMode = MapItem.MODE_HOLD;
     /** 0 = 短按触发；350 = 长按触发（和屏幕模式互不影响）。 */
     private int capTrig = 0;
+    private LinearLayout capTrigBox;
+    private TextView capTrigValue;
+    private android.widget.SeekBar capTrigBar;
     private TextView capList, capHint, capOk, capArrow;
     private LinearLayout capComboRow;
     private final TextView[] capChips = new TextView[2];
@@ -2097,13 +2100,41 @@ public class OverlayService extends Service {
             if (i > 0) p.leftMargin = dp(8);
             chip.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    capTrig = mi == 0 ? 0 : 350;
+                    capTrig = mi == 0 ? 0 : Cfg.trigHoldMs(OverlayService.this);
                     refreshCapture();
                 }
             });
             capModeChips[i] = chip;
             modeRow.addView(chip, p);
         }
+
+        capTrigBox = new LinearLayout(this);
+        capTrigBox.setOrientation(LinearLayout.VERTICAL);
+        capTrigBox.setPadding(0, dp(6), 0, 0);
+        capTrigBox.setVisibility(View.GONE);
+        LinearLayout capTrigHead = new LinearLayout(this);
+        capTrigHead.setOrientation(LinearLayout.HORIZONTAL);
+        capTrigHead.setGravity(Gravity.CENTER_VERTICAL);
+        capTrigHead.addView(label("长按要按住多久", 9.5f, 0xFF8A8A98, false),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        capTrigValue = label("", 9.5f, Ui.ACCENT, true);
+        capTrigHead.addView(capTrigValue);
+        capTrigBox.addView(capTrigHead);
+        capTrigBar = Ui.slider(this);
+        capTrigBar.setMax(22);
+        capTrigBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        capTrigBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        capTrigBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                capTrig = 100 + progress * 50;
+                Cfg.setInt(OverlayService.this, "trig_hold_ms", capTrig);
+                refreshCapture();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+        });
+        capTrigBox.addView(capTrigBar);
 
         capComboRow = new LinearLayout(this);
         capComboRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2186,6 +2217,7 @@ public class OverlayService extends Service {
         card.addView(capHint);
         card.addView(capTrigLabel);
         card.addView(modeRow);
+        card.addView(capTrigBox);
         card.addView(capArrow);
         card.addView(capComboRow);
 
@@ -2268,6 +2300,12 @@ public class OverlayService extends Service {
                     : "只有一个键：普通键位，不用选组合");
         }
         boolean multi = capKeys.size() >= 2;
+        if (capTrigBox != null) capTrigBox.setVisibility(capTrig > 0 ? View.VISIBLE : View.GONE);
+        if (capTrigValue != null) capTrigValue.setText(capTrig + " ms");
+        if (capTrigBar != null && capTrig > 0) {
+            int cp = (capTrig - 100) / 50;
+            if (capTrigBar.getProgress() != cp) capTrigBar.setProgress(cp);
+        }
         if (capComboRow != null) capComboRow.setVisibility(multi ? View.VISIBLE : View.GONE);
         if (capArrow != null) capArrow.setVisibility(multi ? View.VISIBLE : View.GONE);
         for (int i = 0; i < capChips.length; i++) {
