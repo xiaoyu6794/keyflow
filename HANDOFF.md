@@ -1,14 +1,14 @@
 # 键流 KeyFlow 交接文档
 
 > 生成时间：2026-12-08（Asia/Shanghai）
-> 当前版本：2.4.2 / versionCode 150
+> 当前版本：2.4.3 / versionCode 159（已发布 tag v2.4.3）
 > 代码：/root/proj/keyflow（纯 Java + View，无 Gradle/Kotlin/Compose）
 > 远端：https://github.com/xiaoyu6794/keyflow
 
 ## 1. 一句话现状
 
 键流已可用：键盘/鼠标/手柄映射到屏幕触摸、摇杆+攻击并发、视角拖拽、连点、拖动、连发、主题色、图标。
-近期主要在处理 dispatchGesture 单通道的取消风暴 / 触点 id 冲突 / 视角不灵敏，已收敛；剩两条 UI 待办（见第 7 节）。
+近期主要在处理 dispatchGesture 单通道的取消风暴 / 触点 id 冲突 / 鼠标视角范围与抽搐，已收敛；第 7 节记录了本轮的定论（越界策略、注入与真实触摸互斥）。
 
 ## 2. 构建与签名（每步都要 sandbox_permissions=danger-full-access）
 
@@ -21,17 +21,18 @@
       --out build/keyflow.apk build/aligned.apk
     apksigner verify build/keyflow.apk
     aapt2 dump badging build/keyflow.apk | head -1
-    cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-v2.4.2.apk"
+    cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-v2.4.3.apk"
     cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-最新.apk"
 
-- 改版本：只改 AndroidManifest.xml 的 android:versionCode（每次出包必须 +1，否则提示“已安装相同应用”）。versionName 由用户指定（当前 2.4.2）。
+- 改版本：只改 AndroidManifest.xml 的 android:versionCode（每次出包必须 +1，否则提示“已安装相同应用”）。versionName 由用户指定（当前 2.4.3）。
 - 提交：git -c user.name=keyflow -c user.email=keyflow@local commit -q -m "..."（本机没配全局 git 身份）。
 - 推送常因网络失败（GnuTLS -110 / 连接超时）：用 git -c http.version=HTTP/1.1 push 并重试；gh（API）通常可用。
 
 ## 3. 发布状态
 
-- 已发布 Release：v1.1~v1.5、v2.0、v2.1、v2.2、v2.3、v2.4（tag 2ff6f46）、v2.4.2（tag e19dd40，versionCode 100）。
-- versionCode 101~150 均为未发布（本地提交，未推 tag）。下次发布建议 tag v2.4.3。
+- 已发布 Release：v1.1~v1.5、v2.0、v2.1、v2.2、v2.3、v2.4（tag 2ff6f46）、v2.4.2（tag e19dd40，versionCode 100）、v2.4.3（versionCode 159，2026-12-08）。
+- versionCode 101~158 只在本地，未单独发布；下次发布建议 tag v2.4.4。
+- 发布流程：git tag -a vX.Y.Z -m "键流 vX.Y.Z" → git -c http.version=HTTP/1.1 push origin main 与 tag → git archive 出源码包 → gh release create vX.Y.Z dist/keyflow-X.Y.Z.apk dist/keyflow-vX.Y.Z-source.zip --title "键流 vX.Y.Z" --notes-file。
 - Release 附件命名：keyflow-X.Y.Z.apk、keyflow-vX.Y.Z-source.zip（git archive --format=zip --prefix=keyflow-vX.Y.Z/ vX.Y.Z）。
 
 ## 4. 代码地图
