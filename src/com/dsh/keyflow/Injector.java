@@ -409,12 +409,21 @@ public class Injector {
                 Press q = new Press(p.id, p.x, p.y);
                 if (gestureDone && strokesValid) {
                     try {
+                        // 续接必须用真实位置（held），这里不改坐标
                         q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg), true);
                     } catch (Throwable t) {
                         q.stroke = stroke(p, start, seg);
                     }
                 } else {
-                    q.stroke = stroke(p, start, seg);
+                    // 重按是重新建立触摸点，直接落到“想要的目标”，别先落回旧位置
+                    Press lp = lastDesired.get(p.id);
+                    if (lp != null && (lp.x != p.x || lp.y != p.y)) {
+                        Diag.add("tap 重按 " + (p.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held("
+                                + p.x + "," + p.y + ") 改为 lastDesired(" + lp.x + "," + lp.y
+                                + ") strokesValid=" + strokesValid);
+                        q = new Press(p.id, lp.x, lp.y);
+                    }
+                    q.stroke = stroke(q, start, seg);
                 }
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
