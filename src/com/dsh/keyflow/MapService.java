@@ -52,6 +52,11 @@ public class MapService extends AccessibilityService {
     /** 方向短暂为零（滚键）时先挂起松开，等一小会儿再执行。 */
     private boolean zeroPending = false;
     private String lastDirSig = "";
+    /** 方向键“物理按下”状态与代号，和手势代际解耦。 */
+    private final boolean[] dirPhys = new boolean[5];
+    private int dirGen = 0;
+    private long joyStuckAt = 0;
+    private static final String[] DIR_NAME = {"", "上", "下", "左", "右"};
 
     private final Runnable zeroRelease = new Runnable() {
         @Override public void run() {
@@ -105,8 +110,30 @@ public class MapService extends AccessibilityService {
     private long lastGhostLogAt = 0;
 
     /** 守卫：屏幕上还按着、但按键早就抬起的触点，每 250ms 补一次松开。 */
+    /** 看门狗：方向键全抬起，但摇杆还记着按下超过 200ms → 强制回中松开。 */
+    private void checkJoyStuck() {
+        if (!joyDown || anyDirKeyDown()) { joyStuckAt = 0; return; }
+        long now = SystemClock.uptimeMillis();
+        if (joyStuckAt == 0) { joyStuckAt = now; return; }
+        if (now - joyStuckAt < 200) return;
+        joyStuckAt = 0;
+        zeroPending = false;
+        h.removeCallbacks(zeroRelease);
+        Diag.add("看门狗：方向已全松但摇杆仍按着，强制松 gen=" + dirGen);
+        joyDown = false;
+        int[] c = wheelCenter();
+        int cx = c != null ? c[0] : joyCx;
+        int cy = c != null ? c[1] : joyCy;
+        if (cx != Integer.MIN_VALUE) inj.releaseAt(JOY_ID, cx, cy, 30);
+        else inj.release(JOY_ID);
+        inj.forceRelease(JOY_ID);
+        inj.clearPivot();
+        lastJoyX = Integer.MIN_VALUE;
+    }
+
     private final Runnable sweeper = new Runnable() {
         @Override public void run() {
+            checkJoyStuck();
             if (Cfg.timeoutOn(MapService.this)) timeoutScan();
             if (Cfg.scanOn(MapService.this)) reconcile();
             h.postDelayed(this, Cfg.scanMs(MapService.this));
@@ -967,19 +994,31 @@ public class MapService extends AccessibilityService {
             applyView(view, vdx, vdy);
             return;
         }
-        MapItem up = usable(arr[1]);
-        MapItem dn = usable(arr[2]);
-        MapItem left = usable(arr[3]);
-        MapItem right = usable(arr[4]);
-        int dx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
-        int dy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
+        // 方向是否真的按着，以物理键为准（keyDown），不信 dirItems 里的残留条目
+        for (int d = 1; d <= 4; d++) {
+            MapItem m = arr[d];
+            boolean on = m != null && keyDown.containsKey(m.keyCode);
+            if (on != dirPhys[d]) {
+                dirPhys[d] = on;
+                dirGen++;
+                Diag.add((on ? "keyDown " : "keyUp ") + DIR_NAME[d]
+                        + " gen=" + dirGen + " 键=" + (m == null ? "-" : String.valueOf(m.keyCode)));
+            }
+        }
+        MapItem up = dirPhys[1] ? usable(arr[1]) : null;
+        MapItem dn = dirPhys[2] ? usable(arr[2]) : null;
+        MapItem left = dirPhys[3] ? usable(arr[3]) : null;
+        MapItem right = dirPhys[4] ? usable(arr[4]) : null;
+        int dx = (dirPhys[4] ? 1 : 0) - (dirPhys[3] ? 1 : 0);
+        int dy = (dirPhys[2] ? 1 : 0) - (dirPhys[1] ? 1 : 0);
         // 探针：方向状态变化才打，避免刷屏
-        String dirSig = dx + "," + dy + "," + joyDown + "," + zeroPending
-                + (arr[1] != null) + (arr[2] != null) + (arr[3] != null) + (arr[4] != null);
+        String dirSig = dx + "," + dy + "," + joyDown + "," + zeroPending + "," + dirGen
+                + dirPhys[1] + dirPhys[2] + dirPhys[3] + dirPhys[4];
         if (!dirSig.equals(lastDirSig)) {
             lastDirSig = dirSig;
             Diag.add("方向 dx=" + dx + " dy=" + dy
-                    + " 上下左右=" + (arr[1] != null) + (arr[2] != null) + (arr[3] != null) + (arr[4] != null)
+                    + " 上下左右=" + dirPhys[1] + dirPhys[2] + dirPhys[3] + dirPhys[4]
+                    + " gen=" + dirGen
                     + " joyDown=" + joyDown + " 待松=" + zeroPending
                     + " 按着=" + keyDown.keySet());
         }
@@ -1137,6 +1176,13 @@ public class MapService extends AccessibilityService {
 
     private void fire(MapItem it) {
         if (inj == null) return;
+        // 加按新手指之前，先把“待松”的方向真正松开，别让新手势把它打断
+        if (zeroPending) {
+            zeroPending = false;
+            h.removeCallbacks(zeroRelease);
+            Diag.add("加按前提交待松方向 gen=" + dirGen);
+            zeroRelease.run();
+        }
         if (!it.positioned()) {
             Diag.add("键位「" + it.title() + "」还没有定位");
             Diag.lastError = "键位未定位";

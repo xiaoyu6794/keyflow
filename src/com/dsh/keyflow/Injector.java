@@ -496,10 +496,10 @@ public class Injector {
                 }
                 @Override public void onCancelled(GestureDescription d) {
                     if (my != seq) {
-                        Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略");
+                        Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略 · 当前在按=" + heldDump());
                         return;
                     }
-                    Diag.add("手势被取消[" + tag + "] #" + my);
+                    Diag.add("手势被取消[" + tag + "] #" + my + " 强制重建 · 在按=" + heldDump());
                     h.post(resync);
                 }
             }, h);
