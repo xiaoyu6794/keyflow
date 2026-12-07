@@ -54,7 +54,12 @@ public class PressCard extends LinearLayout {
                     break;
             }
         }
-        return super.dispatchTouchEvent(ev);
+        boolean handled = super.dispatchTouchEvent(ev);
+        // 卡片本身没接住这次触摸（没有点击监听、手指也不在子控件上）时，
+        // 父容器就再也不会把抬手事件送上来——卡片会一直缩着。
+        // 这里自己兜住按下，保证后面一定能收到 UP/CANCEL。
+        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && !handled) return true;
+        return handled;
     }
 
     /**

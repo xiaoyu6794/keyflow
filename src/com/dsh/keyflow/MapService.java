@@ -963,18 +963,15 @@ public class MapService extends AccessibilityService {
             // 手指一直保持按住，每帧只往前推这一帧的位移；游戏按帧采样也不会漏
             int tx = mouseX + dx;
             int ty = mouseY + dy;
-            if (mrad > 0) {
+            boolean solo = !otherFingersHeld();
+            if (mrad > 0 && solo) {
+                // 只有鼠标一根手指：走圆形范围，越界就在对面圆边上重按（不拖过去，所以不甩）
                 float vx = tx - cx, vy = ty - cy;
                 float dist = (float) Math.hypot(vx, vy);
                 if (dist > mrad) {
-                    // 越过圆边：绕到对面圆边上重新按下。
-                    // 1) 不能拖过去（那一帧的位移就是一次大转角）；2) 落点必须还在圆内，
-                    //    以前用中心对称（2cx-x）落点距离不变、仍在圆外，于是每帧都在绕，手指满屏乱跳。
                     float ux = vx / dist, uy = vy / dist;
                     int nx = Math.round(cx - ux * mrad * 0.92f);
                     int ny = Math.round(cy - uy * mrad * 0.92f);
-                    // 一律重按：续接滑动会把手指从这边拖到对面，那一帧就是一次大转角（抽搐）。
-                    // 重按只换一根手指的落点，其它手指继续续接，不会整组抬起。
                     inj.rebase(MOUSE_ID, nx, ny);
                     mouseX = nx;
                     mouseY = ny;
@@ -985,26 +982,48 @@ public class MapService extends AccessibilityService {
                     }
                     return;
                 }
-            }
-            int radius = (int) (Math.min(getResources().getDisplayMetrics().widthPixels,
-                    getResources().getDisplayMetrics().heightPixels) * 0.45f);
-            if (Math.hypot(tx - cx, ty - cy) > Math.max(120, radius)) {
-                // 走得太远（一直往一个方向甩）：抬起后在中心重新按下，只补这一帧
-                inj.release(MOUSE_ID);
-                mouseHeld = false;
-                int nx = cx + dx, ny = cy + dy;
-                if (inj.holdPath(MOUSE_ID, cx, cy, nx, ny, 18)) {
-                    mouseHeld = true;
-                    mouseX = nx;
-                    mouseY = ny;
+            } else if (!solo) {
+                // 别的键（移动/摇杆）还按着时绝不绕行：
+                // 绕行只有两种做法，都试过了——新按下手指游戏会判成双指缩放、视角不转；
+                // 续接滑过去那一帧就是一次大转角，画面抽搐。
+                // 所以这段只把手指限制在屏幕内，始终是同一根手指，视角才顺；
+                // 停手 250ms 会自动松开，下一次按下又从圆心重新开始。
+                int w = getResources().getDisplayMetrics().widthPixels;
+                int h = getResources().getDisplayMetrics().heightPixels;
+                tx = Cfg.clamp(tx, 64, Math.max(64, w - 64));
+                ty = Cfg.clamp(ty, 64, Math.max(64, h - 64));
+            } else {
+                int radius = (int) (Math.min(getResources().getDisplayMetrics().widthPixels,
+                        getResources().getDisplayMetrics().heightPixels) * 0.45f);
+                if (Math.hypot(tx - cx, ty - cy) > Math.max(120, radius)) {
+                    // 没设范围又甩得太远：抬起后在中心重新按下，只补这一帧
+                    inj.release(MOUSE_ID);
+                    mouseHeld = false;
+                    int nx = cx + dx, ny = cy + dy;
+                    if (inj.holdPath(MOUSE_ID, cx, cy, nx, ny, 18)) {
+                        mouseHeld = true;
+                        mouseX = nx;
+                        mouseY = ny;
+                    }
+                    return;
                 }
-                return;
             }
             inj.move(MOUSE_ID, tx, ty, 16);
             mouseX = tx;
             mouseY = ty;
         }
     };
+
+    /** 除鼠标手指外，是否还有别的手指按着（移动/摇杆/技能键）。 */
+    private boolean otherFingersHeld() {
+        if (inj == null) return false;
+        List<Integer> ids = inj.heldIds();
+        for (int i = 0; i < ids.size(); i++) {
+            Integer id = ids.get(i);
+            if (id != null && id != MOUSE_ID) return true;
+        }
+        return false;
+    }
 
     /** 把 (x,y) 收进以 (cx,cy) 为圆心、r 为半径的圆里（留一点余量，别贴着边）。 */
     private int[] clampInCircle(int cx, int cy, int x, int y, int r) {
