@@ -1,0 +1,159 @@
+# 键流 KeyFlow 交接文档
+
+> 生成时间：2026-12-08（Asia/Shanghai）
+> 当前版本：2.4.2 / versionCode 150
+> 代码：/root/proj/keyflow（纯 Java + View，无 Gradle/Kotlin/Compose）
+> 远端：https://github.com/xiaoyu6794/keyflow
+
+## 1. 一句话现状
+
+键流已可用：键盘/鼠标/手柄映射到屏幕触摸、摇杆+攻击并发、视角拖拽、连点、拖动、连发、主题色、图标。
+近期主要在处理 dispatchGesture 单通道的取消风暴 / 触点 id 冲突 / 视角不灵敏，已收敛；剩两条 UI 待办（见第 7 节）。
+
+## 2. 构建与签名（每步都要 sandbox_permissions=danger-full-access）
+
+    export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-arm64
+    export PATH="$JAVA_HOME/bin:$PATH"     # apksigner 需要 java 在 PATH
+    cd /root/proj/keyflow
+    ./build.sh                              # 产出 build/keyflow-unsigned.apk 与 build/aligned.apk
+    apksigner sign --ks /root/tools/kf.jks --ks-key-alias kf \
+      --ks-pass pass:kfpass123 --key-pass pass:kfpass123 \
+      --out build/keyflow.apk build/aligned.apk
+    apksigner verify build/keyflow.apk
+    aapt2 dump badging build/keyflow.apk | head -1
+    cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-v2.4.2.apk"
+    cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-最新.apk"
+
+- 改版本：只改 AndroidManifest.xml 的 android:versionCode（每次出包必须 +1，否则提示“已安装相同应用”）。versionName 由用户指定（当前 2.4.2）。
+- 提交：git -c user.name=keyflow -c user.email=keyflow@local commit -q -m "..."（本机没配全局 git 身份）。
+- 推送常因网络失败（GnuTLS -110 / 连接超时）：用 git -c http.version=HTTP/1.1 push 并重试；gh（API）通常可用。
+
+## 3. 发布状态
+
+- 已发布 Release：v1.1~v1.5、v2.0、v2.1、v2.2、v2.3、v2.4（tag 2ff6f46）、v2.4.2（tag e19dd40，versionCode 100）。
+- versionCode 101~150 均为未发布（本地提交，未推 tag）。下次发布建议 tag v2.4.3。
+- Release 附件命名：keyflow-X.Y.Z.apk、keyflow-vX.Y.Z-source.zip（git archive --format=zip --prefix=keyflow-vX.Y.Z/ vX.Y.Z）。
+
+## 4. 代码地图
+
+- MapService.java：无障碍服务：按键拦截、方向合并 applyDirs、摇杆/视野、组合键、连点、鼠标视角、守卫、看门狗
+- Injector.java：所有 dispatchGesture 注入：hold/move/holdPath/release/releaseAt/releaseAll/tap/swipe/apply，代际 seq、strokesValid、gestureDone、held/lastDesired、resync、keepAlive
+- OverlayService.java：悬浮球/面板/二级弹层、录制键位、定位准星、鼠标接管、布局菜单
+- EditActivity.java：键位编辑页、KeyDialog（录键弹层：触发方式 + 模式 + 长按毫秒滑杆）
+- AppKeysActivity.java：某应用下的键位方案列表
+- MainActivity.java：主页、底部导航 NavBar、设置页、外观、诊断入口
+- Cfg.java：SharedPreferences 封装 + 默认值（trigHoldMs、mouseRangePct、holdStyle、rebuildMs）
+- MapItem.java：键位模型 + JSON 持久化（key/ck/cb/jt/th/mr/...）
+- Ui.java：主题色、圆角、卡片、滑杆、开关等控件工厂
+- Diag.java：内存环形日志（240 条），诊断页直接读
+
+## 5. 注入通道的关键约定（改之前务必看）
+
+### 5.1 触点 id 分配（绝不能重复）
+
+- -1  JOY_ID（等于 Injector.PIVOT_ID）：摇杆 / 视野拖拽（同一根手指，互斥使用）
+- -2  MOUSE_ID：鼠标视角
+- -3  JOY_TOUCH_ID：触摸摇杆
+- >=1000：键位手指（MapItem.id）
+
+历史事故：批量替换曾把 applyDirs/applyView 的 JOY_ID 换成 MOUSE_ID，导致摇杆和鼠标共用一个触点，表现为“移动键被拉回/视角不灵”。改 id 一定要 grep MOUSE_ID / JOY_ID / JOY_TOUCH_ID 全量核对。
+
+### 5.2 dispatchGesture 语义
+
+- 一次 dispatchGesture = 一条手势，包含当时所有手指；新的 dispatch 会取消正在跑的那条（onCancelled）。
+- continueStroke 只能在“上一条手势已结束(onCompleted)”且笔画未被取消时使用；一条 StrokeDescription 只能续一次。
+- 因此只要摇杆按住，任何新注入的手势必然包含 2 根以上手指——双指缩放是这条通道的物理下限，无法根治（用户已接受；缓解：摇杆键位贴屏幕左缘、鼠标移动范围）。
+
+### 5.3 Injector 状态机
+
+- held：最后一次成功注入的坐标；lastDesired：最后一次想要的坐标（move/holdPath 入口逻辑更新，不等注入结果）。
+- strokesValid：held 里的笔画是否还能续接。只有“当前代”被取消才置 false（旧代取消不影响），dispatch 成功置 true。
+- gestureDone：上一条手势是否结束；onCompleted/onCancelled 都做代际判断（my != seq 的旧代只打日志不动状态）。
+- 孤儿手指 = held 有、lastDesired 无：apply() 与 holdPath() 都跳过并打“补释放孤儿手指”；release/releaseAt 入口就清 lastDesired。
+- resync：80ms 冷却、连续 5 次暂停 500ms、暂停期间忽略取消、用 lastDesired 重建、只统计成功的。
+- keepAlive：4 秒无注入就原地续接所有 held（坐标不变）；!gestureDone 时 500ms 重试。
+- 模式切换（摇杆/视野）：先 release(JOY_ID)，60ms 后 modeReapply 再按（单 Runnable + removeCallbacks 去重）。
+
+### 5.4 鼠标视角
+
+- mousePan 累积位移，16ms 一次 mouseFlush（60Hz）。
+- 空闲判定用 lastMouseEventAt（≥250ms 才松），mouseFlushPending 标志防抢跑，松开失败重试 2 次。
+- 鼠标移动范围：Cfg.mouseRangePct（0=关，10~45%），超出圆形则 tx=2cx-tx; ty=2cy-ty 绕到对面续接，日志“视角越界，绕到对面 x,y”。
+- 中心用的是当前视野键位/屏幕中心，目前没有“点地图定位圆心”。
+
+## 6. 已经踩过并修好的坑（别回退）
+
+1. 前台识别把键流自己的 overlay 当“当前应用” → 窗口层判断 + TYPE_APPLICATION 过滤。
+2. onAccessibilityEvent 里 p.toString() 空指针 → 已判空。
+3. 连续配置不续录 → 复位标志位置错误（放在构建期而非点击回调）。
+4. 批量替换删掉整个 onKeyEvent()（编译能过、按键全废）→ 已恢复。批量改代码务必核方法清单。
+5. resync 死循环风暴（20ms 内 100+ 次）→ 死笔画不续接 + 冷却 + 上限 + 暂停。
+6. 摇杆与鼠标共用 -2、触摸摇杆与鼠标共用 -2 → 已分隔为 -1/-2/-3。
+7. 守卫里 if (id == MOUSE_ID) 被误改成 JOY_ID → 守卫把视角手指当残留释放。
+8. 旧代 onCompleted/onCancelled 改状态 → 现在只打日志。
+9. mouseHeld 先置 false 导致重试进不来 → 释放成功后才置 false。
+10. 视图容器 clipChildren 裁掉放大的导航滑块 → 已关闭裁剪。
+
+## 7. 待办（下一步就做这两条）
+
+### A. 悬浮面板行顺序调整（未做）
+
+目标顺序（从上到下）：新增键位、显示键位点、滑动模式、接管鼠标、鼠标移动范围。
+当前顺序：新增键位、滑动模式、显示键位点、接管鼠标、鼠标移动范围。
+位置：OverlayService.java 的 openPanel() 构建卡片处，搜 actionRow("＋", "新增键位"、actionRow("⇄", "滑动模式：、actionRow("◉", "显示键位点"。
+只需交换“滑动模式”和“显示键位点”两块（连同各自点击回调），其余不动。
+
+### B. 设置 → 外观 → “卡片动画”（未做）
+
+- 新增设置项，注释：点击卡片按钮时的动画效果；两个选项：无 / Q弹（默认 Q弹）。
+- Q弹定义：所有卡片状可点击区域按下缩小（约 0.96）+ 松开回弹（OvershootInterpolator），与底部导航栏按键一致。
+- 粒度规则：合并卡片（无障碍/悬浮窗/通知三行在同一张卡里）点任一整张卡缩；独立卡片（应用列表里的“异环”“火影忍者”）只缩被点的那张。
+- 建议实现：Ui.pressScale(View) 挂 OnTouchListener（ACTION_DOWN 缩、UP/CANCEL 回弹）+ Cfg.cardAnim(0/1) + 在 Ui.card() 生成处统一挂载；外观页加选项行（参考 MainActivity 里 holdStyle 的两个 chip 写法）。
+- 影响面：键位页、悬浮窗页、设置页、应用卡——单独出包验证。
+
+## 8. 已知限制（不用再修）
+
+- 双指同时按会触发部分游戏缩放（无障碍通道物理下限）。
+- 视角“不灵敏”已改善（16ms + 范围 + idle 250ms）；再快只能改位移系数，会更肉，不建议。
+- 长按触发（trigHold）与“按住”模式已解耦；默认“短按 + 按住”。
+
+## 9. 日志速查（设置 → 更多 → 诊断 → 日志）
+
+    keyDown 左 gen=12 键=29          方向按下（真实键码）
+    keyUp 左 gen=13 键=29            方向抬起（也带键码）
+    方向 dx=1 dy=0 上下左右=... gen=N  方向状态变化
+    move 目标 431,722 lastDesired 547,722->431,722 (逻辑更新)
+    dispatch[转向 -2 s0 摇杆(431,722)不动 s1 移动(1398,565->1402,570)] strokes=2 OK 耗时=1ms 间隔=16ms #57
+    完成[加按 2 指] 用时=12ms #58     当前代完成
+    完成[滑动 -1] #57 旧代(不改状态)   旧代完成，不改状态
+    手势被取消[松开] #58 强制重建 · 在按=-1@431,722;-2@1398,565
+    手势被取消[转向] #57 旧代忽略 · 当前在按=...
+    补释放孤儿手指 -1（held 有、lastDesired 无）
+    保留新手指 12（held 无、desired 有）
+    重同步风暴，暂停 500ms（已连 6 次）
+    视角静止 26Xms，松开 -2
+    视角越界，绕到对面 x,y
+    模式切换 0->1，先松开触点
+    dispatch[心跳续接 1 指 431,722 距上次4018ms] strokes=1 OK
+
+## 10. 交付约定（用户习惯）
+
+- 每次改完必须给可安装 APK：/sdcard/Download/DSH-Go/键流-v2.4.2.apk + 键流-最新.apk，并在回复里用 present 附上。
+- 回复末尾给「发布 / 先不发布」两个选项（除非用户明确要求直接发布）。
+- 用户偏好：直接改代码 + 贴关键 diff，不要长篇解释；日志证据优先。
+- 用户环境：无沙箱后端，所有 bash/文件操作都要 sandbox_permissions=danger-full-access 并写一句理由。
+
+## 11. 最近提交（由新到旧）
+
+    993a02e feat: 鼠标移动范围（圆形越界绕对面）；视角频率 16ms；去掉鼠标数据
+    c0d94ee fix: 关闭导航容器裁剪，滑块放大不被切边
+    38bdd41 style: 滑块按压更大更慢，导航栏缩放更缓
+    46273ce style: 导航滑块按压放大到 1.24
+    fab1c4d feat: 文案改按键功能；导航栏按压回弹；视角范围 0.45
+    086e18a fix: onCompleted 也做代际判断，旧代不改状态
+    4d0a049 fix: 旧代取消不再把当前笔画标记失效
+    fb84d6d fix: move 同坐标但笔画失效时也重按
+    e7d4322 fix: 升级时一并复位 mouseHeld
+    09343f7 fix: mouseHeld 延后置 false 使重试有效；移动时清重试计数
+    c6a749d fix: 升级时清视角标志；idle 松开失败重试一次
+    35dc5d5 fix: 视角空闲用标志位+补排，去掉 API29 hasCallbacks
