@@ -861,6 +861,8 @@ public class MapService extends AccessibilityService {
 
     private float accX = 0, accY = 0;
     private boolean flushQueued = false;
+    /** mouseFlush 是否已排队（不依赖 API 29 的 hasCallbacks）。 */
+    private boolean mouseFlushPending = false;
 
     /** 鼠标停手多久后松开手指（游戏按帧采样，太短会漏掉这段拖动）。 */
     private static final int MOUSE_IDLE_MS = 250;
@@ -870,11 +872,14 @@ public class MapService extends AccessibilityService {
     /** 鼠标停下后松开手指：让游戏收到一次完整的「按下—移动—抬起」。 */
     private final Runnable mouseIdle = new Runnable() {
         @Override public void run() {
-            flushQueued = false;
             if (!mouseHeld) return;
             long now = SystemClock.uptimeMillis();
-            if (h.hasCallbacks(mouseFlush)) return;                 // 还有待发位移
-            if (now - lastMouseEventAt < MOUSE_IDLE_MS) return;     // 刚动过，别松
+            if (mouseFlushPending) return;                          // 还有待发位移
+            long idle = now - lastMouseEventAt;
+            if (idle < MOUSE_IDLE_MS) {
+                h.postDelayed(this, MOUSE_IDLE_MS - idle + 5);      // 不够久就补排，别断链
+                return;
+            }
             accX = 0;
             accY = 0;
             mouseHeld = false;
@@ -886,6 +891,7 @@ public class MapService extends AccessibilityService {
     private final Runnable mouseFlush = new Runnable() {
         @Override public void run() {
             flushQueued = false;
+            mouseFlushPending = false;
             if (inj == null) return;
             MapItem v = mouseView();
             if (v == null) {
@@ -958,10 +964,10 @@ public class MapService extends AccessibilityService {
         accX += dx;
         accY += dy;
         h.removeCallbacks(mouseIdle);
-        h.removeCallbacks(mouseIdle);
-        h.postDelayed(mouseIdle, MOUSE_IDLE_MS);   // 每次 flush 重置空闲计时
+        h.postDelayed(mouseIdle, MOUSE_IDLE_MS);   // 每次鼠标事件重置空闲计时
         if (!flushQueued) {
             flushQueued = true;
+            mouseFlushPending = true;
             h.postDelayed(mouseFlush, 33);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
         }
     }
