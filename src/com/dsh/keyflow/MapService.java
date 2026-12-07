@@ -957,6 +957,16 @@ public class MapService extends AccessibilityService {
             // 手指一直保持按住，每帧只往前推这一帧的位移；游戏按帧采样也不会漏
             int tx = mouseX + dx;
             int ty = mouseY + dy;
+            int pct = Cfg.mouseRangePct(MapService.this);
+            int mrad = pct <= 0 ? 0 : Math.min(
+                    MapService.this.getResources().getDisplayMetrics().widthPixels,
+                    MapService.this.getResources().getDisplayMetrics().heightPixels) * pct / 100;
+            if (mrad > 0 && Math.hypot(tx - cx, ty - cy) > mrad) {
+                // 超出圆形范围：直接绕到对面继续滑动，避免手指跑到摇杆区
+                tx = (int) (2 * cx - tx);
+                ty = (int) (2 * cy - ty);
+                Diag.add("视角越界，绕到对面 " + tx + "," + ty);
+            }
             int radius = (int) (Math.min(getResources().getDisplayMetrics().widthPixels,
                     getResources().getDisplayMetrics().heightPixels) * 0.45f);
             if (Math.hypot(tx - cx, ty - cy) > Math.max(120, radius)) {
@@ -988,7 +998,7 @@ public class MapService extends AccessibilityService {
         if (!flushQueued) {
             flushQueued = true;
             mouseFlushPending = true;
-            h.postDelayed(mouseFlush, 33);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
+            h.postDelayed(mouseFlush, 16);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
         }
     }
 

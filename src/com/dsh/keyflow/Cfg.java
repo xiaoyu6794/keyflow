@@ -26,6 +26,9 @@ public final class Cfg {
     /** 长按触发的判定时长（ms）：按住够久才触发。 */
     public static int trigHoldMs(Context c) { return clamp(sp(c).getInt("trig_hold_ms", 350), 100, 1200); }
 
+    /** 鼠标视角的圆形活动范围：屏幕短边的百分比，0 = 不限。 */
+    public static int mouseRangePct(Context c) { return clamp(sp(c).getInt("mouse_range_pct", 0), 0, 45); }
+
     // ---- 卡键策略 ----
     public static boolean scanOn(Context c) { return sp(c).getBoolean("st_scan", true); }
     public static int scanMs(Context c) { return clamp(sp(c).getInt("st_scan_ms", 150), 50, 1000); }

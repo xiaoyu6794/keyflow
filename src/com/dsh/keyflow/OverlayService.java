@@ -594,23 +594,10 @@ public class OverlayService extends Service {
                     if (MapService.I != null) MapService.I.reload();
                 }
             });
-            LinearLayout lockRow = actionRow("⊙", "按住鼠标左键才可移动",
-                    "不按左键时，移动鼠标不转视角", null);
-            lockRow.addView(swLock, new LinearLayout.LayoutParams(-2, -2));
-            lockRow.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { swLock.setChecked(!swLock.isChecked()); }
-            });
-            card.addView(lockRow);
-            String probe;
-            if (mouseEventCount > 0) {
-                probe = "已收到 " + mouseEventCount + " 次 · 最近 "
-                        + Math.round(mouseLastDx) + ", " + Math.round(mouseLastDy);
-            } else if (mouseCaptured) {
-                probe = "还没收到移动数据；晃一下鼠标再打开面板看这里";
-            } else {
-                probe = "接管鼠标后这里会显示有没有收到数据";
-            }
-            card.addView(actionRow("◔", "鼠标数据", probe, null));
+            card.addView(actionRow("◎", "鼠标移动范围",
+                    "确定鼠标的移动范围，防止与摇杆等操作相互作用", new View.OnClickListener() {
+                @Override public void onClick(View v) { showMouseRangeSheet(); }
+            }));
         }
 
         if (panelLayout == null) card.addView(actionRow("▸", "打开键流", "编辑模式、时序、诊断", new View.OnClickListener() {
@@ -2487,6 +2474,34 @@ public class OverlayService extends Service {
     }
 
     /** 三级页面：和悬浮面板一样的大小、一样的位置（贴着悬浮球），内容超长可滚动。 */
+    /** 鼠标视角活动范围：0 关闭，10~45 表示屏幕短边的百分比。 */
+    private void showMouseRangeSheet() {
+        final LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(18), dp(16), dp(18), dp(14));
+        card.setBackground(Ui.round(0xFFFFFFFF, 20, this, 0, 0));
+        card.addView(label("鼠标移动范围", 16, 0xFF17171C, true));
+        card.addView(label("屏幕短边的百分比；超出圆形就把手指绕到对面继续滑", 10, 0xFF8A8A98, false));
+        final int cur = Cfg.mouseRangePct(this);
+        final TextView val = label(cur == 0 ? "关闭" : cur + "%", 13, Ui.ACCENT, true);
+        val.setPadding(0, dp(10), 0, 0);
+        card.addView(val);
+        android.widget.SeekBar sb = Ui.slider(this);
+        sb.setMax(45);
+        sb.setProgress(cur);
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                Cfg.setInt(OverlayService.this, "mouse_range_pct", progress);
+                val.setText(progress == 0 ? "关闭" : progress + "%");
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+        });
+        card.addView(sb);
+        showPanelSheet(card);
+    }
+
     private void showPanelSheet(final LinearLayout card) {
         closeSheet();
         int width = Math.min(dp(268), sw - dp(24));
