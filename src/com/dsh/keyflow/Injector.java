@@ -27,17 +27,23 @@ public class Injector {
     /** 长时间没有注入时，原地续接保住已按下的手指（willContinue 的超时时间没有公开保证）。 */
     private final Runnable keepAlive = new Runnable() {
         @Override public void run() {
-            if (held.isEmpty() || !gestureDone) return;
+            if (held.isEmpty()) return;
+            if (!gestureDone) { h.postDelayed(this, 500); return; }   // 等上一条结束再续，别断链
+            boolean hasPan = held.containsKey(-2);                    // 视角手指在 → 正常注入会续，交给它
+            if (hasPan) { h.postDelayed(this, 1000); return; }
             GestureDescription.Builder b = new GestureDescription.Builder();
             LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+            int n = 0;
             try {
                 for (Press p : held.values()) {
                     Press q = new Press(p.id, p.x, p.y);
                     q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg()), true);
                     b.addStroke(q.stroke);
                     built.put(q.id, q);
+                    n++;
                 }
-                if (dispatch(b.build(), "心跳续接 " + held.size() + " 指")) {
+                long gap = SystemClock.uptimeMillis() - lastDispatchAt;
+                if (dispatch(b.build(), "心跳续接 " + n + " 指 距上次" + gap + "ms")) {
                     held.clear();
                     held.putAll(built);
                 }
@@ -579,7 +585,7 @@ public class Injector {
         dispatched++;
         lastDispatchAt = t0;
         h.removeCallbacks(keepAlive);
-        if (ok) h.postDelayed(keepAlive, 5000);   // 5 秒没新注入就原地续一次
+        if (ok) h.postDelayed(keepAlive, 4000);   // 4 秒没新注入就原地续一次（保守避开续接超时）
         long dt = SystemClock.uptimeMillis() - t0;
         Diag.lastInject = why + (ok ? " · 已提交" : " · 被拒绝");
         if (!ok) { Diag.fails++; Diag.lastError = "dispatch 返回 false"; }
