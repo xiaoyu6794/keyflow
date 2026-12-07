@@ -165,6 +165,7 @@ public class Injector {
             }
             if (dispatch(b.build(), "回中松开")) {
                 built.remove(id);
+                lastDesired.remove(id);
                 held.clear();
                 held.putAll(built);
                 scheduleRenew();
@@ -197,6 +198,7 @@ public class Injector {
             }
             if (dispatch(b.build(), "松开")) {
                 built.remove(id);
+                lastDesired.remove(id);
                 held.clear();
                 held.putAll(built);
                 scheduleRenew();
@@ -488,9 +490,19 @@ public class Injector {
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
         try {
-            for (Press p : desired.values()) {
+            for (Press p0 : desired.values()) {
+                Press lp = lastDesired.get(p0.id);
+                Press p = p0;
+                Press old = held.get(p0.id);
+                if (lp != null) {
+                    p = new Press(p0.id, lp.x, lp.y);   // 重建一律用“最后想要”的坐标
+                    if (old != null && (old.x != lp.x || old.y != lp.y)) {
+                        Diag.add("重按 " + (p0.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held("
+                                + old.x + "," + old.y + ") 改为 lastDesired("
+                                + lp.x + "," + lp.y + ") strokesValid=" + strokesValid);
+                    }
+                }
                 Press q = new Press(p.id, p.x, p.y);
-                Press old = held.get(p.id);
                 boolean same = old != null && old.x == p.x && old.y == p.y;
                 if (same && gestureDone && strokesValid) {
                     // 已经按着、位置也没变：原地续接，绝不用 pivot 重算坐标（否则名义续接实际会跳）
@@ -539,7 +551,7 @@ public class Injector {
                 return;
             }
             lastResyncAt = now;
-            if (++resyncCount > 5) {
+            if (resyncCount >= 5) {
                 Diag.add("重同步风暴，暂停 500ms（已连 " + resyncCount + " 次）");
                 resyncCount = 0;
                 resyncPaused = true;
@@ -548,7 +560,11 @@ public class Injector {
                 }, 500);
                 return;
             }
-            apply(want, "重同步");
+            if (apply(want, "重同步")) {
+                resyncCount++;
+            } else {
+                Diag.add("重同步 dispatch 失败，不计数");
+            }
         }
     };
 
@@ -606,6 +622,10 @@ public class Injector {
                     Diag.add("手势被取消[" + tag + "] #" + my + " 强制重建 · 在按=" + heldDump());
                     if (MapService.I != null) {
                         try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
+                    }
+                    if (resyncPaused) {
+                        Diag.add("重同步暂停中，忽略这次取消");
+                        return;
                     }
                     h.post(resync);
                 }
