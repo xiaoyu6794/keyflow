@@ -162,13 +162,13 @@ public class MainActivity extends Activity {
                 int a = e.getActionMasked();
                 if (a == android.view.MotionEvent.ACTION_DOWN) {
                     bar.animate().cancel();
-                    bar.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90)
-                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.2f)).start();
+                    bar.animate().scaleX(0.93f).scaleY(0.93f).setDuration(170)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.1f)).start();
                 } else if (a == android.view.MotionEvent.ACTION_UP
                         || a == android.view.MotionEvent.ACTION_CANCEL) {
                     bar.animate().cancel();
-                    bar.animate().scaleX(1f).scaleY(1f).setDuration(300)
-                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f)).start();
+                    bar.animate().scaleX(1f).scaleY(1f).setDuration(340)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.8f)).start();
                 }
                 return navTouch(e);
             }
@@ -255,9 +255,9 @@ public class MainActivity extends Activity {
                 navDownX = e.getX();
                 navStartP = navP;
                 navThumb.animate().cancel();
-                navThumb.animate().scaleX(1.24f).scaleY(1.24f)
-                        .setDuration(130)
-                        .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
+                navThumb.animate().scaleX(1.42f).scaleY(1.42f)
+                        .setDuration(210)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.7f))
                         .start();
                 return true;
             case android.view.MotionEvent.ACTION_MOVE:
@@ -267,8 +267,8 @@ public class MainActivity extends Activity {
                 }
                 if (navDragging) {
                     navThumb.animate().cancel();
-                    navThumb.setScaleX(1.24f);
-                    navThumb.setScaleY(1.24f);
+                    navThumb.setScaleX(1.42f);
+                    navThumb.setScaleY(1.42f);
                     // 相对位移：从按下时的位置跟着手指走，不会瞬移
                     float p = navStartP + (e.getX() - navDownX) / navItemW;
                     p = Math.max(0f, Math.min(navItems.size() - 1, p));
