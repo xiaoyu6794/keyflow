@@ -263,7 +263,14 @@ public class Injector {
             hold(id, x, y);
             return;
         }
-        if (p.x == x && p.y == y) return;
+        if (p.x == x && p.y == y && strokesValid) return;
+        if (!strokesValid) {
+            // 笔画已失效（被系统抬起），同坐标也要重按，不能直接返回
+            LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
+            next.put(id, new Press(id, x, y));
+            apply(next, "滑动(重按)");
+            return;
+        }
         if (ms < 10) ms = 10;
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
