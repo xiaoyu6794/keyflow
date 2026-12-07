@@ -130,6 +130,7 @@ public class Injector {
     }
 
     public synchronized boolean hold(int id, int x, int y) {
+        lastDesired.put(id, new Press(id, x, y));   // 用户重新按下：先登记意图，避免被当孤儿
         if (held.containsKey(id)) return true;
         LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>(held);
         desired.put(id, new Press(id, x, y));
@@ -371,7 +372,11 @@ public class Injector {
     }
 
     public synchronized void releaseAll() {
-        if (held.isEmpty()) return;
+        if (held.isEmpty()) { lastDesired.clear(); return; }
+        int orphans = 0;
+        for (Integer id : held.keySet()) if (!lastDesired.containsKey(id)) orphans++;
+        Diag.add("全部松开 " + held.size() + " 根（其中孤儿 " + orphans + " 根）");
+        lastDesired.clear();
         GestureDescription.Builder b = new GestureDescription.Builder();
         boolean ok = false;
         try {
