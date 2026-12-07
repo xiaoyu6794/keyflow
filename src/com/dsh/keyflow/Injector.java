@@ -104,6 +104,48 @@ public class Injector {
         return apply(desired, held.isEmpty() ? "按下" : "加按 " + desired.size() + " 指");
     }
 
+    /** 带着最后一次位移抬起：滑到 (x,y) 再结束，避免抬手时把摇杆留在偏移位置。 */
+    public synchronized boolean releaseAt(final int id, final int x, final int y, int ms) {
+        final Press p = held.get(id);
+        if (p == null) return true;
+        final long dur = Math.max(1, ms);
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>(held);
+        try {
+            for (Press q : held.values()) {
+                boolean end = q.id == id;
+                Path pa;
+                if (end && (q.x != x || q.y != y)) {
+                    pa = new Path();
+                    pa.moveTo(q.x, q.y);
+                    pa.lineTo(x, y);
+                } else {
+                    pa = path(q.x, q.y);
+                }
+                GestureDescription.StrokeDescription c =
+                        q.stroke.continueStroke(pa, 0, end ? dur : 1, !end);
+                b.addStroke(c);
+                if (!end) {
+                    Press n = new Press(q.id, q.x, q.y);
+                    n.stroke = c;
+                    built.put(q.id, n);
+                }
+            }
+            if (dispatch(b.build(), "回中松开")) {
+                built.remove(id);
+                held.clear();
+                held.putAll(built);
+                scheduleRenew();
+                return true;
+            }
+        } catch (Throwable t) {
+            Diag.add("回中松开失败 " + t);
+            Diag.lastError = "回中松开失败";
+        }
+        forceRelease(id);
+        return false;
+    }
+
     public synchronized void release(final int id) {
         Press p = held.get(id);
         if (p == null) return;

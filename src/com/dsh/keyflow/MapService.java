@@ -46,8 +46,7 @@ public class MapService extends AccessibilityService {
     private boolean mouseHeld = false;
     private int mouseX, mouseY;
     private static final int JOY_ID = -1;
-    /** 摇杆收尾的代号：期间又按了方向，就把还没执行的“回中+抬起”作废。 */
-    private int joyGen = 0;
+
     /** 本轮摇杆的圆心，松开时滑回这里。 */
     private int joyCx = Integer.MIN_VALUE, joyCy = Integer.MIN_VALUE;
     private static final int JOY_TOUCH_ID = -2;
@@ -943,30 +942,18 @@ public class MapService extends AccessibilityService {
         if (dx == 0 && dy == 0) {
             if (joyDown) {
                 joyDown = false;
-                final int g = ++joyGen;
                 int[] zero = wheelCenter();
                 int zx = zero != null ? zero[0] : joyCx;
                 int zy = zero != null ? zero[1] : joyCy;
-                // 先滑回圆心：就算后面的“抬起”手势被系统吞掉，角色也会立刻停下
-                if (zx != Integer.MIN_VALUE) inj.move(JOY_ID, zx, zy, 40);
-                h.postDelayed(new Runnable() {
-                    @Override public void run() {
-                        if (g != joyGen || inj == null) return;   // 期间又按了方向，交给新的一次
-                        inj.release(JOY_ID);
-                        h.postDelayed(new Runnable() {
-                            @Override public void run() {
-                                if (g != joyGen || inj == null) return;
-                                inj.forceRelease(JOY_ID);   // 还没抬起来就再强制抬一次
-                            }
-                        }, 130);
-                    }
-                }, 70);
+                // 一条手势里带着位移滑回圆心再抬起：不会留下“按住不放”的窗口
+                if (zx != Integer.MIN_VALUE) inj.releaseAt(JOY_ID, zx, zy, 30);
+                else inj.release(JOY_ID);
             }
             inj.clearPivot();
             lastJoyX = Integer.MIN_VALUE;
             return;
         }
-        joyGen++;   // 有方向了：作废上一轮还没执行的收尾
+
 
         int[] wc = wheelCenter();
         int cx, cy;
