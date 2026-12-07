@@ -138,6 +138,7 @@ public class Injector {
 
     /** 带着最后一次位移抬起：滑到 (x,y) 再结束，避免抬手时把摇杆留在偏移位置。 */
     public synchronized boolean releaseAt(final int id, final int x, final int y, int ms) {
+        lastDesired.remove(id);
         final Press p = held.get(id);
         if (p == null) return true;
         final long dur = Math.max(1, ms);
@@ -180,6 +181,7 @@ public class Injector {
     }
 
     public synchronized void release(final int id) {
+        lastDesired.remove(id);   // 用户已经松手：目标里也不该再有这根手指
         Press p = held.get(id);
         if (p == null) return;
         GestureDescription.Builder b = new GestureDescription.Builder();
@@ -363,7 +365,7 @@ public class Injector {
         }
         if (!keep.isEmpty()) {
             h.postDelayed(new Runnable() {
-                @Override public void run() { apply(keep, "滑动后恢复"); }
+                @Override public void run() { apply(keep, "滑动后恢复", false); }
             }, dur + 60);
         }
     }
@@ -502,6 +504,10 @@ public class Injector {
     }
 
     private boolean apply(LinkedHashMap<Integer, Press> desired, String why) {
+        return apply(desired, why, true);
+    }
+
+    private boolean apply(LinkedHashMap<Integer, Press> desired, String why, boolean allowStale) {
         final LinkedHashMap<Integer, Press> keep = new LinkedHashMap<>(desired);
         final String note = why;
         if (cleanRebuild(new Runnable() {
@@ -518,7 +524,7 @@ public class Injector {
                 Press p = p0;
                 Press old = held.get(p0.id);
                 boolean stale = old != null && p0.x == old.x && p0.y == old.y;
-                if (lp != null && stale && (lp.x != p0.x || lp.y != p0.y)) {
+                if (allowStale && lp != null && stale && (lp.x != p0.x || lp.y != p0.y)) {
                     p = new Press(p0.id, lp.x, lp.y);   // 调用方还在用旧 held 坐标 → 换成想要的目标
                     if (old != null) {
                         Diag.add("重按 " + (p0.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held("
