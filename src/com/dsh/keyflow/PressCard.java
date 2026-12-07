@@ -30,21 +30,16 @@ public class PressCard extends LinearLayout {
                     x0 = ev.getX();
                     y0 = ev.getY();
                     Ui.pressDown(this);
-                    // 长按会吞掉 UP（弹窗、跳页、系统长按选中），到时没收手就自己弹回来
-                    removeCallbacks(unpress);
-                    postDelayed(unpress, 600);
                     break;
                 case MotionEvent.ACTION_MOVE:
                     // 拖动或滚动不算点击，立刻回弹，别拖着缩小的卡片走
                     if (down && (Math.abs(ev.getX() - x0) > slop || Math.abs(ev.getY() - y0) > slop)) {
                         down = false;
-                        removeCallbacks(unpress);
                         Ui.pressUp(this);
                     }
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    removeCallbacks(unpress);
                     if (down) {
                         down = false;
                         Ui.pressUp(this);
@@ -62,10 +57,7 @@ public class PressCard extends LinearLayout {
         return handled;
     }
 
-    /**
-     * 长按会弹对话框 / 跳页面，这时候收不到 ACTION_UP，卡片就会一直缩着。
-     * 窗口失焦、控件被移除时兜底复位。
-     */
+    /** 窗口失焦、控件被移除时兜底复位，避免动画停在半路。 */
     @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
         if (!hasWindowFocus) resetPress();
@@ -76,16 +68,7 @@ public class PressCard extends LinearLayout {
         super.onDetachedFromWindow();
     }
 
-    private final Runnable unpress = new Runnable() {
-        @Override public void run() {
-            if (!down) return;
-            down = false;
-            Ui.pressUp(PressCard.this);
-        }
-    };
-
     private void resetPress() {
-        removeCallbacks(unpress);
         down = false;
         animate().cancel();
         setScaleX(1f);
