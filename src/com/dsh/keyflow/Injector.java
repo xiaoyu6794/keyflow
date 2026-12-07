@@ -132,11 +132,14 @@ public class Injector {
     public synchronized boolean hold(int id, int x, int y) {
         boolean wasOrphan = held.containsKey(id) && !lastDesired.containsKey(id);
         lastDesired.put(id, new Press(id, x, y));   // 用户重新按下：先登记意图，避免被当孤儿
-        if (held.containsKey(id) && !wasOrphan && strokesValid) {
-            return true;   // 真的还按着、笔画也有效，才认为已经在按
+        Press cur = held.get(id);
+        if (cur != null && !wasOrphan && strokesValid && cur.x == x && cur.y == y) {
+            return true;   // 真的还按着、笔画有效、坐标也没变
         }
-        if (held.containsKey(id)) {
-            Diag.add("按已存在但需重按 id=" + id + " 孤儿=" + wasOrphan + " 笔画有效=" + strokesValid);
+        if (cur != null) {
+            Diag.add("按已存在但需重按 id=" + id + " 孤儿=" + wasOrphan
+                    + " 笔画有效=" + strokesValid
+                    + " 坐标=" + x + "," + y + "(held " + cur.x + "," + cur.y + ")");
         }
         LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>(held);
         desired.put(id, new Press(id, x, y));
@@ -386,6 +389,7 @@ public class Injector {
         if (!strokesValid) {
             Diag.add("笔画已失效（指针已被系统抬起），只清状态不发松开手势");
             held.clear();
+            lastDesired.clear();
             h.removeCallbacks(renew);
             return;
         }
