@@ -924,16 +924,6 @@ public class MapService extends AccessibilityService {
                 }
                 return;
             }
-            boolean needLeft = v.mouseLock == 1 && !mouseLeftDown;
-            if (needLeft) {
-                accX = 0;
-                accY = 0;
-                if (mouseHeld) {
-                    mouseHeld = false;
-                    inj.release(MOUSE_ID);
-                }
-                return;
-            }
             // 圆心：优先用「鼠标移动范围」里定位过的圆心，没定位过就退回视野键位 / 屏幕中心
             int mcx = Cfg.mouseCx(MapService.this), mcy = Cfg.mouseCy(MapService.this);
             int cx = mcx >= 0 ? mcx
@@ -983,7 +973,14 @@ public class MapService extends AccessibilityService {
                     float ux = vx / dist, uy = vy / dist;
                     int nx = Math.round(cx - ux * mrad * 0.92f);
                     int ny = Math.round(cy - uy * mrad * 0.92f);
-                    inj.rebase(MOUSE_ID, nx, ny);
+                    if (otherFingersHeld()) {
+                        // 别的键还按着（移动/摇杆）：绝对不能新按下手指，
+                        // 游戏会把「第二根手指新按下」判成双指缩放，视角直接不转。
+                        // 这种情况沿用手势续接，手指始终是同一根。
+                        inj.move(MOUSE_ID, nx, ny, 16);
+                    } else {
+                        inj.rebase(MOUSE_ID, nx, ny);
+                    }
                     mouseX = nx;
                     mouseY = ny;
                     long now = SystemClock.uptimeMillis();
@@ -1013,6 +1010,17 @@ public class MapService extends AccessibilityService {
             mouseY = ty;
         }
     };
+
+    /** 除鼠标手指外，是否还有别的手指按着（摇杆、方向键、技能键……）。 */
+    private boolean otherFingersHeld() {
+        if (inj == null) return false;
+        List<Integer> ids = inj.heldIds();
+        for (int i = 0; i < ids.size(); i++) {
+            Integer id = ids.get(i);
+            if (id != null && id != MOUSE_ID) return true;
+        }
+        return false;
+    }
 
     /** 把 (x,y) 收进以 (cx,cy) 为圆心、r 为半径的圆里（留一点余量，别贴着边）。 */
     private int[] clampInCircle(int cx, int cy, int x, int y, int r) {

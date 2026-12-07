@@ -590,16 +590,6 @@ public class OverlayService extends Service {
                     else startMouseCapture();
                 }
             }));
-            final Switch swLock = new Switch(this);
-            Ui.tintSwitch(swLock);
-            swLock.setChecked(viewItem.mouseLock == 1);
-            swLock.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-                @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                    viewItem.mouseLock = on ? 1 : 0;
-                    Cfg.upsert(OverlayService.this, viewItem);
-                    if (MapService.I != null) MapService.I.reload();
-                }
-            });
             card.addView(actionRow("◎", "鼠标移动范围",
                     "在屏幕上圈出鼠标能活动的范围，和按键重叠会变红", new View.OnClickListener() {
                 @Override public void onClick(View v) { startMouseRangePos(); }

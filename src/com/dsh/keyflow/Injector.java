@@ -321,10 +321,39 @@ public class Injector {
             return;
         }
         if (cur.x == x && cur.y == y && strokesValid) return;
+        lastDesired.put(id, new Press(id, x, y));
+        long seg = seg();
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+        try {
+            for (Press q : held.values()) {
+                if (q.id == id) {
+                    // 这根：新一条笔画 = 重新按下，起始点就是新位置，中间没有位移
+                    Press n = new Press(id, x, y);
+                    n.stroke = new GestureDescription.StrokeDescription(path(x, y), 0, seg, true);
+                    b.addStroke(n.stroke);
+                    built.put(id, n);
+                } else {
+                    // 其它手指原地续接，绝不抬起重按：重按会让游戏看到两根手指同时按下 → 缩放
+                    if (!lastDesired.containsKey(q.id)) continue;
+                    Press n = new Press(q.id, q.x, q.y);
+                    n.stroke = q.stroke.continueStroke(path(q.x, q.y), 0, Math.max(1, seg), true);
+                    b.addStroke(n.stroke);
+                    built.put(q.id, n);
+                }
+            }
+            if (dispatch(b.build(), "越界重按")) {
+                held.clear();
+                held.putAll(built);
+                scheduleRenew();
+                return;
+            }
+        } catch (Throwable t) {
+            Diag.add("越界重按续接失败 " + t);
+        }
         LinkedHashMap<Integer, Press> want = new LinkedHashMap<>(held);
         want.put(id, new Press(id, x, y));
-        lastDesired.put(id, new Press(id, x, y));
-        apply(want, "越界重按", false);
+        apply(want, "越界重按(重建)", false);
     }
 
     /** 沿一串点滑动一根按住的手指；用于方向键摇杆的圆弧转向。 */

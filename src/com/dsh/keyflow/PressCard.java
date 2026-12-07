@@ -51,4 +51,25 @@ public class PressCard extends LinearLayout {
         }
         return super.dispatchTouchEvent(ev);
     }
+
+    /**
+     * 长按会弹对话框 / 跳页面，这时候收不到 ACTION_UP，卡片就会一直缩着。
+     * 窗口失焦、控件被移除时兜底复位。
+     */
+    @Override public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus) resetPress();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        resetPress();
+        super.onDetachedFromWindow();
+    }
+
+    private void resetPress() {
+        down = false;
+        animate().cancel();
+        setScaleX(1f);
+        setScaleY(1f);
+    }
 }

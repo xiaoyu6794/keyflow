@@ -583,23 +583,6 @@ public class EditActivity extends ZoomActivity {
         card.addView(sensHint);
         vSensHint = sensHint;
 
-        LinearLayout lockRow = Ui.row(this);
-        lockRow.setPadding(0, Ui.dp(this, 14), 0, 0);
-        lockRow.addView(Ui.text(this, "必须按住左键才转视角", 13, Ui.INK, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        final android.widget.Switch lockSw = new android.widget.Switch(this);
-        Ui.tintSwitch(lockSw);
-        lockSw.setChecked(item.mouseLock == 1);
-        lockSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                item.mouseLock = on ? 1 : 0;
-                Cfg.upsert(EditActivity.this, item);
-                if (MapService.I != null) MapService.I.reload();
-            }
-        });
-        lockRow.addView(lockSw);
-        card.addView(lockRow);
-        vLockRow = lockRow;
         sm.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 item.vsens = Math.max(20, item.vsens - 10);
@@ -662,7 +645,7 @@ public class EditActivity extends ZoomActivity {
         d.show();
     }
 
-    private LinearLayout vDirBox, vSensRow, vModeBox, vLockRow;
+    private LinearLayout vDirBox, vSensRow, vModeBox;
     private TextView viewModeBar;
     private TextView vSensHint;
 
@@ -673,7 +656,6 @@ public class EditActivity extends ZoomActivity {
         if (vDirBox != null) vDirBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
         if (vSensRow != null) vSensRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
         if (vSensHint != null) vSensHint.setVisibility(mouse ? View.VISIBLE : View.GONE);
-        if (vLockRow != null) vLockRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
         if (vDistRow != null) vDistRow.setVisibility(!mouse && item.viewMode == 1 ? View.VISIBLE : View.GONE);
         if (vSpeedRow != null) vSpeedRow.setVisibility(!mouse && item.viewMode == 0 ? View.VISIBLE : View.GONE);
     }
