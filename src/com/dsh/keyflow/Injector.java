@@ -306,6 +306,7 @@ public class Injector {
                 }
             }
             if (dispatch(b.build(), "转向 " + id + det)) {
+                lastDesired = new LinkedHashMap<>(built);
                 held.clear();
                 held.putAll(built);
                 scheduleRenew();
@@ -449,6 +450,7 @@ public class Injector {
             jp.stroke = sd;
             built.put(id, jp);
             if (!dispatch(b.build(), "滑出 " + id + " " + x1 + "," + y1)) return false;
+            lastDesired = new LinkedHashMap<>(built);
         } catch (Throwable t) {
             Diag.add("滑出手势失败 " + t);
             Diag.lastError = "滑出手势失败";
@@ -509,6 +511,7 @@ public class Injector {
             Diag.add("重建手势失败 " + t);
             return false;
         }
+        lastDesired = new LinkedHashMap<>(built);
         held.clear();
         held.putAll(built);
         scheduleRenew();
@@ -516,10 +519,34 @@ public class Injector {
     }
 
     /** 当前手势被系统丢掉时，按记录重建一次，避免出现「还按着」的假象。 */
+    /** 最近一次“想要”的手指状态（含被取消那次的目标坐标），重同步用它而不是旧 held。 */
+    private LinkedHashMap<Integer, Press> lastDesired = new LinkedHashMap<>();
+    private long lastResyncAt = 0;
+    private int resyncCount = 0;
+    private boolean resyncPaused = false;
+
     private final Runnable resync = new Runnable() {
         @Override public void run() {
-            if (held.isEmpty()) return;
-            apply(new LinkedHashMap<>(held), "重同步");
+            if (resyncPaused) return;
+            LinkedHashMap<Integer, Press> want = lastDesired.isEmpty()
+                    ? new LinkedHashMap<>(held) : new LinkedHashMap<>(lastDesired);
+            if (want.isEmpty()) return;
+            long now = SystemClock.uptimeMillis();
+            if (now - lastResyncAt < 80) {
+                Diag.add("重同步冷却中，跳过（距上次 " + (now - lastResyncAt) + "ms）");
+                return;
+            }
+            lastResyncAt = now;
+            if (++resyncCount > 5) {
+                Diag.add("重同步风暴，暂停 500ms（已连 " + resyncCount + " 次）");
+                resyncCount = 0;
+                resyncPaused = true;
+                h.postDelayed(new Runnable() {
+                    @Override public void run() { resyncPaused = false; }
+                }, 500);
+                return;
+            }
+            apply(want, "重同步");
         }
     };
 
@@ -550,7 +577,11 @@ public class Injector {
         boolean ok;
         final int my = ++seq;
         final String tag = why;
+        final boolean wasInFlight = !gestureDone;
         gestureDone = false;
+        if (wasInFlight && !why.startsWith("重同步")) {
+            Diag.add("新注入覆盖在飞手势[" + why + "] #" + my);
+        }
         try {
             ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
                 @Override public void onCompleted(GestureDescription d) {
@@ -584,6 +615,7 @@ public class Injector {
         }
         dispatched++;
         lastDispatchAt = t0;
+        if (ok && !why.startsWith("重同步")) resyncCount = 0;   // 正常注入成功就清零风暴计数
         h.removeCallbacks(keepAlive);
         if (ok) h.postDelayed(keepAlive, 4000);   // 4 秒没新注入就原地续一次（保守避开续接超时）
         long dt = SystemClock.uptimeMillis() - t0;
