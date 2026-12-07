@@ -255,7 +255,7 @@ public class MainActivity extends Activity {
                 navDownX = e.getX();
                 navStartP = navP;
                 navThumb.animate().cancel();
-                navThumb.animate().scaleX(1.12f).scaleY(1.12f)
+                navThumb.animate().scaleX(1.24f).scaleY(1.24f)
                         .setDuration(130)
                         .setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f))
                         .start();
@@ -267,8 +267,8 @@ public class MainActivity extends Activity {
                 }
                 if (navDragging) {
                     navThumb.animate().cancel();
-                    navThumb.setScaleX(1.12f);
-                    navThumb.setScaleY(1.12f);
+                    navThumb.setScaleX(1.24f);
+                    navThumb.setScaleY(1.24f);
                     // 相对位移：从按下时的位置跟着手指走，不会瞬移
                     float p = navStartP + (e.getX() - navDownX) / navItemW;
                     p = Math.max(0f, Math.min(navItems.size() - 1, p));
