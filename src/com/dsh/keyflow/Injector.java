@@ -681,6 +681,8 @@ public class Injector {
     /** 最近一次“想要”的手指状态（含被取消那次的目标坐标），重同步用它而不是旧 held。 */
     private LinkedHashMap<Integer, Press> lastDesired = new LinkedHashMap<>();
     private long lastResyncAt = 0;
+    /** 最近一次“不是被我们自己覆盖”的取消——通常是用户真的摸了屏幕。 */
+    private long userCancelAt = 0;
     private int holdHits = 0;
     private long lastHoldLogAt = 0;
     private int resyncCount = 0;
@@ -689,6 +691,14 @@ public class Injector {
     private final Runnable resync = new Runnable() {
         @Override public void run() {
             if (resyncPaused) return;
+            // 刚才的取消来自外部（用户真手在屏幕上滑动）：先别抢输入，
+            // 我们一 dispatch 系统就会把用户的手势取消掉，表现就是“右手滑不动”。
+            long sinceUser = SystemClock.uptimeMillis() - userCancelAt;
+            if (sinceUser < 700) {
+                h.removeCallbacks(this);
+                h.postDelayed(this, 700 - sinceUser);
+                return;
+            }
             LinkedHashMap<Integer, Press> want = lastDesired.isEmpty()
                     ? new LinkedHashMap<>(held) : new LinkedHashMap<>(lastDesired);
             if (want.isEmpty()) return;
@@ -770,7 +780,8 @@ public class Injector {
                         return;
                     }
                     strokesValid = false;   // 只有当前这条被取消，笔画才真的失效
-                    Diag.add("手势被取消[" + tag + "] #" + my + " 强制重建 · 在按=" + heldDump());
+                    userCancelAt = SystemClock.uptimeMillis();
+                    Diag.add("手势被外部取消[" + tag + "] #" + my + "（多半是用户摸了屏幕）· 在按=" + heldDump());
                     if (MapService.I != null) {
                         try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
                     }
