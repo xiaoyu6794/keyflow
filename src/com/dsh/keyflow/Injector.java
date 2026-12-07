@@ -705,6 +705,10 @@ public class Injector {
             ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
                 @Override public void onCompleted(GestureDescription d) {
                     long done = SystemClock.uptimeMillis() - t0;
+                    if (my != seq) {   // 旧代完成：还有更新的手势在飞，别改状态
+                        Diag.add("完成[" + tag + "] #" + my + " 旧代(不改状态)");
+                        return;
+                    }
                     gestureDone = true;
                     Diag.add("完成[" + tag + "] 用时=" + done + "ms #" + my);
                     probeGap(tag, gap);
