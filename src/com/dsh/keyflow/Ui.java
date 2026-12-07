@@ -112,6 +112,10 @@ public final class Ui {
     public static LinearLayout col(Context c) {
         LinearLayout v = new LinearLayout(c);
         v.setOrientation(LinearLayout.VERTICAL);
+        // 卡片按下 / 回弹时会临时超出自己的格子；clipToPadding 默认会把子视图裁到
+        // 内边距以内，而页面正好用内边距当左右留白 —— 卡片一放大两侧就被切掉。
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
         return v;
     }
 
@@ -119,6 +123,8 @@ public final class Ui {
         LinearLayout v = new LinearLayout(c);
         v.setOrientation(LinearLayout.HORIZONTAL);
         v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
         return v;
     }
 
@@ -157,6 +163,8 @@ public final class Ui {
 
     public static LinearLayout card(Context c) {
         LinearLayout v = new PressCard(c);
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
         v.setBackground(glass(c, 22));
         v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
         return v;
