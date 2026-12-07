@@ -134,7 +134,14 @@ public class Injector {
         lastDesired.put(id, new Press(id, x, y));   // 用户重新按下：先登记意图，避免被当孤儿
         Press cur = held.get(id);
         if (cur != null && !wasOrphan && strokesValid && cur.x == x && cur.y == y) {
-            return true;   // 真的还按着、笔画有效、坐标也没变
+            holdHits++;
+            long now = SystemClock.uptimeMillis();
+            if (now - lastHoldLogAt > 30000) {
+                Diag.add("hold 命中已在按 " + holdHits + " 次 / 30s");
+                holdHits = 0;
+                lastHoldLogAt = now;
+            }
+            return true;
         }
         if (cur != null) {
             Diag.add("按已存在但需重按 id=" + id + " 孤儿=" + wasOrphan
@@ -485,6 +492,10 @@ public class Injector {
         try {
             for (Press p : held.values()) {
                 if (p.id == id) continue;
+                if (held.containsKey(p.id) && !lastDesired.containsKey(p.id)) {
+                    Diag.add("holdPath 跳过孤儿手指 " + p.id);   // 松手残留，别重建回来
+                    continue;
+                }
                 Press q = new Press(p.id, p.x, p.y);
                 q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
                 b.addStroke(q.stroke);
@@ -601,6 +612,8 @@ public class Injector {
     /** 最近一次“想要”的手指状态（含被取消那次的目标坐标），重同步用它而不是旧 held。 */
     private LinkedHashMap<Integer, Press> lastDesired = new LinkedHashMap<>();
     private long lastResyncAt = 0;
+    private int holdHits = 0;
+    private long lastHoldLogAt = 0;
     private int resyncCount = 0;
     private boolean resyncPaused = false;
 
