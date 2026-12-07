@@ -888,17 +888,20 @@ public class MapService extends AccessibilityService {
             }
             accX = 0;
             accY = 0;
-            mouseHeld = false;
             Diag.add("视角静止 " + (now - lastMouseEventAt) + "ms，松开 -2");
             if (inj != null) {
                 inj.release(MOUSE_ID);
-                if (inj.heldIds().contains(MOUSE_ID) && idleRetry < 2) {
-                    idleRetry++;
-                    Diag.add("松开 -2 未生效，250ms 后重试 " + idleRetry);
-                    h.postDelayed(this, 250);
-                    return;
+                if (inj.heldIds().contains(MOUSE_ID)) {
+                    if (idleRetry < 2) {
+                        idleRetry++;
+                        Diag.add("松开 -2 未生效，250ms 后重试 " + idleRetry);
+                        h.postDelayed(this, 250);
+                        return;   // mouseHeld 仍为 true，重试才能进来
+                    }
+                    Diag.add("松开 -2 连续失败，放弃（下次移动会重新按下）");
                 }
             }
+            mouseHeld = false;   // 只有真的松开（或放弃）之后才置 false
             idleRetry = 0;
         }
     };
@@ -978,6 +981,7 @@ public class MapService extends AccessibilityService {
         lastMouseEventAt = SystemClock.uptimeMillis();
         accX += dx;
         accY += dy;
+        idleRetry = 0;                            // 又动了：重试次数清零
         h.removeCallbacks(mouseIdle);
         h.postDelayed(mouseIdle, MOUSE_IDLE_MS);   // 每次鼠标事件重置空闲计时
         if (!flushQueued) {
