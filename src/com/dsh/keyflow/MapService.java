@@ -863,16 +863,22 @@ public class MapService extends AccessibilityService {
     private boolean flushQueued = false;
 
     /** 鼠标停手多久后松开手指（游戏按帧采样，太短会漏掉这段拖动）。 */
-    private static final int MOUSE_IDLE_MS = 110;
+    private static final int MOUSE_IDLE_MS = 250;
+    /** 最后一次真实鼠标事件时刻：idle 判定用它，不看 accX/accY（flush 后清零是正常的）。 */
+    private long lastMouseEventAt = 0;
 
     /** 鼠标停下后松开手指：让游戏收到一次完整的「按下—移动—抬起」。 */
     private final Runnable mouseIdle = new Runnable() {
         @Override public void run() {
             flushQueued = false;
+            if (!mouseHeld) return;
+            long now = SystemClock.uptimeMillis();
+            if (h.hasCallbacks(mouseFlush)) return;                 // 还有待发位移
+            if (now - lastMouseEventAt < MOUSE_IDLE_MS) return;     // 刚动过，别松
             accX = 0;
             accY = 0;
-            if (!mouseHeld) return;
             mouseHeld = false;
+            Diag.add("视角静止 " + (now - lastMouseEventAt) + "ms，松开 -2");
             if (inj != null) inj.release(MOUSE_ID);
         }
     };
@@ -948,10 +954,12 @@ public class MapService extends AccessibilityService {
 
     /** 鼠标移动 -> 视角转动：按住一根手指连续滑动，停下约 110ms 才松开。 */
     public void mousePan(float dx, float dy) {
+        lastMouseEventAt = SystemClock.uptimeMillis();
         accX += dx;
         accY += dy;
         h.removeCallbacks(mouseIdle);
-        h.postDelayed(mouseIdle, MOUSE_IDLE_MS);
+        h.removeCallbacks(mouseIdle);
+        h.postDelayed(mouseIdle, MOUSE_IDLE_MS);   // 每次 flush 重置空闲计时
         if (!flushQueued) {
             flushQueued = true;
             h.postDelayed(mouseFlush, 33);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
