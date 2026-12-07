@@ -497,9 +497,15 @@ public class Injector {
                 @Override public void onCancelled(GestureDescription d) {
                     if (my != seq) {
                         Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略 · 当前在按=" + heldDump());
+                        if (MapService.I != null) {
+                            try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
+                        }
                         return;
                     }
                     Diag.add("手势被取消[" + tag + "] #" + my + " 强制重建 · 在按=" + heldDump());
+                    if (MapService.I != null) {
+                        try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
+                    }
                     h.post(resync);
                 }
             }, h);

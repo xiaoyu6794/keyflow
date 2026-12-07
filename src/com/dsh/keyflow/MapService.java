@@ -54,6 +54,8 @@ public class MapService extends AccessibilityService {
     private String lastDirSig = "";
     /** 方向键“物理按下”状态与代号，和手势代际解耦。 */
     private final boolean[] dirPhys = new boolean[5];
+    /** 每个方向按下时记下的真实键码，抬起时用它打日志/登记，0 表示没按。 */
+    private final int[] pressedKeys = new int[5];
     private int dirGen = 0;
     private long joyStuckAt = 0;
     private static final String[] DIR_NAME = {"", "上", "下", "左", "右"};
@@ -110,9 +112,39 @@ public class MapService extends AccessibilityService {
     private long lastGhostLogAt = 0;
 
     /** 守卫：屏幕上还按着、但按键早就抬起的触点，每 250ms 补一次松开。 */
+    /** 旧代手势被取消时调用：方向真值和 pressedKeys 对账，该松的立刻登记。 */
+    public void onGestureCancelled() {
+        boolean released = false;
+        for (int d = 1; d <= 4; d++) {
+            int k = pressedKeys[d];
+            if (!dirPhys[d]) continue;
+            if (k != 0 && keyDown.containsKey(k)) continue;   // 真的还按着
+            dirPhys[d] = false;
+            pressedKeys[d] = 0;
+            dirGen++;
+            Diag.add("释放 " + DIR_NAME[d] + "(键" + k + ") refcount 1→0 gen=" + dirGen);
+            released = true;
+        }
+        if (released && joyDown && !anyDirKeyPressed() && !anyDirKeyDown()) {
+            joyDown = false;
+            zeroPending = false;
+            h.removeCallbacks(zeroRelease);
+            Diag.add("取消后方向已空，补松摇杆 gen=" + dirGen);
+            if (inj != null) { inj.release(JOY_ID); inj.forceRelease(JOY_ID); }
+            inj.clearPivot();
+            lastJoyX = Integer.MIN_VALUE;
+        }
+    }
+
     /** 看门狗：方向键全抬起，但摇杆还记着按下超过 200ms → 强制回中松开。 */
+    /** 是否还有方向键物理按着（左右/上下同时按也算按着，绝不能被看门狗误杀）。 */
+    private boolean anyDirKeyPressed() {
+        for (int d = 1; d <= 4; d++) if (pressedKeys[d] != 0) return true;
+        return false;
+    }
+
     private void checkJoyStuck() {
-        if (!joyDown || anyDirKeyDown()) { joyStuckAt = 0; return; }
+        if (!joyDown || anyDirKeyPressed() || anyDirKeyDown()) { joyStuckAt = 0; return; }
         long now = SystemClock.uptimeMillis();
         if (joyStuckAt == 0) { joyStuckAt = now; return; }
         if (now - joyStuckAt < 200) return;
@@ -1001,8 +1033,14 @@ public class MapService extends AccessibilityService {
             if (on != dirPhys[d]) {
                 dirPhys[d] = on;
                 dirGen++;
-                Diag.add((on ? "keyDown " : "keyUp ") + DIR_NAME[d]
-                        + " gen=" + dirGen + " 键=" + (m == null ? "-" : String.valueOf(m.keyCode)));
+                if (on) {
+                    pressedKeys[d] = m.keyCode;
+                    Diag.add("keyDown " + DIR_NAME[d] + " gen=" + dirGen + " 键=" + m.keyCode);
+                } else {
+                    int k = pressedKeys[d];
+                    pressedKeys[d] = 0;
+                    Diag.add("keyUp " + DIR_NAME[d] + " gen=" + dirGen + " 键=" + k);
+                }
             }
         }
         MapItem up = dirPhys[1] ? usable(arr[1]) : null;
