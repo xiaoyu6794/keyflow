@@ -2516,12 +2516,19 @@ public class OverlayService extends Service {
         final FrameLayout root = new FrameLayout(this);
         root.addView(rv, new FrameLayout.LayoutParams(-1, -1));
 
+        // 底部调节框：小一号，宽度约为屏幕的 1/5，居中
+        int barW = Math.min(sw - dp(24), Math.max(dp(168), (sw - dp(24)) / 5));
+
+        final TextView hint = label("拖动屏幕选圆心", 10, 0xFFC9C6DC, true);
+        hint.setSingleLine(true);
+        hint.setGravity(Gravity.CENTER);
+
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
-        bar.setBackground(round(0xE6151520, 20, 0x33FFFFFF, 0));
-        bar.setPadding(dp(14), dp(10), dp(14), dp(8));
+        bar.setBackground(round(0xE6151520, 14, 0x33FFFFFF, 0));
+        bar.setPadding(dp(9), dp(5), dp(9), dp(5));
 
-        final TextView tip = label("", 11.5f, 0xFFE4E1F2, true);
+        final TextView tip = label("", 10.5f, 0xFFE4E1F2, true);
         tip.setSingleLine(true);
         bar.addView(tip);
 
@@ -2541,23 +2548,22 @@ public class OverlayService extends Service {
             @Override public void onStartTrackingTouch(android.widget.SeekBar b) {}
             @Override public void onStopTrackingTouch(android.widget.SeekBar b) {}
         });
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0, dp(44), 1);
-        sbLp.leftMargin = dp(2);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0, dp(28), 1);
         row.addView(sb, sbLp);
 
-        TextView cancel = label("✕", 15, 0xFFE4E1F2, true);
+        TextView cancel = label("✕", 11, 0xFFE4E1F2, true);
         cancel.setGravity(Gravity.CENTER);
-        cancel.setBackground(round(0x24FFFFFF, 18, 0, 0));
+        cancel.setBackground(round(0x24FFFFFF, 13, 0, 0));
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { closeRange(); refreshMarkers(); }
         });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(36), dp(34));
-        clp.leftMargin = dp(4);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(24), dp(24));
+        clp.leftMargin = dp(3);
         row.addView(cancel, clp);
 
-        TextView save = label("✓", 17, 0xFFFFFFFF, true);
+        TextView save = label("✓", 12, 0xFFFFFFFF, true);
         save.setGravity(Gravity.CENTER);
-        save.setBackground(Ui.accentGrad(this, 18));
+        save.setBackground(Ui.accentGrad(this, 13));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int pct = rv.pct;
@@ -2572,22 +2578,30 @@ public class OverlayService extends Service {
                 Diag.add("鼠标范围保存 " + pct + "% " + x + "," + y);
             }
         });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(42), dp(34));
-        slp.leftMargin = dp(6);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(28), dp(24));
+        slp.leftMargin = dp(4);
         row.addView(save, slp);
 
         bar.addView(row);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.addView(hint, new LinearLayout.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(barW, -2);
+        barLp.topMargin = dp(4);
+        box.addView(bar, barLp);
 
         FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         blp.leftMargin = dp(12);
         blp.rightMargin = dp(12);
         blp.bottomMargin = dp(14);
-        root.addView(bar, blp);
+        root.addView(box, blp);
 
         rv.setListener(new RangeView.Listener() {
-            @Override public void onChanged() { updateRangeTip(tip, rv); }
+            @Override public void onChanged() { updateRangeTip(tip, hint, rv); }
         });
-        updateRangeTip(tip, rv);
+        updateRangeTip(tip, hint, rv);
 
         rangeRoot = root;
         rangeLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -2603,26 +2617,34 @@ public class OverlayService extends Service {
             return;
         }
         h.post(new Runnable() {
-            @Override public void run() { updateRangeTip(tip, rv); }
+            @Override public void run() { updateRangeTip(tip, hint, rv); }
         });
         Diag.add("开始定位鼠标范围 pct=" + rv.pct);
     }
 
-    private void updateRangeTip(TextView tip, RangeView rv) {
+    private void updateRangeTip(TextView tip, TextView hint, RangeView rv) {
         if (tip == null || rv == null) return;
         int n = rangeConflicts(rv);
         rv.setWarn(n > 0);
         if (rv.pct <= 0) {
-            tip.setText("范围已关闭 · 拖动屏幕选圆心，滑杆往右打开");
+            tip.setText("已关闭");
             tip.setTextColor(0xFFC9C6DC);
+            if (hint != null) {
+                hint.setText("拖动屏幕选圆心");
+                hint.setTextColor(0xFFC9C6DC);
+            }
             return;
         }
-        if (n > 0) {
-            tip.setText("⚠ 圈内还有 " + n + " 个键位，鼠标划过去可能互相干扰");
-            tip.setTextColor(0xFFFF7A7A);
-        } else {
-            tip.setText("半径 " + rv.pct + "% · 拖动屏幕选圆心 · 圈内没有键位");
-            tip.setTextColor(0xFFE4E1F2);
+        tip.setText("半径 " + rv.pct + "%");
+        tip.setTextColor(0xFFE4E1F2);
+        if (hint != null) {
+            if (n > 0) {
+                hint.setText("⚠ 圈内有 " + n + " 个键位，可能互相干扰");
+                hint.setTextColor(0xFFFF7A7A);
+            } else {
+                hint.setText("拖动屏幕选圆心 · 圈内没有键位");
+                hint.setTextColor(0xFFC9C6DC);
+            }
         }
     }
 

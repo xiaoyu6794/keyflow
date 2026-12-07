@@ -875,6 +875,8 @@ public class MapService extends AccessibilityService {
     private static final int MOUSE_IDLE_MS = 250;
     /** 最后一次真实鼠标事件时刻：idle 判定用它，不看 accX/accY（flush 后清零是正常的）。 */
     private long lastMouseEventAt = 0;
+    /** 越界绕行的日志节流（绕行会连续发生，别把日志刷爆）。 */
+    private long lastWrapLog = 0;
 
     /** 鼠标停下后松开手指：让游戏收到一次完整的「按下—移动—抬起」。 */
     private final Runnable mouseIdle = new Runnable() {
@@ -947,9 +949,19 @@ public class MapService extends AccessibilityService {
             accY = 0;
             if (dx == 0 && dy == 0) return;
 
-            // 第一次按下：从视野中心滑出这一帧的位移
+            int pct = Cfg.mouseRangePct(MapService.this);
+            int mrad = pct <= 0 ? 0 : Math.min(
+                    MapService.this.getResources().getDisplayMetrics().widthPixels,
+                    MapService.this.getResources().getDisplayMetrics().heightPixels) * pct / 100;
+
+            // 第一次按下：从视野中心滑出这一帧的位移（一出手就超出圆圈就收回来）
             if (!mouseHeld) {
                 int tx = cx + dx, ty = cy + dy;
+                if (mrad > 0) {
+                    int[] c = clampInCircle(cx, cy, tx, ty, mrad);
+                    tx = c[0];
+                    ty = c[1];
+                }
                 if (inj.holdPath(MOUSE_ID, cx, cy, tx, ty, 18)) {
                     mouseHeld = true;
                     mouseX = tx;
@@ -961,20 +973,26 @@ public class MapService extends AccessibilityService {
             // 手指一直保持按住，每帧只往前推这一帧的位移；游戏按帧采样也不会漏
             int tx = mouseX + dx;
             int ty = mouseY + dy;
-            int pct = Cfg.mouseRangePct(MapService.this);
-            int mrad = pct <= 0 ? 0 : Math.min(
-                    MapService.this.getResources().getDisplayMetrics().widthPixels,
-                    MapService.this.getResources().getDisplayMetrics().heightPixels) * pct / 100;
-            if (mrad > 0 && Math.hypot(tx - cx, ty - cy) > mrad) {
-                // 超出圆形范围：在新位置重新按下，中间不产生位移。
-                // 以前是把手指直接拖到对面，那一帧位移等于横跨整个圆，画面就会抽搐。
-                int nx = (int) Math.round(2.0 * cx - tx);
-                int ny = (int) Math.round(2.0 * cy - ty);
-                Diag.add("视角越界，对面重按 " + nx + "," + ny);
-                inj.rebase(MOUSE_ID, nx, ny);
-                mouseX = nx;
-                mouseY = ny;
-                return;
+            if (mrad > 0) {
+                float vx = tx - cx, vy = ty - cy;
+                float dist = (float) Math.hypot(vx, vy);
+                if (dist > mrad) {
+                    // 越过圆边：绕到对面圆边上重新按下。
+                    // 1) 不能拖过去（那一帧的位移就是一次大转角）；2) 落点必须还在圆内，
+                    //    以前用中心对称（2cx-x）落点距离不变、仍在圆外，于是每帧都在绕，手指满屏乱跳。
+                    float ux = vx / dist, uy = vy / dist;
+                    int nx = Math.round(cx - ux * mrad * 0.92f);
+                    int ny = Math.round(cy - uy * mrad * 0.92f);
+                    inj.rebase(MOUSE_ID, nx, ny);
+                    mouseX = nx;
+                    mouseY = ny;
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastWrapLog > 200) {
+                        lastWrapLog = now;
+                        Diag.add("视角越界，绕到对面 " + nx + "," + ny);
+                    }
+                    return;
+                }
             }
             int radius = (int) (Math.min(getResources().getDisplayMetrics().widthPixels,
                     getResources().getDisplayMetrics().heightPixels) * 0.45f);
@@ -995,6 +1013,15 @@ public class MapService extends AccessibilityService {
             mouseY = ty;
         }
     };
+
+    /** 把 (x,y) 收进以 (cx,cy) 为圆心、r 为半径的圆里（留一点余量，别贴着边）。 */
+    private int[] clampInCircle(int cx, int cy, int x, int y, int r) {
+        float vx = x - cx, vy = y - cy;
+        float d = (float) Math.hypot(vx, vy);
+        if (d <= r || d < 0.001f) return new int[]{x, y};
+        float s = (r * 0.92f) / d;
+        return new int[]{Math.round(cx + vx * s), Math.round(cy + vy * s)};
+    }
 
     /** 鼠标移动 -> 视角转动：按住一根手指连续滑动，停下约 110ms 才松开。 */
     public void mousePan(float dx, float dy) {
