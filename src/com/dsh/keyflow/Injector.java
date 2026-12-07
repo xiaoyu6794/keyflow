@@ -520,6 +520,11 @@ public class Injector {
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
         try {
             for (Press p0 : desired.values()) {
+                // held 里还有、但 lastDesired 里没有 = 用户已松手但那次释放没发出去：不再下发它
+                if (!lastDesired.isEmpty() && !lastDesired.containsKey(p0.id)) {
+                    Diag.add("补释放孤儿手指 " + p0.id + "（held 有、lastDesired 无）");
+                    continue;
+                }
                 Press lp = lastDesired.get(p0.id);
                 Press p = p0;
                 Press old = held.get(p0.id);
