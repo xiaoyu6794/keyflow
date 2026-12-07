@@ -81,7 +81,7 @@ public class MapService extends AccessibilityService {
             lastJoyX = Integer.MIN_VALUE;
         }
     };
-    private static final int JOY_TOUCH_ID = -2;
+    private static final int JOY_TOUCH_ID = -3;   // 触摸摇杆触点，必须和 MOUSE_ID(-2) 分开
     public volatile boolean joyTouching = false;
     private final MapItem[] dirItems = new MapItem[5];
     private final MapItem[] vDirItems = new MapItem[5];
@@ -302,11 +302,27 @@ public class MapService extends AccessibilityService {
         }
     };
 
+    /** 版本变了就重置注入状态，避免沿用旧版本的触点（不依赖系统重启服务）。 */
+    private void checkUpgrade() {
+        try {
+            int cur = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            int old = Cfg.sp(this).getInt("last_version_code", 0);
+            if (old != cur) {
+                Cfg.setInt(this, "last_version_code", cur);
+                if (inj != null) inj.hardReset();
+                Diag.add("版本变化 " + old + "->" + cur + "，已重置注入状态");
+            }
+        } catch (Throwable t) {
+            Diag.add("版本检查失败 " + t);
+        }
+    }
+
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         I = this;
         Diag.service = "已连接";
-        Diag.add("触点分离 JOY_ID=-1 MOUSE_ID=-2 已生效");
+        Diag.add("触点分离 JOY_ID=-1 MOUSE_ID=-2 触摸摇杆=-3 已生效");
+        checkUpgrade();
         Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
                 + " 重建=" + Cfg.rebuildMs(this) + "ms");
         inj = new Injector(this);

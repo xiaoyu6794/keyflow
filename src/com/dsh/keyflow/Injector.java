@@ -93,6 +93,17 @@ public class Injector {
 
     public Injector(AccessibilityService s) { svc = s; }
 
+    /** 版本升级/异常后重置：清空所有注入状态，笔画标记为失效。 */
+    public synchronized void hardReset() {
+        held.clear();
+        lastDesired.clear();
+        strokesValid = false;
+        gestureDone = true;
+        h.removeCallbacks(renew);
+        h.removeCallbacks(keepAlive);
+        Diag.add("注入状态已重置");
+    }
+
     /** 摇杆圆心：重建手势时从这里重新滑出去，游戏才会收到位移。 */
     public synchronized void setPivot(int x, int y) { pivotX = x; pivotY = y; }
 
