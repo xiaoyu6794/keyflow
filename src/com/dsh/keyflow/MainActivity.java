@@ -147,6 +147,8 @@ public class MainActivity extends Activity {
 
         NavBar bar = new NavBar(this);
         navBox = bar;
+        bar.setClipChildren(false);      // 滑块按下会放大，超出部分要能画出来
+        bar.setClipToPadding(false);
         bar.setBackground(Ui.glass(this, 24));
         bar.setElevation(Ui.dp(this, 10));
         navThumb = new View(this);
@@ -211,6 +213,7 @@ public class MainActivity extends Activity {
         scrim.setBackground(sg);
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 44), Gravity.BOTTOM);
         root.addView(scrim, slp);
+        root.setClipChildren(false);
         root.addView(navBox, nlp);
         return root;
     }
