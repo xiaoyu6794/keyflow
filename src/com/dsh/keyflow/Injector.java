@@ -391,7 +391,7 @@ public class Injector {
         if (held.isEmpty()) { lastDesired.clear(); return; }
         int orphans = 0;
         for (Integer id : held.keySet()) if (!lastDesired.containsKey(id)) orphans++;
-        Diag.add("全部松开 " + held.size() + " 根（其中孤儿 " + orphans + " 根）");
+        Diag.add("全部松开 " + held.size() + " 根（其中孤儿 " + orphans + " 根）ids=" + heldDump());
         lastDesired.clear();
         if (!strokesValid) {
             Diag.add("笔画已失效（指针已被系统抬起），只清状态不发松开手势");

@@ -256,7 +256,7 @@ public class MapService extends AccessibilityService {
                 }
                 continue;
             }
-            if (id == JOY_ID) {
+            if (id == MOUSE_ID) {
                 if (!mouseHeld) in.release(id);   // 鼠标视角手指，只有不转视角时才收
                 continue;
             }
@@ -306,6 +306,7 @@ public class MapService extends AccessibilityService {
         super.onServiceConnected();
         I = this;
         Diag.service = "已连接";
+        Diag.add("触点分离 JOY_ID=-1 MOUSE_ID=-2 已生效");
         Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
                 + " 重建=" + Cfg.rebuildMs(this) + "ms");
         inj = new Injector(this);
