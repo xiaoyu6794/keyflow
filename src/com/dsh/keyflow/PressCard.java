@@ -17,6 +17,8 @@ public class PressCard extends LinearLayout {
 
     public PressCard(Context c) {
         super(c);
+        // 原来 Ui.card 用的是 col(c)（VERTICAL），这里必须保持一致，否则整张卡会横排、排版全乱
+        setOrientation(LinearLayout.VERTICAL);
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
     }
 

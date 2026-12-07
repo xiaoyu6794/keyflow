@@ -932,10 +932,14 @@ public class MapService extends AccessibilityService {
                 }
                 return;
             }
-            int cx = v.positioned() ? v.x + Cfg.offsetX(MapService.this) + v.ox
-                    : getResources().getDisplayMetrics().widthPixels / 2;
-            int cy = v.positioned() ? v.y + Cfg.offsetY(MapService.this) + v.oy
-                    : getResources().getDisplayMetrics().heightPixels / 2;
+            // 圆心：优先用「鼠标移动范围」里定位过的圆心，没定位过就退回视野键位 / 屏幕中心
+            int mcx = Cfg.mouseCx(MapService.this), mcy = Cfg.mouseCy(MapService.this);
+            int cx = mcx >= 0 ? mcx
+                    : (v.positioned() ? v.x + Cfg.offsetX(MapService.this) + v.ox
+                    : getResources().getDisplayMetrics().widthPixels / 2);
+            int cy = mcy >= 0 ? mcy
+                    : (v.positioned() ? v.y + Cfg.offsetY(MapService.this) + v.oy
+                    : getResources().getDisplayMetrics().heightPixels / 2);
             float k = Math.max(0.2f, v.vsens / 100f);
             int dx = (int) Math.max(-260, Math.min(260, accX * k * 2.2f));
             int dy = (int) Math.max(-260, Math.min(260, accY * k * 2.2f));
@@ -962,10 +966,15 @@ public class MapService extends AccessibilityService {
                     MapService.this.getResources().getDisplayMetrics().widthPixels,
                     MapService.this.getResources().getDisplayMetrics().heightPixels) * pct / 100;
             if (mrad > 0 && Math.hypot(tx - cx, ty - cy) > mrad) {
-                // 超出圆形范围：直接绕到对面继续滑动，避免手指跑到摇杆区
-                tx = (int) (2 * cx - tx);
-                ty = (int) (2 * cy - ty);
-                Diag.add("视角越界，绕到对面 " + tx + "," + ty);
+                // 超出圆形范围：在新位置重新按下，中间不产生位移。
+                // 以前是把手指直接拖到对面，那一帧位移等于横跨整个圆，画面就会抽搐。
+                int nx = (int) Math.round(2.0 * cx - tx);
+                int ny = (int) Math.round(2.0 * cy - ty);
+                Diag.add("视角越界，对面重按 " + nx + "," + ny);
+                inj.rebase(MOUSE_ID, nx, ny);
+                mouseX = nx;
+                mouseY = ny;
+                return;
             }
             int radius = (int) (Math.min(getResources().getDisplayMetrics().widthPixels,
                     getResources().getDisplayMetrics().heightPixels) * 0.45f);

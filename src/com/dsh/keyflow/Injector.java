@@ -310,6 +310,23 @@ public class Injector {
     }
 
 
+    /**
+     * 视角越界绕行：在 (x, y) 重新按下这根手指，中间不产生位移。
+     * 直接用 move 从旧位置滑到对面，那一帧的位移等于横跨整个圆，画面会抽搐。
+     */
+    public synchronized void rebase(final int id, final int x, final int y) {
+        Press cur = held.get(id);
+        if (cur == null) {
+            hold(id, x, y);
+            return;
+        }
+        if (cur.x == x && cur.y == y && strokesValid) return;
+        LinkedHashMap<Integer, Press> want = new LinkedHashMap<>(held);
+        want.put(id, new Press(id, x, y));
+        lastDesired.put(id, new Press(id, x, y));
+        apply(want, "越界重按", false);
+    }
+
     /** 沿一串点滑动一根按住的手指；用于方向键摇杆的圆弧转向。 */
     public synchronized void movePath(final int id, final int[] xs, final int[] ys, int ms) {
         Press p = held.get(id);

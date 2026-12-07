@@ -28,6 +28,9 @@ public final class Cfg {
 
     /** 鼠标视角的圆形活动范围：屏幕短边的百分比，0 = 不限。 */
     public static int mouseRangePct(Context c) { return clamp(sp(c).getInt("mouse_range_pct", 0), 0, 45); }
+    /** 鼠标视角圆圈的圆心（屏幕像素）；-1 = 没定位过，用视野键位/屏幕中心。 */
+    public static int mouseCx(Context c) { return sp(c).getInt("mouse_cx", -1); }
+    public static int mouseCy(Context c) { return sp(c).getInt("mouse_cy", -1); }
 
     // ---- 卡键策略 ----
     public static boolean scanOn(Context c) { return sp(c).getBoolean("st_scan", true); }

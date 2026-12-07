@@ -60,6 +60,9 @@ public class OverlayService extends Service {
     private View cross;
     private WindowManager.LayoutParams crossLp;
     private CrossView crossView;
+    private View rangeRoot;
+    private WindowManager.LayoutParams rangeLp;
+    private RangeView rangeView;
     private View capture;
     private WindowManager.LayoutParams capLp;
     private View sheet;
@@ -77,7 +80,7 @@ public class OverlayService extends Service {
         @Override public void run() {
             if (bubble == null || !Cfg.idleDimOn(OverlayService.this)) return;
             // 面板 / 定位 / 抓键 / 多键录制打开时先别变淡，等它们收起来再说
-            if (panel != null || cross != null || capture != null
+            if (panel != null || cross != null || rangeRoot != null || capture != null
                     || sheet != null || multi != null) {
                 h.postDelayed(this, idleMs());
                 return;
@@ -198,6 +201,7 @@ public class OverlayService extends Service {
         remove(bubble); bubble = null;
         remove(panel); panel = null;
         remove(cross); cross = null;
+        remove(rangeRoot); rangeRoot = null; rangeView = null;
         remove(capture); capture = null;
         remove(sheet); sheet = null;
         clearJoysticks();
@@ -218,6 +222,7 @@ public class OverlayService extends Service {
         }
         refreshAll();
         if (crossView != null) crossView.clampIn();
+        if (rangeView != null) rangeView.clampIn();
     }
 
     // ---------- 基础 ----------
@@ -596,8 +601,8 @@ public class OverlayService extends Service {
                 }
             });
             card.addView(actionRow("◎", "鼠标移动范围",
-                    "确定鼠标的移动范围，防止与摇杆等操作相互作用", new View.OnClickListener() {
-                @Override public void onClick(View v) { showMouseRangeSheet(); }
+                    "在屏幕上圈出鼠标能活动的范围，和按键重叠会变红", new View.OnClickListener() {
+                @Override public void onClick(View v) { startMouseRangePos(); }
             }));
         }
 
@@ -1285,7 +1290,7 @@ public class OverlayService extends Service {
             h.post(new Runnable() { @Override public void run() { refreshMarkers(); } });
             return;
         }
-        if (!Cfg.showMarkers(this) || cross != null) {
+        if (!Cfg.showMarkers(this) || cross != null || rangeRoot != null) {
             clearMarkers();
             return;
         }
@@ -2474,33 +2479,180 @@ public class OverlayService extends Service {
         showPanelSheet(card);
     }
 
-    /** 三级页面：和悬浮面板一样的大小、一样的位置（贴着悬浮球），内容超长可滚动。 */
-    /** 鼠标视角活动范围：0 关闭，10~45 表示屏幕短边的百分比。 */
-    private void showMouseRangeSheet() {
-        final LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(16), dp(18), dp(14));
-        card.setBackground(Ui.round(0xFFFFFFFF, 20, this, 0, 0));
-        card.addView(label("鼠标移动范围", 16, 0xFF17171C, true));
-        card.addView(label("屏幕短边的百分比；超出圆形就把手指绕到对面继续滑", 10, 0xFF8A8A98, false));
-        final int cur = Cfg.mouseRangePct(this);
-        final TextView val = label(cur == 0 ? "关闭" : cur + "%", 13, Ui.ACCENT, true);
-        val.setPadding(0, dp(10), 0, 0);
-        card.addView(val);
-        android.widget.SeekBar sb = Ui.slider(this);
+    // ---------- 鼠标视角范围定位 ----------
+
+    /** 没定位过圆心时：优先用视野滑动键位的位置，再不行用屏幕中心。 */
+    private int[] defaultMouseCenter() {
+        String fg = MapService.fgStatic();
+        boolean all = fg == null || fg.length() == 0 || fg.equals(getPackageName());
+        int offX = Cfg.offsetX(this), offY = Cfg.offsetY(this);
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind != MapItem.KIND_VIEW || !m.positioned()) continue;
+            if (!all && !Cfg.active(m, this, fg)) continue;
+            return new int[]{m.x + offX + m.ox, m.y + offY + m.oy};
+        }
+        return new int[]{sw / 2, sh / 2};
+    }
+
+    /** 和定位键位一样：拖动屏幕选圆心，底部滑杆调半径，勾保存、叉取消。 */
+    private void startMouseRangePos() {
+        closePanel();
+        closeCross();
+        closeRange();
+        clearMarkers();
+
+        final RangeView rv = new RangeView(this);
+        rangeView = rv;
+        int mcx = Cfg.mouseCx(this), mcy = Cfg.mouseCy(this);
+        if (mcx < 0 || mcy < 0) {
+            int[] c = defaultMouseCenter();
+            mcx = c[0];
+            mcy = c[1];
+        }
+        rv.cx = mcx;
+        rv.cy = mcy;
+        rv.pct = Cfg.mouseRangePct(this);
+
+        final FrameLayout root = new FrameLayout(this);
+        root.addView(rv, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setBackground(round(0xE6151520, 20, 0x33FFFFFF, 0));
+        bar.setPadding(dp(14), dp(10), dp(14), dp(8));
+
+        final TextView tip = label("", 11.5f, 0xFFE4E1F2, true);
+        tip.setSingleLine(true);
+        bar.addView(tip);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+
+        final android.widget.SeekBar sb = Ui.slider(this);
         sb.setMax(45);
-        sb.setProgress(cur);
+        sb.setProgress(rv.pct);
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser) return;
-                Cfg.setInt(OverlayService.this, "mouse_range_pct", progress);
-                val.setText(progress == 0 ? "关闭" : progress + "%");
+            @Override public void onProgressChanged(android.widget.SeekBar b, int progress, boolean fromUser) {
+                rv.setPct(progress);
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
-            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) {}
         });
-        card.addView(sb);
-        showPanelSheet(card);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(0, dp(44), 1);
+        sbLp.leftMargin = dp(2);
+        row.addView(sb, sbLp);
+
+        TextView cancel = label("✕", 15, 0xFFE4E1F2, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(round(0x24FFFFFF, 18, 0, 0));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeRange(); refreshMarkers(); }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(36), dp(34));
+        clp.leftMargin = dp(4);
+        row.addView(cancel, clp);
+
+        TextView save = label("✓", 17, 0xFFFFFFFF, true);
+        save.setGravity(Gravity.CENTER);
+        save.setBackground(Ui.accentGrad(this, 18));
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int pct = rv.pct;
+                int x = rv.screenX(), y = rv.screenY();
+                Cfg.setInt(OverlayService.this, "mouse_range_pct", pct);
+                Cfg.setInt(OverlayService.this, "mouse_cx", x);
+                Cfg.setInt(OverlayService.this, "mouse_cy", y);
+                closeRange();
+                refreshMarkers();
+                Notif.toast(OverlayService.this, pct <= 0 ? "鼠标移动范围已关闭"
+                        : "鼠标范围已保存：" + pct + "% · " + x + "," + y);
+                Diag.add("鼠标范围保存 " + pct + "% " + x + "," + y);
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(42), dp(34));
+        slp.leftMargin = dp(6);
+        row.addView(save, slp);
+
+        bar.addView(row);
+
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        blp.leftMargin = dp(12);
+        blp.rightMargin = dp(12);
+        blp.bottomMargin = dp(14);
+        root.addView(bar, blp);
+
+        rv.setListener(new RangeView.Listener() {
+            @Override public void onChanged() { updateRangeTip(tip, rv); }
+        });
+        updateRangeTip(tip, rv);
+
+        rangeRoot = root;
+        rangeLp = lp(-1, -1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        try {
+            wm.addView(root, rangeLp);
+        } catch (Throwable t) {
+            Diag.add("范围定位添加失败 " + t);
+            rangeRoot = null;
+            rangeView = null;
+            Notif.toast(this, "范围定位打不开");
+            return;
+        }
+        h.post(new Runnable() {
+            @Override public void run() { updateRangeTip(tip, rv); }
+        });
+        Diag.add("开始定位鼠标范围 pct=" + rv.pct);
+    }
+
+    private void updateRangeTip(TextView tip, RangeView rv) {
+        if (tip == null || rv == null) return;
+        int n = rangeConflicts(rv);
+        rv.setWarn(n > 0);
+        if (rv.pct <= 0) {
+            tip.setText("范围已关闭 · 拖动屏幕选圆心，滑杆往右打开");
+            tip.setTextColor(0xFFC9C6DC);
+            return;
+        }
+        if (n > 0) {
+            tip.setText("⚠ 圈内还有 " + n + " 个键位，鼠标划过去可能互相干扰");
+            tip.setTextColor(0xFFFF7A7A);
+        } else {
+            tip.setText("半径 " + rv.pct + "% · 拖动屏幕选圆心 · 圈内没有键位");
+            tip.setTextColor(0xFFE4E1F2);
+        }
+    }
+
+    /** 圆范围内压到了几个键位（只算当前应用、已定位的）。 */
+    private int rangeConflicts(RangeView rv) {
+        int r = rv.radiusPx();
+        if (r <= 0) return 0;
+        int cx = rv.screenX(), cy = rv.screenY();
+        int offX = Cfg.offsetX(this), offY = Cfg.offsetY(this);
+        String fg = MapService.fgStatic();
+        boolean all = fg == null || fg.length() == 0 || fg.equals(getPackageName());
+        int n = 0;
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
+            if (!m.positioned()) continue;
+            if (!all && !Cfg.active(m, this, fg)) continue;
+            float mx = m.x + offX + m.ox;
+            float my = m.y + offY + m.oy;
+            int reach = m.kind == MapItem.KIND_JOY ? Math.max(m.radius, m.padR) : dp(40);
+            if (Math.hypot(mx - cx, my - cy) <= r + reach) n++;
+        }
+        return n;
+    }
+
+    private void closeRange() {
+        if (rangeRoot != null) {
+            remove(rangeRoot);
+            rangeRoot = null;
+        }
+        rangeView = null;
     }
 
     private void showPanelSheet(final LinearLayout card) {
@@ -3065,6 +3217,124 @@ public class OverlayService extends Service {
             canvas.drawCircle(cx, cy, 30 * d, p);
             p.setStyle(Paint.Style.FILL);
             p.setColor(Ui.ACCENT);
+            canvas.drawCircle(cx, cy, 3.5f * d, p);
+        }
+    }
+
+    /** 鼠标视角范围：整屏拖动选圆心，圆环随滑杆变大小；和键位重叠时整圈变红。 */
+    static class RangeView extends View {
+        interface Listener { void onChanged(); }
+
+        float cx, cy;
+        int pct;
+        private boolean warn;
+        private final float d;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private float lastX, lastY;
+        private Listener l;
+
+        RangeView(Context c) {
+            super(c);
+            d = c.getResources().getDisplayMetrics().density;
+            cx = getResources().getDisplayMetrics().widthPixels / 2f;
+            cy = getResources().getDisplayMetrics().heightPixels / 2f;
+        }
+
+        void setListener(Listener x) { l = x; }
+
+        void setPct(int v) {
+            pct = Math.max(0, Math.min(45, v));
+            changed();
+        }
+
+        void setWarn(boolean w) {
+            if (warn != w) {
+                warn = w;
+                invalidate();
+            }
+        }
+
+        int radiusPx() {
+            if (pct <= 0) return 0;
+            return Math.min(getResources().getDisplayMetrics().widthPixels,
+                    getResources().getDisplayMetrics().heightPixels) * pct / 100;
+        }
+
+        int screenX() {
+            int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            return Math.round(cx) + loc[0];
+        }
+
+        int screenY() {
+            int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            return Math.round(cy) + loc[1];
+        }
+
+        private void changed() {
+            invalidate();
+            if (l != null) l.onChanged();
+        }
+
+        void clampIn() {
+            cx = Math.max(8, Math.min(getWidth() - 8, cx));
+            cy = Math.max(8, Math.min(getHeight() - 8, cy));
+            changed();
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastX = e.getRawX();
+                    lastY = e.getRawY();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    cx += e.getRawX() - lastX;
+                    cy += e.getRawY() - lastY;
+                    lastX = e.getRawX();
+                    lastY = e.getRawY();
+                    clampIn();
+                    return true;
+                default:
+                    return true;
+            }
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int w = getWidth(), h = getHeight();
+            canvas.drawColor(0x33000000);
+            int color = warn ? 0xFFFF5A5F : Ui.ACCENT;
+
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1f);
+            p.setColor(0x66518BFF);
+            canvas.drawLine(cx, 0, cx, h, p);
+            canvas.drawLine(0, cy, w, cy, p);
+
+            int r = radiusPx();
+            if (r > 0) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor((color & 0x00FFFFFF) | 0x22000000);
+                canvas.drawCircle(cx, cy, r, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(2f * d);
+                p.setColor(color);
+                canvas.drawCircle(cx, cy, r, p);
+
+                p.setStyle(Paint.Style.FILL);
+                p.setTextSize(11 * d);
+                p.setTextAlign(Paint.Align.CENTER);
+                canvas.drawText(pct + "%" + (warn ? "  有键位重叠" : ""), cx, cy - r - 9 * d, p);
+                p.setTextAlign(Paint.Align.LEFT);
+            }
+
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2f * d);
+            p.setColor(0xCCFFFFFF);
+            canvas.drawCircle(cx, cy, 10 * d, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(color);
             canvas.drawCircle(cx, cy, 3.5f * d, p);
         }
     }
