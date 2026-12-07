@@ -477,6 +477,11 @@ public class Injector {
         if (cleanRebuild(new Runnable() {
             @Override public void run() { holdPath(id, x0, y0, x1, y1, ms); }
         })) return true;
+        Press curHeld = held.get(id);
+        if (curHeld != null) {
+            Diag.add("holdPath 重按已有手指 id=" + id + " 旧(" + curHeld.x + "," + curHeld.y
+                    + ") 新(" + x1 + "," + y1 + ") rebuildMs=" + Cfg.rebuildMs(svc));
+        }
         Press prevWant = lastDesired.get(id);
         if (prevWant == null || prevWant.x != x1 || prevWant.y != y1) {
             lastDesired.put(id, new Press(id, x1, y1));
@@ -492,7 +497,7 @@ public class Injector {
         try {
             for (Press p : held.values()) {
                 if (p.id == id) continue;
-                if (held.containsKey(p.id) && !lastDesired.containsKey(p.id)) {
+                if (!lastDesired.containsKey(p.id)) {   // p 必在 held 里
                     Diag.add("holdPath 跳过孤儿手指 " + p.id);   // 松手残留，别重建回来
                     continue;
                 }
