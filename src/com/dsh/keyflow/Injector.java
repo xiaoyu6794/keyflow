@@ -712,14 +712,14 @@ public class Injector {
                 }
                 @Override public void onCancelled(GestureDescription d) {
                     gestureDone = true;
-                    strokesValid = false;   // 被取消的笔画不能再续接
-                    if (my != seq) {
+                    if (my != seq) {   // 旧代取消：当前笔画来自更新的那次，仍然有效
                         Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略 · 当前在按=" + heldDump());
                         if (MapService.I != null) {
                             try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
                         }
                         return;
                     }
+                    strokesValid = false;   // 只有当前这条被取消，笔画才真的失效
                     Diag.add("手势被取消[" + tag + "] #" + my + " 强制重建 · 在按=" + heldDump());
                     if (MapService.I != null) {
                         try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
