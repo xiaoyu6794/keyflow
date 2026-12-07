@@ -24,6 +24,8 @@ public class Injector {
     private int dispatched = 0;
     /** 上一条手势是否已经结束（结束后才有资格 continueStroke）。 */
     private boolean gestureDone = true;
+    /** 现有 held 里的笔画是否还有效（被取消后失效，必须重按而不是续接）。 */
+    private boolean strokesValid = true;
     /** 长时间没有注入时，原地续接保住已按下的手指（willContinue 的超时时间没有公开保证）。 */
     private final Runnable keepAlive = new Runnable() {
         @Override public void run() {
@@ -396,7 +398,7 @@ public class Injector {
             LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
             for (Press p : held.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                if (gestureDone) {
+                if (gestureDone && strokesValid) {
                     try {
                         q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg), true);
                     } catch (Throwable t) {
@@ -490,7 +492,7 @@ public class Injector {
                 Press q = new Press(p.id, p.x, p.y);
                 Press old = held.get(p.id);
                 boolean same = old != null && old.x == p.x && old.y == p.y;
-                if (same && gestureDone) {
+                if (same && gestureDone && strokesValid) {
                     // 已经按着、位置也没变：原地续接，绝不用 pivot 重算坐标（否则名义续接实际会跳）
                     try {
                         q.stroke = old.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg), true);
@@ -593,6 +595,7 @@ public class Injector {
                 }
                 @Override public void onCancelled(GestureDescription d) {
                     gestureDone = true;
+                    strokesValid = false;   // 被取消的笔画不能再续接
                     if (my != seq) {
                         Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略 · 当前在按=" + heldDump());
                         if (MapService.I != null) {
@@ -616,6 +619,7 @@ public class Injector {
         dispatched++;
         lastDispatchAt = t0;
         if (ok && !why.startsWith("重同步")) resyncCount = 0;   // 正常注入成功就清零风暴计数
+        if (ok) strokesValid = true;                            // 新手势里的笔画是有效的
         h.removeCallbacks(keepAlive);
         if (ok) h.postDelayed(keepAlive, 4000);   // 4 秒没新注入就原地续一次（保守避开续接超时）
         long dt = SystemClock.uptimeMillis() - t0;
