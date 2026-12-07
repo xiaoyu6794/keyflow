@@ -158,7 +158,20 @@ public class MainActivity extends Activity {
         bar.addView(navThumb, tlp);
         // 整条导航自己接管触摸：子项不抢，按住才能拖着走
         bar.touch = new NavBar.Touch() {
-            @Override public boolean on(android.view.MotionEvent e) { return navTouch(e); }
+            @Override public boolean on(android.view.MotionEvent e) {
+                int a = e.getActionMasked();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    bar.animate().cancel();
+                    bar.animate().scaleX(0.94f).scaleY(0.94f).setDuration(90)
+                            .setInterpolator(new android.view.animation.DecelerateInterpolator(1.2f)).start();
+                } else if (a == android.view.MotionEvent.ACTION_UP
+                        || a == android.view.MotionEvent.ACTION_CANCEL) {
+                    bar.animate().cancel();
+                    bar.animate().scaleX(1f).scaleY(1f).setDuration(300)
+                            .setInterpolator(new android.view.animation.OvershootInterpolator(2.6f)).start();
+                }
+                return navTouch(e);
+            }
         };
 
         nav = Ui.row(this);

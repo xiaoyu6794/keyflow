@@ -2399,8 +2399,8 @@ public class OverlayService extends Service {
         card.setClickable(true);
         TextView t = label("新键位 · " + keyName, 18, 0xFF17171C, true);
         String trig = keys.length >= 2
-                ? (combo == 1 ? "顺序按" : "同时按") + " · 选一个模式，然后去游戏里定位"
-                : "选一个模式，然后去游戏里定位";
+                ? (combo == 1 ? "顺序按" : "同时按") + " · 按键功能"
+                : "按键功能";
         TextView s = label(trig, 11.5f, 0xFF8A8A98, false);
         s.setPadding(0, dp(4), 0, dp(12));
         card.addView(t);

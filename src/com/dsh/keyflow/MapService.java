@@ -958,7 +958,7 @@ public class MapService extends AccessibilityService {
             int tx = mouseX + dx;
             int ty = mouseY + dy;
             int radius = (int) (Math.min(getResources().getDisplayMetrics().widthPixels,
-                    getResources().getDisplayMetrics().heightPixels) * 0.30f);
+                    getResources().getDisplayMetrics().heightPixels) * 0.45f);
             if (Math.hypot(tx - cx, ty - cy) > Math.max(120, radius)) {
                 // 走得太远（一直往一个方向甩）：抬起后在中心重新按下，只补这一帧
                 inj.release(MOUSE_ID);
