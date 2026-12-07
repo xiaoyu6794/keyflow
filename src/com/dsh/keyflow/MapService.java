@@ -256,7 +256,7 @@ public class MapService extends AccessibilityService {
                 }
                 continue;
             }
-            if (id == MOUSE_ID) {
+            if (id == JOY_ID) {
                 if (!mouseHeld) in.release(id);   // 鼠标视角手指，只有不转视角时才收
                 continue;
             }
@@ -967,7 +967,7 @@ public class MapService extends AccessibilityService {
         if (dx == 0 && dy == 0) {
             h.removeCallbacks(viewTick);
             if (joyDown) {
-                inj.release(MOUSE_ID);
+                inj.release(JOY_ID);
                 joyDown = false;
             }
             lastJoyX = Integer.MIN_VALUE;
@@ -981,13 +981,13 @@ public class MapService extends AccessibilityService {
             int tx = viewCx + (int) Math.round(viewUx * d);
             int ty = viewCy + (int) Math.round(viewUy * d);
             if (!joyDown) {
-                if (inj.holdPath(MOUSE_ID, viewCx, viewCy, tx, ty, 150)) {
+                if (inj.holdPath(JOY_ID, viewCx, viewCy, tx, ty, 150)) {
                     joyDown = true;
                     lastJoyX = tx;
                     lastJoyY = ty;
                 }
             } else if (tx != lastJoyX || ty != lastJoyY) {
-                inj.move(MOUSE_ID, tx, ty, 120);
+                inj.move(JOY_ID, tx, ty, 120);
                 lastJoyX = tx;
                 lastJoyY = ty;
             }
@@ -997,7 +997,7 @@ public class MapService extends AccessibilityService {
             viewDist = 34f;
             int tx = viewCx + (int) Math.round(viewUx * viewDist);
             int ty = viewCy + (int) Math.round(viewUy * viewDist);
-            if (inj.holdPath(MOUSE_ID, viewCx, viewCy, tx, ty, 40)) {
+            if (inj.holdPath(JOY_ID, viewCx, viewCy, tx, ty, 40)) {
                 joyDown = true;
                 lastJoyX = tx;
                 lastJoyY = ty;
@@ -1075,7 +1075,7 @@ public class MapService extends AccessibilityService {
                 int mx = c0 != null ? c0[0] : joyCx;
                 int my = c0 != null ? c0[1] : joyCy;
                 if (mx != Integer.MIN_VALUE && (lastJoyX != mx || lastJoyY != my)) {
-                    inj.move(MOUSE_ID, mx, my, 40);
+                    inj.move(JOY_ID, mx, my, 40);
                     lastJoyX = mx;
                     lastJoyY = my;
                 }
@@ -1128,7 +1128,7 @@ public class MapService extends AccessibilityService {
             // 所以单个方向键会偶发没反应，而两个键以上因为后面还有一次位移就正常。
             int[] from = startPoint(tx, ty, cx, cy, dx, dy);
             inj.setPivot(cx, cy);
-            if (inj.holdPath(MOUSE_ID, from[0], from[1], tx, ty, 24)) {
+            if (inj.holdPath(JOY_ID, from[0], from[1], tx, ty, 24)) {
                 joyDown = true;
                 joyCx = cx; joyCy = cy;
                 lastJoyX = tx;
@@ -1144,7 +1144,7 @@ public class MapService extends AccessibilityService {
             return;
         }
         if (lastJoyX == Integer.MIN_VALUE) {
-            inj.move(MOUSE_ID, tx, ty, 30);
+            inj.move(JOY_ID, tx, ty, 30);
             lastJoyX = tx;
             lastJoyY = ty;
             return;
@@ -1158,7 +1158,7 @@ public class MapService extends AccessibilityService {
         while (d < -Math.PI) d += Math.PI * 2;
 
         if (Math.abs(d) < 0.03 || Math.abs(d) > Math.toRadians(140)) {
-            inj.move(MOUSE_ID, tx, ty, Math.abs(d) > Math.toRadians(140) ? 70 : 30);
+            inj.move(JOY_ID, tx, ty, Math.abs(d) > Math.toRadians(140) ? 70 : 30);
             lastJoyX = tx;
             lastJoyY = ty;
             return;
@@ -1420,7 +1420,7 @@ public class MapService extends AccessibilityService {
     public void joyDown(int x, int y) {
         if (inj == null) return;
         if (joyDown) {
-            inj.release(MOUSE_ID);
+            inj.release(JOY_ID);
             joyDown = false;
         }
         for (int i = 1; i < dirItems.length; i++) dirItems[i] = null;
