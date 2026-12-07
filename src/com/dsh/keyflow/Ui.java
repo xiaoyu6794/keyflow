@@ -156,10 +156,24 @@ public final class Ui {
     }
 
     public static LinearLayout card(Context c) {
-        LinearLayout v = col(c);
+        LinearLayout v = new PressCard(c);
         v.setBackground(glass(c, 22));
         v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
         return v;
+    }
+
+    /** 卡片按下：缩到 0.96，和底部导航同一套手感。 */
+    public static void pressDown(View v) {
+        v.animate().cancel();
+        v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(120)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    /** 卡片松开：回弹到原大小，带一点过冲弹性。 */
+    public static void pressUp(View v) {
+        v.animate().cancel();
+        v.animate().scaleX(1f).scaleY(1f).setDuration(340)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(2.8f)).start();
     }
 
     public static void pad(View v, int l, int t, int r, int b) {

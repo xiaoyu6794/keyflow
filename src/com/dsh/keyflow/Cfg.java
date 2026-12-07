@@ -42,6 +42,8 @@ public final class Cfg {
     public static boolean debounceOn(Context c) { return sp(c).getBoolean("st_db", true); }
     public static int debounceMs(Context c) { return clamp(sp(c).getInt("st_db_ms", 40), 0, 300); }
     public static int holdStyle(Context c) { return sp(c).getInt("hold_style", 0); }
+    /** 卡片动画：0=无，1=Q弹（默认）。 */
+    public static int cardAnim(Context c) { return clamp(sp(c).getInt("card_anim", 1), 0, 1); }
     public static int offsetX(Context c) { return sp(c).getInt("off_x", 0); }
     public static int offsetY(Context c) { return sp(c).getInt("off_y", 0); }
     public static boolean showMarkers(Context c) { return sp(c).getBoolean("markers", true); }

@@ -1,0 +1,52 @@
+package com.dsh.keyflow;
+
+import android.content.Context;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
+import android.widget.LinearLayout;
+
+/**
+ * 卡片容器：按下整张缩一下，松手回弹。
+ * 缩放挂在 dispatchTouchEvent 上，所以合并卡片（无障碍/悬浮窗/通知三行）点任一整张卡缩；
+ * 独立卡片（应用列表里的每个应用）各缩各的。开关在 设置 → 外观 → 卡片动画。
+ */
+public class PressCard extends LinearLayout {
+    private boolean down;
+    private float x0, y0;
+    private final int slop;
+
+    public PressCard(Context c) {
+        super(c);
+        slop = ViewConfiguration.get(c).getScaledTouchSlop();
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (Cfg.cardAnim(getContext()) == 1) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    down = true;
+                    x0 = ev.getX();
+                    y0 = ev.getY();
+                    Ui.pressDown(this);
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    // 拖动或滚动不算点击，立刻回弹，别拖着缩小的卡片走
+                    if (down && (Math.abs(ev.getX() - x0) > slop || Math.abs(ev.getY() - y0) > slop)) {
+                        down = false;
+                        Ui.pressUp(this);
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (down) {
+                        down = false;
+                        Ui.pressUp(this);
+                    }
+                    break;
+                default:
+                    break;
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+}

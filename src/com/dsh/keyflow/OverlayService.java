@@ -541,20 +541,6 @@ public class OverlayService extends Service {
 
         final MapItem viewItem = findViewItem();
         final boolean mouseMode = viewItem != null && viewItem.vinput == 1;
-        if (scoped && viewItem != null) {
-            final boolean mouse = viewItem.vinput == 1;
-            card.addView(actionRow("⇄", "滑动模式：" + (mouse ? "鼠标滑动" : "键盘滑动"),
-                    "点一下切换键盘 / 鼠标", new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    viewItem.vinput = viewItem.vinput == 1 ? 0 : 1;
-                    Cfg.upsert(OverlayService.this, viewItem);
-                    if (MapService.I != null) MapService.I.reload();
-                    openPanel();
-                    Notif.toast(OverlayService.this,
-                            viewItem.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
-                }
-            }));
-        }
 
         final Switch swView = new Switch(this);
         Ui.tintSwitch(swView);
@@ -574,6 +560,21 @@ public class OverlayService extends Service {
             }
         });
         card.addView(swRow);
+
+        if (scoped && viewItem != null) {
+            final boolean mouse = viewItem.vinput == 1;
+            card.addView(actionRow("⇄", "滑动模式：" + (mouse ? "鼠标滑动" : "键盘滑动"),
+                    "点一下切换键盘 / 鼠标", new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    viewItem.vinput = viewItem.vinput == 1 ? 0 : 1;
+                    Cfg.upsert(OverlayService.this, viewItem);
+                    if (MapService.I != null) MapService.I.reload();
+                    openPanel();
+                    Notif.toast(OverlayService.this,
+                            viewItem.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
+                }
+            }));
+        }
 
         if (scoped && mouseMode) {
             card.addView(actionRow("▣", mouseCaptured ? "取消接管" : "接管鼠标",

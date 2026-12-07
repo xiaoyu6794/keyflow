@@ -1113,6 +1113,42 @@ public class MainActivity extends Activity {
         });
         look.addView(animRow);
         look.addView(divider());
+        LinearLayout caRow = Ui.row(this);
+        caRow.setPadding(0, Ui.dp(this, 12), 0, 0);
+        LinearLayout caCol = Ui.col(this);
+        caCol.addView(Ui.text(this, "卡片动画", 13.5f, Ui.INK, true));
+        TextView cas = Ui.text(this, "点击卡片按钮时的动画效果", 10, Ui.FAINT, false);
+        cas.setPadding(0, Ui.dp(this, 2), 0, 0);
+        caCol.addView(cas);
+        caRow.addView(caCol, new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView caNone = cardAnimChip("无", Cfg.cardAnim(this) == 0);
+        final TextView caQ = cardAnimChip("Q弹", Cfg.cardAnim(this) == 1);
+        LinearLayout.LayoutParams caLp1 = new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 34));
+        caLp1.leftMargin = Ui.dp(this, 8);
+        LinearLayout.LayoutParams caLp2 = new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 34));
+        caLp2.leftMargin = Ui.dp(this, 8);
+        caRow.addView(caNone, caLp1);
+        caRow.addView(caQ, caLp2);
+        caNone.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Cfg.setInt(MainActivity.this, "card_anim", 0);
+                caNone.setTextColor(Color.WHITE);
+                caNone.setBackground(Ui.accentGrad(MainActivity.this, 10));
+                caQ.setTextColor(Ui.SUB);
+                caQ.setBackground(Ui.round(Ui.LAV, 10, MainActivity.this, 0, 0));
+            }
+        });
+        caQ.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Cfg.setInt(MainActivity.this, "card_anim", 1);
+                caQ.setTextColor(Color.WHITE);
+                caQ.setBackground(Ui.accentGrad(MainActivity.this, 10));
+                caNone.setTextColor(Ui.SUB);
+                caNone.setBackground(Ui.round(Ui.LAV, 10, MainActivity.this, 0, 0));
+            }
+        });
+        look.addView(caRow);
+        look.addView(divider());
         LinearLayout crow = Ui.row(this);
         crow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
         LinearLayout ccol = Ui.col(this);
@@ -1434,6 +1470,13 @@ content.addView(look);
     private TextView animChip(String s, boolean on) {
         TextView t = Ui.text(this, s, 12, on ? Ui.ACCENT : Ui.SUB, true);
         t.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
+        return t;
+    }
+
+    private TextView cardAnimChip(String s, boolean on) {
+        TextView t = Ui.text(this, s, 12.5f, on ? Color.WHITE : Ui.SUB, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(on ? Ui.accentGrad(this, 10) : Ui.round(Ui.LAV, 10, this, 0, 0));
         return t;
     }
 
