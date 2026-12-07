@@ -130,8 +130,14 @@ public class Injector {
     }
 
     public synchronized boolean hold(int id, int x, int y) {
+        boolean wasOrphan = held.containsKey(id) && !lastDesired.containsKey(id);
         lastDesired.put(id, new Press(id, x, y));   // 用户重新按下：先登记意图，避免被当孤儿
-        if (held.containsKey(id)) return true;
+        if (held.containsKey(id) && !wasOrphan && strokesValid) {
+            return true;   // 真的还按着、笔画也有效，才认为已经在按
+        }
+        if (held.containsKey(id)) {
+            Diag.add("按已存在但需重按 id=" + id + " 孤儿=" + wasOrphan + " 笔画有效=" + strokesValid);
+        }
         LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>(held);
         desired.put(id, new Press(id, x, y));
         return apply(desired, held.isEmpty() ? "按下" : "加按 " + desired.size() + " 指");
@@ -377,6 +383,12 @@ public class Injector {
         for (Integer id : held.keySet()) if (!lastDesired.containsKey(id)) orphans++;
         Diag.add("全部松开 " + held.size() + " 根（其中孤儿 " + orphans + " 根）");
         lastDesired.clear();
+        if (!strokesValid) {
+            Diag.add("笔画已失效（指针已被系统抬起），只清状态不发松开手势");
+            held.clear();
+            h.removeCallbacks(renew);
+            return;
+        }
         GestureDescription.Builder b = new GestureDescription.Builder();
         boolean ok = false;
         try {
