@@ -22,6 +22,8 @@ public class Injector {
     private final Handler h = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<Integer, Press> held = new LinkedHashMap<>();
     private int dispatched = 0;
+    /** 上一条手势是否已经结束（结束后才有资格 continueStroke）。 */
+    private boolean gestureDone = true;
     private int pivotX = Integer.MIN_VALUE;
     private int pivotY = Integer.MIN_VALUE;
     /** 手势序号：用来区分「被新手势替换」和「被系统丢掉」。 */
@@ -263,7 +265,19 @@ public class Injector {
                 b.addStroke(c);
                 built.put(q.id, n);
             }
-            if (dispatch(b.build(), "转向 " + id + " " + xs[xs.length - 1] + "," + ys[ys.length - 1])) {
+            StringBuilder det = new StringBuilder();
+            int si = 0;
+            for (Press q : held.values()) {
+                det.append(" s").append(si++).append(' ');
+                if (q.id == id) {
+                    det.append("移动(").append(q.x).append(',').append(q.y)
+                            .append("->").append(xs[xs.length - 1]).append(',').append(ys[ys.length - 1]).append(')');
+                } else {
+                    det.append(q.id == PIVOT_ID ? "摇杆" : "手指").append('(')
+                            .append(q.x).append(',').append(q.y).append(")不动");
+                }
+            }
+            if (dispatch(b.build(), "转向 " + id + det)) {
                 held.clear();
                 held.putAll(built);
                 scheduleRenew();
@@ -353,11 +367,19 @@ public class Injector {
             LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
             for (Press p : held.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                q.stroke = stroke(p, start, seg);
+                if (gestureDone) {
+                    try {
+                        q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg), true);
+                    } catch (Throwable t) {
+                        q.stroke = stroke(p, start, seg);
+                    }
+                } else {
+                    q.stroke = stroke(p, start, seg);
+                }
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
-            b.addStroke(new GestureDescription.StrokeDescription(path(x, y), start, ms, false));
+            b.addStroke(new GestureDescription.StrokeDescription(path(x, y), Math.max(0, start), Math.max(1, ms), false));
             if (dispatch(b.build(), "点击+保持")) {
                 Diag.taps++;
                 held.clear();
@@ -436,7 +458,18 @@ public class Injector {
         try {
             for (Press p : desired.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                q.stroke = stroke(p, start, seg);
+                Press old = held.get(p.id);
+                boolean same = old != null && old.x == p.x && old.y == p.y;
+                if (same && gestureDone) {
+                    // 已经按着、位置也没变：原地续接，绝不用 pivot 重算坐标（否则名义续接实际会跳）
+                    try {
+                        q.stroke = old.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg), true);
+                    } catch (Throwable t) {
+                        q.stroke = stroke(p, start, seg);
+                    }
+                } else {
+                    q.stroke = stroke(p, start, seg);
+                }
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
@@ -486,15 +519,18 @@ public class Injector {
         boolean ok;
         final int my = ++seq;
         final String tag = why;
+        gestureDone = false;
         try {
             ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
                 @Override public void onCompleted(GestureDescription d) {
                     long done = SystemClock.uptimeMillis() - t0;
+                    gestureDone = true;
                     Diag.add("完成[" + tag + "] 用时=" + done + "ms #" + my);
                     probeGap(tag, gap);
 
                 }
                 @Override public void onCancelled(GestureDescription d) {
+                    gestureDone = true;
                     if (my != seq) {
                         Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略 · 当前在按=" + heldDump());
                         if (MapService.I != null) {
@@ -520,8 +556,8 @@ public class Injector {
         long dt = SystemClock.uptimeMillis() - t0;
         Diag.lastInject = why + (ok ? " · 已提交" : " · 被拒绝");
         if (!ok) { Diag.fails++; Diag.lastError = "dispatch 返回 false"; }
-        Diag.add("注入[" + why + "] 笔画=" + g.getStrokeCount()
-                + (ok ? " 提交OK" : " 被拒")
+        Diag.add("dispatch[" + why + "] strokes=" + g.getStrokeCount()
+                + (ok ? " OK" : " 被拒")
                 + " 耗时=" + dt + "ms 间隔=" + gap + "ms #" + my);
         return ok;
     }
