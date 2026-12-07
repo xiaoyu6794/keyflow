@@ -520,10 +520,14 @@ public class Injector {
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
         try {
             for (Press p0 : desired.values()) {
-                // held 里还有、但 lastDesired 里没有 = 用户已松手但那次释放没发出去：不再下发它
-                if (!lastDesired.isEmpty() && !lastDesired.containsKey(p0.id)) {
+                // 孤儿 = 屏幕上还按着（held 有），但用户已经松手（lastDesired 无）
+                boolean isOrphan = held.containsKey(p0.id) && !lastDesired.containsKey(p0.id);
+                if (isOrphan) {
                     Diag.add("补释放孤儿手指 " + p0.id + "（held 有、lastDesired 无）");
                     continue;
+                }
+                if (!held.containsKey(p0.id)) {
+                    Diag.add("保留新手指 " + p0.id + "（held 无、desired 有）");
                 }
                 Press lp = lastDesired.get(p0.id);
                 Press p = p0;
@@ -554,6 +558,11 @@ public class Injector {
                 }
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
+            }
+            if (built.isEmpty()) {
+                Diag.add("重建后已无手指，改为全部松开");
+                releaseAll();
+                return true;
             }
             if (!dispatch(b.build(), why)) return false;
         } catch (Throwable t) {
