@@ -24,6 +24,28 @@ public class Injector {
     private int dispatched = 0;
     /** 上一条手势是否已经结束（结束后才有资格 continueStroke）。 */
     private boolean gestureDone = true;
+    /** 长时间没有注入时，原地续接保住已按下的手指（willContinue 的超时时间没有公开保证）。 */
+    private final Runnable keepAlive = new Runnable() {
+        @Override public void run() {
+            if (held.isEmpty() || !gestureDone) return;
+            GestureDescription.Builder b = new GestureDescription.Builder();
+            LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+            try {
+                for (Press p : held.values()) {
+                    Press q = new Press(p.id, p.x, p.y);
+                    q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg()), true);
+                    b.addStroke(q.stroke);
+                    built.put(q.id, q);
+                }
+                if (dispatch(b.build(), "心跳续接 " + held.size() + " 指")) {
+                    held.clear();
+                    held.putAll(built);
+                }
+            } catch (Throwable t) {
+                Diag.add("心跳续接失败 " + t);
+            }
+        }
+    };
     private int pivotX = Integer.MIN_VALUE;
     private int pivotY = Integer.MIN_VALUE;
     /** 手势序号：用来区分「被新手势替换」和「被系统丢掉」。 */
@@ -468,6 +490,9 @@ public class Injector {
                         q.stroke = stroke(p, start, seg);
                     }
                 } else {
+                    if (same && !gestureDone) {
+                        Diag.add("加按落在未完成窗口，摇杆(" + p.x + "," + p.y + ") 将重按 #" + seq);
+                    }
                     q.stroke = stroke(p, start, seg);
                 }
                 b.addStroke(q.stroke);
@@ -553,6 +578,8 @@ public class Injector {
         }
         dispatched++;
         lastDispatchAt = t0;
+        h.removeCallbacks(keepAlive);
+        if (ok) h.postDelayed(keepAlive, 5000);   // 5 秒没新注入就原地续一次
         long dt = SystemClock.uptimeMillis() - t0;
         Diag.lastInject = why + (ok ? " · 已提交" : " · 被拒绝");
         if (!ok) { Diag.fails++; Diag.lastError = "dispatch 返回 false"; }
