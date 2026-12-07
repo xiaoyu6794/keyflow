@@ -52,6 +52,13 @@ public class MapService extends AccessibilityService {
     /** 本轮摇杆的圆心，松开时滑回这里。 */
     private int joyCx = Integer.MIN_VALUE, joyCy = Integer.MIN_VALUE;
     /** 方向短暂为零（滚键）时先挂起松开，等一小会儿再执行。 */
+    /** 模式切换后的重新按下：方向键已经松开就不按。 */
+    private final Runnable modeReapply = new Runnable() {
+        @Override public void run() {
+            if (!anyDirKeyDown()) return;
+            applyDirs();
+        }
+    };
     private int joyMode = -1;   // 0=摇杆 1=视野：切换时先松开触点，避免瞬移
     private boolean zeroPending = false;
     private String lastDirSig = "";
@@ -1053,9 +1060,8 @@ public class MapService extends AccessibilityService {
                 joyDown = false;
                 inj.release(JOY_ID);
                 Diag.add("模式切换 " + old + "->" + wantMode + "，先松开触点");
-                h.postDelayed(new Runnable() {
-                    @Override public void run() { applyDirs(); }
-                }, 60);
+                h.removeCallbacks(modeReapply);   // 60ms 内多次切换只保留一次
+                h.postDelayed(modeReapply, 60);
                 return;
             }
         }
