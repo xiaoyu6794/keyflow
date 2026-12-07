@@ -49,6 +49,29 @@ public class MapService extends AccessibilityService {
 
     /** 本轮摇杆的圆心，松开时滑回这里。 */
     private int joyCx = Integer.MIN_VALUE, joyCy = Integer.MIN_VALUE;
+    /** 方向短暂为零（滚键）时先挂起松开，等一小会儿再执行。 */
+    private boolean zeroPending = false;
+    private String lastDirSig = "";
+
+    private final Runnable zeroRelease = new Runnable() {
+        @Override public void run() {
+            if (inj == null || !joyDown) { zeroPending = false; return; }
+            boolean anti = Cfg.antiOn(MapService.this);
+            MapItem[] arr = (anti && activeSrc == 1) ? vDirItems : dirItems;
+            int zdx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
+            int zdy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
+            if (zdx != 0 || zdy != 0) { zeroPending = false; return; }   // 又按上了
+            zeroPending = false;
+            joyDown = false;
+            int[] zero = wheelCenter();
+            int zx = zero != null ? zero[0] : joyCx;
+            int zy = zero != null ? zero[1] : joyCy;
+            if (zx != Integer.MIN_VALUE) inj.releaseAt(JOY_ID, zx, zy, 30);
+            else inj.release(JOY_ID);
+            inj.clearPivot();
+            lastJoyX = Integer.MIN_VALUE;
+        }
+    };
     private static final int JOY_TOUCH_ID = -2;
     public volatile boolean joyTouching = false;
     private final MapItem[] dirItems = new MapItem[5];
@@ -165,7 +188,7 @@ public class MapService extends AccessibilityService {
         for (int id : ids) {
             if (id == JOY_ID) {
                 // 鼠标滑动转视角时这根手指是故意按着的，别被守卫收回
-                if (!joyDown && !mouseHeld) {
+                if (!joyDown && !mouseHeld && !zeroPending) {
                     Diag.add("守卫：补松残留摇杆 · 期望=" + in.heldDump()
                             + " joyDown=" + joyDown + " 鼠标=" + mouseHeld);
                     in.release(id);
@@ -939,19 +962,27 @@ public class MapService extends AccessibilityService {
         MapItem right = usable(arr[4]);
         int dx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
         int dy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
+        // 探针：方向状态变化才打，避免刷屏
+        String dirSig = dx + "," + dy + "," + joyDown + "," + zeroPending
+                + (arr[1] != null) + (arr[2] != null) + (arr[3] != null) + (arr[4] != null);
+        if (!dirSig.equals(lastDirSig)) {
+            lastDirSig = dirSig;
+            Diag.add("方向 dx=" + dx + " dy=" + dy
+                    + " 上下左右=" + (arr[1] != null) + (arr[2] != null) + (arr[3] != null) + (arr[4] != null)
+                    + " joyDown=" + joyDown + " 待松=" + zeroPending
+                    + " 按着=" + keyDown.keySet());
+        }
         if (dx == 0 && dy == 0) {
-            if (joyDown) {
-                joyDown = false;
-                int[] zero = wheelCenter();
-                int zx = zero != null ? zero[0] : joyCx;
-                int zy = zero != null ? zero[1] : joyCy;
-                // 一条手势里带着位移滑回圆心再抬起：不会留下“按住不放”的窗口
-                if (zx != Integer.MIN_VALUE) inj.releaseAt(JOY_ID, zx, zy, 30);
-                else inj.release(JOY_ID);
+            // 滚键时方向会有一瞬为零：先不松手，等 55ms 内没再按上才真的松开
+            if (joyDown && !zeroPending) {
+                zeroPending = true;
+                h.postDelayed(zeroRelease, 55);
             }
-            inj.clearPivot();
-            lastJoyX = Integer.MIN_VALUE;
             return;
+        }
+        if (zeroPending) {
+            zeroPending = false;
+            h.removeCallbacks(zeroRelease);
         }
 
 
