@@ -52,6 +52,7 @@ public class MapService extends AccessibilityService {
     /** 本轮摇杆的圆心，松开时滑回这里。 */
     private int joyCx = Integer.MIN_VALUE, joyCy = Integer.MIN_VALUE;
     /** 方向短暂为零（滚键）时先挂起松开，等一小会儿再执行。 */
+    private int joyMode = -1;   // 0=摇杆 1=视野：切换时先松开触点，避免瞬移
     private boolean zeroPending = false;
     private String lastDirSig = "";
     /** 方向键“物理按下”状态与代号，和手势代际解耦。 */
@@ -321,11 +322,11 @@ public class MapService extends AccessibilityService {
         super.onServiceConnected();
         I = this;
         Diag.service = "已连接";
-        Diag.add("触点分离 JOY_ID=-1 MOUSE_ID=-2 触摸摇杆=-3 已生效");
-        checkUpgrade();
+        Diag.add("触点分配 PIVOT_ID=-1 JOY_ID=-1 MOUSE_ID=-2 JOY_TOUCH_ID=-3 已生效");
         Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
                 + " 重建=" + Cfg.rebuildMs(this) + "ms");
         inj = new Injector(this);
+        checkUpgrade();   // 必须在 inj 创建之后
         reload();
         try {
             registerReceiver(screenOff, new IntentFilter(Intent.ACTION_SCREEN_OFF));
@@ -1043,6 +1044,21 @@ public class MapService extends AccessibilityService {
         MapItem[] arr = (anti && activeSrc == 1) ? vDirItems : dirItems;
         boolean viewOn = anti ? (activeSrc == 1) : (dirSrc == 1);
         MapItem view = viewItem();
+        int wantMode = (view != null && viewOn) ? 1 : 0;
+        if (wantMode != joyMode) {
+            int old = joyMode;
+            joyMode = wantMode;
+            if (joyDown) {
+                // 先抬手再按新位置，避免手指从摇杆区瞬移到视野区
+                joyDown = false;
+                inj.release(JOY_ID);
+                Diag.add("模式切换 " + old + "->" + wantMode + "，先松开触点");
+                h.postDelayed(new Runnable() {
+                    @Override public void run() { applyDirs(); }
+                }, 60);
+                return;
+            }
+        }
         if (view != null && viewOn) {
             int vdx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
             int vdy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
