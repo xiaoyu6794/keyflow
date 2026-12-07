@@ -263,7 +263,7 @@ public class Injector {
                 b.addStroke(c);
                 built.put(q.id, n);
             }
-            if (dispatch(b.build(), "转向 " + id)) {
+            if (dispatch(b.build(), "转向 " + id + " " + xs[xs.length - 1] + "," + ys[ys.length - 1])) {
                 held.clear();
                 held.putAll(built);
                 scheduleRenew();
@@ -398,7 +398,7 @@ public class Injector {
             Press jp = new Press(id, x1, y1);
             jp.stroke = sd;
             built.put(id, jp);
-            if (!dispatch(b.build(), "滑出 " + id)) return false;
+            if (!dispatch(b.build(), "滑出 " + id + " " + x1 + "," + y1)) return false;
         } catch (Throwable t) {
             Diag.add("滑出手势失败 " + t);
             Diag.lastError = "滑出手势失败";

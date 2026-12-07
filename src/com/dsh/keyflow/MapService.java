@@ -929,7 +929,7 @@ public class MapService extends AccessibilityService {
         h.postDelayed(mouseIdle, MOUSE_IDLE_MS);
         if (!flushQueued) {
             flushQueued = true;
-            h.postDelayed(mouseFlush, 12);
+            h.postDelayed(mouseFlush, 33);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
         }
     }
 
