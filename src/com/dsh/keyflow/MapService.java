@@ -320,6 +320,7 @@ public class MapService extends AccessibilityService {
                 if (inj != null) inj.hardReset();
                 flushQueued = false;
                 mouseFlushPending = false;
+                mouseHeld = false;
                 idleRetry = 0;
                 h.removeCallbacks(mouseFlush);
                 h.removeCallbacks(mouseIdle);
