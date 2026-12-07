@@ -29,8 +29,6 @@ public class Injector {
         @Override public void run() {
             if (held.isEmpty()) return;
             if (!gestureDone) { h.postDelayed(this, 500); return; }   // 等上一条结束再续，别断链
-            boolean hasPan = held.containsKey(-2);                    // 视角手指在 → 正常注入会续，交给它
-            if (hasPan) { h.postDelayed(this, 1000); return; }
             GestureDescription.Builder b = new GestureDescription.Builder();
             LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
             int n = 0;
@@ -43,7 +41,9 @@ public class Injector {
                     n++;
                 }
                 long gap = SystemClock.uptimeMillis() - lastDispatchAt;
-                if (dispatch(b.build(), "心跳续接 " + n + " 指 距上次" + gap + "ms")) {
+                StringBuilder coords = new StringBuilder();
+                for (Press p : held.values()) coords.append(' ').append(p.x).append(',').append(p.y);
+                if (dispatch(b.build(), "心跳续接 " + n + " 指" + coords + " 距上次" + gap + "ms")) {
                     held.clear();
                     held.putAll(built);
                 }
