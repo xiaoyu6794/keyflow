@@ -221,6 +221,13 @@ public class Injector {
 
     /** 把一根按住的手指滑到新坐标；其余手指续接保持不动，不取消手势。 */
     public synchronized void move(final int id, final int x, final int y, int ms) {
+        Press prevWant = lastDesired.get(id);
+        if (prevWant == null || prevWant.x != x || prevWant.y != y) {
+            lastDesired.put(id, new Press(id, x, y));   // 逻辑更新：代表“想要的目标”，不等注入结果
+            Diag.add("move 目标 " + x + "," + y + " lastDesired "
+                    + (prevWant == null ? "-" : prevWant.x + "," + prevWant.y)
+                    + "->" + x + "," + y + " (逻辑更新)");
+        }
         Press p = held.get(id);
         if (p == null) {
             hold(id, x, y);
@@ -431,6 +438,13 @@ public class Injector {
         if (cleanRebuild(new Runnable() {
             @Override public void run() { holdPath(id, x0, y0, x1, y1, ms); }
         })) return true;
+        Press prevWant = lastDesired.get(id);
+        if (prevWant == null || prevWant.x != x1 || prevWant.y != y1) {
+            lastDesired.put(id, new Press(id, x1, y1));
+            Diag.add("滑出目标 " + x1 + "," + y1 + " lastDesired "
+                    + (prevWant == null ? "-" : prevWant.x + "," + prevWant.y)
+                    + "->" + x1 + "," + y1 + " (逻辑更新)");
+        }
         final int dur = ms < 1 ? 1 : ms;
         long seg = seg();
         long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);
@@ -494,9 +508,10 @@ public class Injector {
                 Press lp = lastDesired.get(p0.id);
                 Press p = p0;
                 Press old = held.get(p0.id);
-                if (lp != null) {
-                    p = new Press(p0.id, lp.x, lp.y);   // 重建一律用“最后想要”的坐标
-                    if (old != null && (old.x != lp.x || old.y != lp.y)) {
+                boolean stale = old != null && p0.x == old.x && p0.y == old.y;
+                if (lp != null && stale && (lp.x != p0.x || lp.y != p0.y)) {
+                    p = new Press(p0.id, lp.x, lp.y);   // 调用方还在用旧 held 坐标 → 换成想要的目标
+                    if (old != null) {
                         Diag.add("重按 " + (p0.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held("
                                 + old.x + "," + old.y + ") 改为 lastDesired("
                                 + lp.x + "," + lp.y + ") strokesValid=" + strokesValid);
