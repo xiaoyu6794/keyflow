@@ -144,7 +144,7 @@ public class MapService extends AccessibilityService {
         for (MapItem m : down.values()) {
             if (m.dir > 0) { anyDir = true; break; }
         }
-        if (!anyDir && joyDown) {
+        if (!anyDir && joyDown && !zeroPending && !anyDirKeyDown()) {
             in.release(JOY_ID);
             joyDown = false;
             lastJoyX = Integer.MIN_VALUE;
@@ -944,6 +944,17 @@ public class MapService extends AccessibilityService {
 
     private int dirSrc = 0;   // 0 摇杆；1 视野滑动
 
+    /** 是否还有方向键真的按着（不看 dirItems，避免过期条目让判断失真）。 */
+    private boolean anyDirKeyDown() {
+        for (int d = 1; d <= 4; d++) {
+            MapItem m = dirItems[d];
+            if (m != null && keyDown.containsKey(m.keyCode)) return true;
+            MapItem v = vDirItems[d];
+            if (v != null && keyDown.containsKey(v.keyCode)) return true;
+        }
+        return false;
+    }
+
     private void applyDirs() {
         if (inj == null) return;
         boolean anti = Cfg.antiOn(this);
@@ -973,7 +984,21 @@ public class MapService extends AccessibilityService {
                     + " 按着=" + keyDown.keySet());
         }
         if (dx == 0 && dy == 0) {
-            // 滚键时方向会有一瞬为零：先不松手，等 55ms 内没再按上才真的松开
+            if (joyDown && anyDirKeyDown()) {
+                // 相反方向同时按着（互相抵消）：把摇杆滑回圆心，但手指绝不抬起
+                zeroPending = false;
+                h.removeCallbacks(zeroRelease);
+                int[] c0 = wheelCenter();
+                int mx = c0 != null ? c0[0] : joyCx;
+                int my = c0 != null ? c0[1] : joyCy;
+                if (mx != Integer.MIN_VALUE && (lastJoyX != mx || lastJoyY != my)) {
+                    inj.move(JOY_ID, mx, my, 40);
+                    lastJoyX = mx;
+                    lastJoyY = my;
+                }
+                return;
+            }
+            // 方向键都抬起了：先等 55ms，滚动换向时不至于松手
             if (joyDown && !zeroPending) {
                 zeroPending = true;
                 h.postDelayed(zeroRelease, 55);
