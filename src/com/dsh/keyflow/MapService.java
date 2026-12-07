@@ -318,6 +318,11 @@ public class MapService extends AccessibilityService {
             if (old != cur) {
                 Cfg.setInt(this, "last_version_code", cur);
                 if (inj != null) inj.hardReset();
+                flushQueued = false;
+                mouseFlushPending = false;
+                idleRetry = 0;
+                h.removeCallbacks(mouseFlush);
+                h.removeCallbacks(mouseIdle);
                 Diag.add("版本变化 " + old + "->" + cur + "，已重置注入状态");
             }
         } catch (Throwable t) {
@@ -863,6 +868,7 @@ public class MapService extends AccessibilityService {
     private boolean flushQueued = false;
     /** mouseFlush 是否已排队（不依赖 API 29 的 hasCallbacks）。 */
     private boolean mouseFlushPending = false;
+    private int idleRetry = 0;
 
     /** 鼠标停手多久后松开手指（游戏按帧采样，太短会漏掉这段拖动）。 */
     private static final int MOUSE_IDLE_MS = 250;
@@ -884,7 +890,16 @@ public class MapService extends AccessibilityService {
             accY = 0;
             mouseHeld = false;
             Diag.add("视角静止 " + (now - lastMouseEventAt) + "ms，松开 -2");
-            if (inj != null) inj.release(MOUSE_ID);
+            if (inj != null) {
+                inj.release(MOUSE_ID);
+                if (inj.heldIds().contains(MOUSE_ID) && idleRetry < 2) {
+                    idleRetry++;
+                    Diag.add("松开 -2 未生效，250ms 后重试 " + idleRetry);
+                    h.postDelayed(this, 250);
+                    return;
+                }
+            }
+            idleRetry = 0;
         }
     };
 
