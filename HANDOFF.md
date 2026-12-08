@@ -156,6 +156,9 @@
 - 每次改完必须给可安装 APK：/sdcard/Download/DSH-Go/键流-v2.4.2.apk + 键流-最新.apk，并在回复里用 present 附上。
 - 回复末尾给「发布 / 先不发布」两个选项（除非用户明确要求直接发布）。
 - 用户偏好：直接改代码 + 贴关键 diff，不要长篇解释；日志证据优先。
+- **版本号规则（2026-12-08 明确要求）**：发布到 GitHub 之后，后续每次改 bug / 改进交给用户的安装包，versionName 自动往后 +1（patch 位，1~6），用完进 minor：
+  发布 2.4.3 → 之后依次 2.4.4、2.4.5、2.4.6 → 再往后 2.5.1、2.5.2 …… 直到用户说"把这个版本发到 GitHub"才停下。
+  versionCode 仍然每个包 +1；APK 文件名跟着 versionName 走（键流-vX.Y.Z.apk）。
 - **用户偏好（2026-12-08 明确要求）**：以后新加的悬浮窗内设置条一律做小——宽度约屏幕的 1/5、贴屏幕底部正中，别占满整条。参考 startMouseRangePos 里的 barW。
 - 用户环境：无沙箱后端，所有 bash/文件操作都要 sandbox_permissions=danger-full-access 并写一句理由。
 
