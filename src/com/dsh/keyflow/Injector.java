@@ -754,6 +754,14 @@ public class Injector {
     private boolean dispatch(GestureDescription g, String why) {
         long t0 = SystemClock.uptimeMillis();
         long gap = t0 - lastDispatchAt;
+        // 体检：除了主动抬手的几条，手势里的指头数必须和「按着」的一致。
+        // 少了就是漏手指——新手势会把别人顶掉，游戏那边看到的是那根手指突然抬起。
+        if (g.getStrokeCount() < held.size()
+                && !why.startsWith("松开") && !why.startsWith("回中松开")
+                && !why.startsWith("强制") && !why.startsWith("滑动按键")) {
+            Diag.add("注入漏手指[" + why + "] strokes=" + g.getStrokeCount()
+                    + " held=" + held.size() + " " + heldDump());
+        }
         boolean ok;
         final int my = ++seq;
         final String tag = why;

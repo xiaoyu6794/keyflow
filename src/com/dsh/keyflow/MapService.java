@@ -73,6 +73,9 @@ public class MapService extends AccessibilityService {
     private final Runnable zeroRelease = new Runnable() {
         @Override public void run() {
             if (inj == null || !joyDown) { zeroPending = false; return; }
+            // 物理方向键还按着就绝不松手：dirItems 的残留会被清，但 keyDown 才是真值。
+            // 一旦这里误松，下一帧方向又来了就要重新按下，摇杆触点会被反复建立/撤销。
+            if (anyDirKeyDown()) { zeroPending = false; return; }
             boolean anti = Cfg.antiOn(MapService.this);
             MapItem[] arr = (anti && activeSrc == 1) ? vDirItems : dirItems;
             int zdx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
@@ -147,7 +150,8 @@ public class MapService extends AccessibilityService {
         }
         // 方向键还按着，只是这次注入被系统取消了：把摇杆补按回去，
         // 否则游戏那头手指还停在抬起状态，表现就是「摇杆锁死 / 人物不动」。
-        if (joyDown && anyDirKeyDown() && inj != null) {
+        if (joyDown && anyDirKeyDown() && inj != null
+                && !inj.heldIds().contains(JOY_ID)) {
             long now = SystemClock.uptimeMillis();
             if (now - lastDirReapplyAt > 150) {
                 lastDirReapplyAt = now;
@@ -161,6 +165,11 @@ public class MapService extends AccessibilityService {
 
     /** 取消后补按摇杆的节流时刻。 */
     private long lastDirReapplyAt = 0;
+
+    /** 抬手窗口结束再重算方向（单 Runnable，重复 post 只保留最后一次）。 */
+    private final Runnable dirDefer = new Runnable() {
+        @Override public void run() { applyDirs(); }
+    };
 
     /** 看门狗：方向键全抬起，但摇杆还记着按下超过 200ms → 强制回中松开。 */
     /** 是否还有方向键物理按着（左右/上下同时按也算按着，绝不能被看门狗误杀）。 */
@@ -1182,6 +1191,13 @@ public class MapService extends AccessibilityService {
 
     private void applyDirs() {
         if (inj == null) return;
+        if (inj.ending()) {
+            // 刚发过「回中松开 / 松开」，这条手势要 30~45ms 才跑完。
+            // 现在按下会把它取消掉，游戏收不到抬手，触点就在「按着」和「抬起」之间反复横跳。
+            h.removeCallbacks(dirDefer);
+            h.postDelayed(dirDefer, 25);
+            return;
+        }
         boolean anti = Cfg.antiOn(this);
         MapItem[] arr = (anti && activeSrc == 1) ? vDirItems : dirItems;
         boolean viewOn = anti ? (activeSrc == 1) : (dirSrc == 1);
