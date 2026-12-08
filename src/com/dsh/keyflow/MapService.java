@@ -125,6 +125,55 @@ public class MapService extends AccessibilityService {
     private long lastGhostLogAt = 0;
 
     /** 守卫：屏幕上还按着、但按键早就抬起的触点，每 250ms 补一次松开。 */
+    /**
+     * 紧急释放：用户遇到「隐形手指」时调用。
+     * 强抬系统里所有记录到的触点，并把本机的按键/方向状态全部清零，
+     * 之后就当作所有键都松开了，重新按即可。
+     */
+    public void emergencyRelease() {
+        if (inj != null) {
+            try { inj.forceReleaseAll(); } catch (Throwable ignored) {}
+        }
+        resetKeyState();
+        Diag.add("紧急释放：所有触点已强制抬起，按键状态已清空");
+        toast("已强制抬起所有触点");
+    }
+
+    /** 注入通道判定为「暂停」时调用：先清状态，避免马上又注入进去。 */
+    public void onInjectionDead() {
+        resetKeyState();
+        Diag.add("注入暂停：按键状态已清空");
+    }
+
+    private void resetKeyState() {
+        joyDown = false;
+        joyTouching = false;
+        zeroPending = false;
+        activeSrc = 0;
+        lastJoyX = Integer.MIN_VALUE;
+        lastJoyY = Integer.MIN_VALUE;
+        h.removeCallbacks(zeroRelease);
+        h.removeCallbacks(viewTick);
+        for (int d = 1; d <= 4; d++) {
+            dirPhys[d] = false;
+            pressedKeys[d] = 0;
+            dirItems[d] = null;
+            vDirItems[d] = null;
+        }
+        down.clear();
+        keyDown.clear();
+        comboHeld.clear();
+        dirSrcOf.clear();
+        stopAllRepeats();
+        for (Runnable r : trigs.values()) h.removeCallbacks(r);
+        trigs.clear();
+    }
+
+    private void stopAllRepeats() {
+        for (Runnable r : repeaters.values()) h.removeCallbacks(r);
+        repeaters.clear();
+    }
+
     /** 旧代手势被取消时调用：方向真值和 pressedKeys 对账，该松的立刻登记。 */
     public void onGestureCancelled() {
         boolean released = false;
@@ -393,7 +442,10 @@ public class MapService extends AccessibilityService {
         Diag.service = "未连接";
         Diag.add("无障碍服务断开");
         releaseAll();
-        if (inj != null) inj.shutdown();
+        if (inj != null) {
+            try { inj.forceReleaseAll(); } catch (Throwable ignored) {}
+            inj.shutdown();
+        }
         h.removeCallbacks(watchdog);
         h.removeCallbacks(sweeper);
         if (registered) {

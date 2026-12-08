@@ -98,6 +98,43 @@ public class Injector {
         return SystemClock.uptimeMillis() < endGrace;
     }
 
+    /**
+     * 紧急全松：不管当前状态如何，给记录到的每个触点位置补一条 1 帧的「按下+抬起」。
+     * dispatchGesture 的指针是按笔画顺序分配的，补全松只能按「有几根」来补，
+     * 所以用 held / lastDesired 里记下的坐标，一个坐标一条笔画。
+     * 游戏如果只认 UP 不认 CANCEL（Adobe AIR 之类），这一步就是唯一的抬手指机会。
+     */
+    public synchronized void forceReleaseAll() {
+        LinkedHashMap<Integer, Press> src = new LinkedHashMap<>(held);
+        if (src.isEmpty()) src = new LinkedHashMap<>(lastDesired);
+        if (src.isEmpty()) {
+            Diag.add("紧急全松：没有记录到按着的触点，只清本地状态");
+            held.clear();
+            lastDesired.clear();
+            strokesValid = false;
+            return;
+        }
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        for (Press p : src.values()) {
+            b.addStroke(new GestureDescription.StrokeDescription(path(p.x, p.y), 0, 16, false));
+        }
+        boolean ok = false;
+        try {
+            ok = dispatch(b.build(), "紧急全松");
+        } catch (Throwable t) {
+            Diag.add("紧急全松异常 " + t);
+        }
+        Diag.add("紧急全松 " + src.size() + " 根 " + (ok ? "已发" : "发送失败"));
+        held.clear();
+        lastDesired.clear();
+        strokesValid = false;
+        gestureDone = true;
+        resyncPaused = false;
+        h.removeCallbacks(renew);
+        h.removeCallbacks(keepAlive);
+        h.removeCallbacks(resync);
+    }
+
     /** 版本升级/异常后重置：清空所有注入状态，笔画标记为失效。 */
     public synchronized void hardReset() {
         held.clear();
@@ -551,6 +588,11 @@ public class Injector {
     /** 第一次从圆心滑出：一条手势里完成“按下 + 滑动”，避免按下后立刻续接导致偶发丢键。 */
     public synchronized boolean holdPath(final int id, final int x0, final int y0,
                                          final int x1, final int y1, final int ms) {
+        if (dead) {
+            dead = false;
+            extCancelCount = 0;
+            Diag.add("摇杆重新按下，恢复注入");
+        }
         if (cleanRebuild(new Runnable() {
             @Override public void run() { holdPath(id, x0, y0, x1, y1, ms); }
         })) return true;
@@ -815,7 +857,12 @@ public class Injector {
                     extCancelCount++;
                     if (extCancelCount >= 3) {
                         dead = true;
-                        Diag.add("连续 " + extCancelCount + " 次被外部取消，暂停注入，等下一次按键");
+                        Diag.add("连续 " + extCancelCount + " 次被外部取消：先强行抬起所有触点，再暂停注入");
+                        // 关键：暂停注入之前必须把触点抬起来，否则系统/游戏里会留下幽灵手指
+                        forceReleaseAll();
+                        if (MapService.I != null) {
+                            try { MapService.I.onInjectionDead(); } catch (Throwable ignored) {}
+                        }
                     }
                     Diag.add("手势被外部取消[" + tag + "] #" + my + " · 在按=" + heldDump());
                     if (MapService.I != null) {

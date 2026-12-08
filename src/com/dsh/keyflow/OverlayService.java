@@ -185,6 +185,9 @@ public class OverlayService extends Service {
 
     @Override public void onDestroy() {
         Diag.add("悬浮球关闭");
+        try {
+            if (MapService.I != null) MapService.I.emergencyRelease();
+        } catch (Throwable ignored) {}
         if (mousePad != null) {
             try { mousePad.releasePointerCapture(); } catch (Throwable ignored) {}
             remove(mousePad);
@@ -604,6 +607,15 @@ public class OverlayService extends Service {
                 closePanel();
                 Cfg.setBool(OverlayService.this, "overlay_on", false);
                 stopSelf();
+            }
+        }));
+
+        if (panelLayout == null) card.addView(actionRow("⟲", "紧急释放触点",
+                "被「隐形手指」卡住、人物一直走时点这里", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (MapService.I != null) MapService.I.emergencyRelease();
+                else Notif.toast(OverlayService.this, "无障碍服务没在跑");
+                closePanel();
             }
         }));
 
