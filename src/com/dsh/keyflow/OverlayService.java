@@ -535,6 +535,7 @@ public class OverlayService extends Service {
         dlp.topMargin = dp(6); dlp.bottomMargin = dp(4);
         card.addView(div, dlp);
 
+        card.addView(panelSection("按键"));
         if (scoped) {
             card.addView(actionRow("＋", "新增键位", "普通按键 / 摇杆 / 视野滑动", new View.OnClickListener() {
                 @Override public void onClick(View v) { showAddChoiceSheet(); }
@@ -564,6 +565,7 @@ public class OverlayService extends Service {
         card.addView(swRow);
 
         if (scoped && viewItem != null) {
+            card.addView(panelSection("鼠标"));
             final boolean mouse = viewItem.vinput == 1;
             card.addView(actionRow("⇄", "滑动模式：" + (mouse ? "鼠标滑动" : "键盘滑动"),
                     "点一下切换键盘 / 鼠标", new View.OnClickListener() {
@@ -593,6 +595,7 @@ public class OverlayService extends Service {
             }));
         }
 
+        if (panelLayout == null) card.addView(panelSection("悬浮窗"));
         if (panelLayout == null) card.addView(actionRow("▸", "打开键流", "编辑模式、时序、诊断", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Intent i = new Intent(OverlayService.this, MainActivity.class)
@@ -843,6 +846,28 @@ public class OverlayService extends Service {
         }
     }
 
+    /** 删除模式下的勾选方格：选中是蓝底白勾，未选是空心蓝边。 */
+    private TextView selBox(boolean on) {
+        TextView t = label(on ? "✓" : "", 12, 0xFFFFFFFF, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(on ? Ui.accentGrad(this, 6) : round(0x00000000, 6, 0x99518BFF, 1));
+        return t;
+    }
+
+    private void setSelBox(TextView t, boolean on) {
+        if (t == null) return;
+        t.setText(on ? "✓" : "");
+        t.setBackground(on ? Ui.accentGrad(this, 6) : round(0x00000000, 6, 0x99518BFF, 1));
+    }
+
+    /** 面板里的小分区标题：按键 / 鼠标 / 悬浮窗。 */
+    private TextView panelSection(String s) {
+        TextView t = label(s, 10, 0xFF9A97B0, true);
+        t.setLetterSpacing(0.08f);
+        t.setPadding(dp(4), dp(10), 0, dp(1));
+        return t;
+    }
+
     private LinearLayout actionRow(String glyph, String title, String sub, View.OnClickListener l) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -871,7 +896,7 @@ public class OverlayService extends Service {
     private LinearLayout pickBar;
     private boolean panelSelect = false;
     private final java.util.HashSet<Integer> panelSel = new java.util.HashSet<>();
-    private final java.util.HashMap<Integer, CheckBox> selBoxes = new java.util.HashMap<>();
+    private final java.util.HashMap<Integer, TextView> selBoxes = new java.util.HashMap<>();
     private LinearLayout selBar;
     private TextView selDel;
 
@@ -1145,13 +1170,11 @@ public class OverlayService extends Service {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(6), dp(6), dp(6), dp(6));
         if (panelSelect) {
-            CheckBox cb = new CheckBox(this);
-            cb.setChecked(panelSel.contains(m.id));
-            cb.setClickable(false);
-            cb.setFocusable(false);
-            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+            TextView cb = selBox(panelSel.contains(m.id));
             selBoxes.put(m.id, cb);
-            row.addView(cb, new LinearLayout.LayoutParams(dp(32), dp(32)));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(22), dp(22));
+            blp.rightMargin = dp(10);
+            row.addView(cb, blp);
         }
         boolean joy = m.kind == MapItem.KIND_JOY;
         TextView key = label(joy ? "摇" : m.title(), 12, 0xFFFFFFFF, true);
@@ -1183,8 +1206,7 @@ public class OverlayService extends Service {
             @Override public void onClick(View v) {
                 if (panelSelect) {
                     if (!panelSel.add(m.id)) panelSel.remove(m.id);
-                    CheckBox box = selBoxes.get(m.id);
-                    if (box != null) box.setChecked(panelSel.contains(m.id));
+                    setSelBox(selBoxes.get(m.id), panelSel.contains(m.id));
                     if (selDel != null) selDel.setText("删除 " + panelSel.size());
                     return;
                 }

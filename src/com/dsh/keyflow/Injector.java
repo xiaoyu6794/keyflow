@@ -93,6 +93,11 @@ public class Injector {
 
     public Injector(AccessibilityService s) { svc = s; }
 
+    /** 是否处在“刚抬手、手势还没跑完”的窗口里（鼠标注入这时要先让一让）。 */
+    public synchronized boolean ending() {
+        return SystemClock.uptimeMillis() < endGrace;
+    }
+
     /** 版本升级/异常后重置：清空所有注入状态，笔画标记为失效。 */
     public synchronized void hardReset() {
         held.clear();
@@ -193,6 +198,7 @@ public class Injector {
                 }
             }
             if (dispatch(b.build(), "回中松开")) {
+                endGrace = SystemClock.uptimeMillis() + 45;
                 built.remove(id);
                 lastDesired.remove(id);
                 held.clear();
@@ -227,6 +233,7 @@ public class Injector {
                 }
             }
             if (dispatch(b.build(), "松开")) {
+                endGrace = SystemClock.uptimeMillis() + 45;
                 built.remove(id);
                 lastDesired.remove(id);
                 held.clear();
@@ -471,6 +478,7 @@ public class Injector {
                 b.addStroke(p.stroke.continueStroke(path(p.x, p.y), 0, 1, false));
             }
             ok = dispatch(b.build(), "松开全部");
+            if (ok) endGrace = SystemClock.uptimeMillis() + 45;
         } catch (Throwable t) {
             Diag.add("全部松开失败 " + t);
             Diag.lastError = "全部松开失败";
@@ -681,6 +689,8 @@ public class Injector {
     /** 最近一次“想要”的手指状态（含被取消那次的目标坐标），重同步用它而不是旧 held。 */
     private LinkedHashMap<Integer, Press> lastDesired = new LinkedHashMap<>();
     private long lastResyncAt = 0;
+    /** 刚发过一条“有手指抬起”的手势：这段时间内别的新注入会把这条取消掉，游戏收不到抬手就会卡住。 */
+    private long endGrace = 0;
     /** 最近一次“不是被我们自己覆盖”的取消——通常是用户真的摸了屏幕。 */
     private long userCancelAt = 0;
     private int holdHits = 0;

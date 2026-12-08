@@ -74,6 +74,8 @@
 - resync：80ms 冷却、连续 5 次暂停 500ms、暂停期间忽略取消、用 lastDesired 重建、只统计成功的。
 - keepAlive：4 秒无注入就原地续接所有 held（坐标不变）；!gestureDone 时 500ms 重试。
 - 模式切换（摇杆/视野）：先 release(JOY_ID)，60ms 后 modeReapply 再按（单 Runnable + removeCallbacks 去重）。
+- **抬手窗口 endGrace**：release / releaseAt / releaseAll 发出后 45ms 内，鼠标注入要让路（MapService.mouseFlush 里查 inj.ending()）。
+  否则「回中松开」那条手势会被鼠标的下一拍取消，游戏收不到抬手 → 摇杆锁死、角色一直往一个方向走。
 
 ### 5.4 鼠标视角
 

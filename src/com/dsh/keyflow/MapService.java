@@ -933,6 +933,15 @@ public class MapService extends AccessibilityService {
             flushQueued = false;
             mouseFlushPending = false;
             if (inj == null) return;
+            if (inj.ending()) {
+                // 刚有手指在收尾（松开 / 回中松开），这一拍先别注入：
+                // 新注入会取消那条手势，游戏收不到抬手，摇杆就一直卡在原来的方向。
+                flushQueued = true;
+                mouseFlushPending = true;
+                h.removeCallbacks(this);
+                h.postDelayed(this, 16);
+                return;
+            }
             MapItem v = mouseView();
             if (v == null) {
                 accX = 0;
