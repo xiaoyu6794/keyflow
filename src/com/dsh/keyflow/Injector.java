@@ -140,25 +140,10 @@ public class Injector {
         if (Cfg.holdStyle(svc) == 1 && !held.isEmpty()) h.postDelayed(renew, LONG_SEG - 8000);
     }
 
+    /** 第一版（v2.0）的加按：已经在按就直接返回，否则把整组手指重新按下。 */
     public synchronized boolean hold(int id, int x, int y) {
-        boolean wasOrphan = held.containsKey(id) && !lastDesired.containsKey(id);
-        lastDesired.put(id, new Press(id, x, y));   // 用户重新按下：先登记意图，避免被当孤儿
-        Press cur = held.get(id);
-        if (cur != null && !wasOrphan && strokesValid && cur.x == x && cur.y == y) {
-            holdHits++;
-            long now = SystemClock.uptimeMillis();
-            if (now - lastHoldLogAt > 30000) {
-                Diag.add("hold 命中已在按 " + holdHits + " 次 / 30s");
-                holdHits = 0;
-                lastHoldLogAt = now;
-            }
-            return true;
-        }
-        if (cur != null) {
-            Diag.add("按已存在但需重按 id=" + id + " 孤儿=" + wasOrphan
-                    + " 笔画有效=" + strokesValid
-                    + " 坐标=" + x + "," + y + "(held " + cur.x + "," + cur.y + ")");
-        }
+        if (held.containsKey(id)) return true;
+        lastDesired.put(id, new Press(id, x, y));
         LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>(held);
         desired.put(id, new Press(id, x, y));
         return apply(desired, held.isEmpty() ? "按下" : "加按 " + desired.size() + " 指");
@@ -620,43 +605,14 @@ public class Injector {
         GestureDescription.Builder b = new GestureDescription.Builder();
         LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
         try {
+            // 第一版（v2.0）的做法：加按时把当前所有手指全部重新起一条笔画，
+            // 不做续接、不判孤儿、不做坐标替换。摇杆 + 攻击同时按就走这条老路。
             for (Press p0 : desired.values()) {
-                // 孤儿 = 屏幕上还按着（held 有），但用户已经松手（lastDesired 无）
-                boolean isOrphan = held.containsKey(p0.id) && !lastDesired.containsKey(p0.id);
-                if (isOrphan) {
-                    Diag.add("补释放孤儿手指 " + p0.id + "（held 有、lastDesired 无）");
-                    continue;
-                }
                 if (!held.containsKey(p0.id)) {
                     Diag.add("保留新手指 " + p0.id + "（held 无、desired 有）");
                 }
-                Press lp = lastDesired.get(p0.id);
-                Press p = p0;
-                Press old = held.get(p0.id);
-                boolean stale = old != null && p0.x == old.x && p0.y == old.y;
-                if (allowStale && lp != null && stale && (lp.x != p0.x || lp.y != p0.y)) {
-                    p = new Press(p0.id, lp.x, lp.y);   // 调用方还在用旧 held 坐标 → 换成想要的目标
-                    if (old != null) {
-                        Diag.add("重按 " + (p0.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held("
-                                + old.x + "," + old.y + ") 改为 lastDesired("
-                                + lp.x + "," + lp.y + ") strokesValid=" + strokesValid);
-                    }
-                }
-                Press q = new Press(p.id, p.x, p.y);
-                boolean same = old != null && old.x == p.x && old.y == p.y;
-                if (same && gestureDone && strokesValid) {
-                    // 已经按着、位置也没变：原地续接，绝不用 pivot 重算坐标（否则名义续接实际会跳）
-                    try {
-                        q.stroke = old.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg), true);
-                    } catch (Throwable t) {
-                        q.stroke = stroke(p, start, seg);
-                    }
-                } else {
-                    if (same && !gestureDone) {
-                        Diag.add("加按落在未完成窗口，摇杆(" + p.x + "," + p.y + ") 将重按 #" + seq);
-                    }
-                    q.stroke = stroke(p, start, seg);
-                }
+                Press q = new Press(p0.id, p0.x, p0.y);
+                q.stroke = stroke(q, start, seg);
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
