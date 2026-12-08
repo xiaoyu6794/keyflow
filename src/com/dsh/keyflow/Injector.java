@@ -652,17 +652,15 @@ public class Injector {
                 }
                 Press q = new Press(p.id, p.x, p.y);
                 boolean same = old != null && old.x == p.x && old.y == p.y;
-                if (same && gestureDone && strokesValid) {
-                    // 已经按着、位置也没变：原地续接，绝不用 pivot 重算坐标（否则名义续接实际会跳）
+                if (same) {
+                    // 已经按着、位置也没变：一律原地续接（续接不了再重按）。
+                    // 重按会让游戏看到这根手指「抬起→按下」，摇杆就会在按攻击等其它键时顿一下。
                     try {
                         q.stroke = old.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg), true);
                     } catch (Throwable t) {
                         q.stroke = stroke(p, start, seg);
                     }
                 } else {
-                    if (same && !gestureDone) {
-                        Diag.add("加按落在未完成窗口，摇杆(" + p.x + "," + p.y + ") 将重按 #" + seq);
-                    }
                     q.stroke = stroke(p, start, seg);
                 }
                 b.addStroke(q.stroke);
@@ -701,20 +699,17 @@ public class Injector {
     private final Runnable resync = new Runnable() {
         @Override public void run() {
             if (resyncPaused) return;
-            // 刚才的取消来自外部（用户真手在屏幕上滑动）：先别抢输入，
-            // 我们一 dispatch 系统就会把用户的手势取消掉，表现就是“右手滑不动”。
-            long sinceUser = SystemClock.uptimeMillis() - userCancelAt;
-            if (sinceUser < 700) {
-                h.removeCallbacks(this);
-                h.postDelayed(this, 700 - sinceUser);
-                return;
-            }
+
             LinkedHashMap<Integer, Press> want = lastDesired.isEmpty()
                     ? new LinkedHashMap<>(held) : new LinkedHashMap<>(lastDesired);
             if (want.isEmpty()) return;
             long now = SystemClock.uptimeMillis();
             if (now - lastResyncAt < 80) {
-                Diag.add("重同步冷却中，跳过（距上次 " + (now - lastResyncAt) + "ms）");
+                // 冷却期里不丢这次重同步，延后补上：丢掉了手指会一直停在抬起状态。
+                long wait = 80 - (now - lastResyncAt);
+                Diag.add("重同步冷却中，延后 " + wait + "ms");
+                h.removeCallbacks(this);
+                h.postDelayed(this, wait);
                 return;
             }
             lastResyncAt = now;

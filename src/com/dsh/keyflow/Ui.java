@@ -237,6 +237,18 @@ public final class Ui {
         return t;
     }
 
+    /** 给按钮 / 开关加一层「浮起」的高光：圆角外阴影，浅色和暗色底都看得见。 */
+    public static void glow(View v, Context c, float radiusDp) {
+        final float r = dp(c, radiusDp);
+        v.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+            }
+        });
+        v.setClipToOutline(false);
+        v.setElevation(dp(c, 3));
+    }
+
     /** 主按钮：主题色渐变（和键位徽标同一种材质）；次按钮：淡紫渐变。 */
     public static GradientDrawable accentGrad(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -260,6 +272,7 @@ public final class Ui {
         t.setBackground(ripple(c, g));
         t.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, heightDp)));
         t.setClickable(true);
+        glow(t, c, 15);
         return t;
     }
 
@@ -288,6 +301,7 @@ public final class Ui {
         s.setMinimumHeight(trackH);
         s.setThumbTextPadding(0);
         s.setSwitchPadding(dp(c, 8));
+        glow(s, c, 14);
     }
 
     /** 开关滑块：整块底上画一个内缩的白色圆，保证四周能看到绿边。 */

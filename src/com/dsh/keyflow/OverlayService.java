@@ -846,18 +846,20 @@ public class OverlayService extends Service {
         }
     }
 
-    /** 删除模式下的勾选方格：选中是蓝底白勾，未选是空心蓝边。 */
+    /** 删除模式下的勾选方格：选中是红底浅红 + 红勾，未选是空心蓝边。 */
     private TextView selBox(boolean on) {
-        TextView t = label(on ? "✓" : "", 12, 0xFFFFFFFF, true);
+        TextView t = label("", 15, 0xFFE5484D, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(on ? Ui.accentGrad(this, 6) : round(0x00000000, 6, 0x99518BFF, 1));
+        setSelBox(t, on);
         return t;
     }
 
     private void setSelBox(TextView t, boolean on) {
         if (t == null) return;
         t.setText(on ? "✓" : "");
-        t.setBackground(on ? Ui.accentGrad(this, 6) : round(0x00000000, 6, 0x99518BFF, 1));
+        t.setTextColor(0xFFE5484D);
+        t.setBackground(on ? round(0x22E5484D, 6, 0xFFE5484D, 1)
+                : round(0x00000000, 6, 0x99518BFF, 1));
     }
 
     /** 面板里的小分区标题：按键 / 鼠标 / 悬浮窗。 */
@@ -1206,7 +1208,9 @@ public class OverlayService extends Service {
             @Override public void onClick(View v) {
                 if (panelSelect) {
                     if (!panelSel.add(m.id)) panelSel.remove(m.id);
-                    setSelBox(selBoxes.get(m.id), panelSel.contains(m.id));
+                    boolean on = panelSel.contains(m.id);
+                    setSelBox(selBoxes.get(m.id), on);
+                    v.setBackground(on ? round(0x14E5484D, 10, 0, 0) : null);
                     if (selDel != null) selDel.setText("删除 " + panelSel.size());
                     return;
                 }
