@@ -230,31 +230,9 @@ public final class Ui {
         return t;
     }
 
-    /**
-     * 毛玻璃药丸：底层半透明渐变 + 顶层「白→透明」的顶部高光 + 一圈很细的半透明描边。
-     * 等价于 XML 里用 &lt;layer-list&gt; 叠三个 &lt;shape&gt;（底层渐变 / 高光渐变 / 描边）。
-     */
-    public static android.graphics.drawable.Drawable glassPill(Context c, int bg, float radiusDp) {
-        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{lighten(bg, dark ? 0.10f : 0.18f), bg});
-        base.setCornerRadius(dp(c, radiusDp));
-
-        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{dark ? 0x33FFFFFF : 0x99FFFFFF, 0x00FFFFFF});
-        sheen.setCornerRadius(dp(c, radiusDp));
-
-        GradientDrawable stroke = new GradientDrawable();
-        stroke.setColor(0x00000000);
-        stroke.setCornerRadius(dp(c, radiusDp));
-        stroke.setStroke(Math.max(1, dp(c, 1)), dark ? 0x33FFFFFF : 0x66FFFFFF);
-
-        return new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{base, sheen, stroke});
-    }
-
     public static TextView pill(Context c, String s, int fg, int bg) {
         TextView t = text(c, s, 10, fg, true);
-        t.setBackground(glassPill(c, bg, 9));
+        t.setBackground(round(bg, 9, c, 0, 0));
         t.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
         return t;
     }
@@ -295,7 +273,7 @@ public final class Ui {
         TextView t = text(c, s, 14.5f, primary ? Color.WHITE : INK, true);
         t.setGravity(Gravity.CENTER);
         GradientDrawable g = primary ? accentGrad(c, 15) : softGrad(c, 15);
-        t.setBackground(halo(c, ripple(c, g), 15, 3));
+        t.setBackground(halo(c, ripple(c, g), 15, 1.5f));
         t.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, heightDp)));
         t.setClickable(true);
         return t;
@@ -319,7 +297,16 @@ public final class Ui {
         track.setBounds(0, 0, dp(c, 52), trackH);
 
         s.setShowText(false);
-        s.setTrackDrawable(track);
+        // 轨道外面再套一圈很细的半透明白，作为开关的「高光」
+        GradientDrawable rim = new GradientDrawable();
+        rim.setCornerRadius((trackH + dp(c, 4)) / 2f);
+        rim.setColor(dark ? 0x2EFFFFFF : 0x8CFFFFFF);
+        android.graphics.drawable.LayerDrawable trackLayer =
+                new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{rim, track});
+        int rimIn = Math.max(1, dp(c, 2));
+        trackLayer.setLayerInset(1, rimIn, rimIn, rimIn, rimIn);
+        s.setTrackDrawable(trackLayer);
         s.setThumbDrawable(new Thumb(c, 28, 3));
         s.setSwitchMinWidth(dp(c, 52));
         s.setMinimumWidth(dp(c, 52));
