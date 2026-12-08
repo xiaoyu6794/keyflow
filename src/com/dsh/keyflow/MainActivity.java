@@ -1572,14 +1572,83 @@ content.addView(look);
 
     static class BubbleDot extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float d;
+        /** 外围光晕：半径 = 球半径 × glowScale；glowAlpha 是最深处的透明度（0~255）。 */
+        private boolean glow = true;
+        private float glowScale = 1.8f;
+        private int glowAlpha = 120;
+        /** 呼吸系数，在 breatheFrom ~ 1 之间来回。 */
+        private float breathe = 1f;
+        private float breatheFrom = 0.55f;
+        private android.animation.ValueAnimator anim;
+
         BubbleDot(Context c, int sizeDp) {
             super(c);
             d = c.getResources().getDisplayMetrics().density;
         }
+
+        /** 调光晕：外扩倍数（1.4~2.4 比较自然）和最深透明度（0~255）。 */
+        void glow(float scale, int alpha) {
+            glowScale = Math.max(1.05f, scale);
+            glowAlpha = Math.max(0, Math.min(255, alpha));
+            invalidate();
+        }
+
+        /** 不要光晕（比如缩略图里）。 */
+        void noGlow() {
+            glow = false;
+            stopBreathe();
+            invalidate();
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (glow) startBreathe();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            stopBreathe();
+            super.onDetachedFromWindow();
+        }
+
+        private void startBreathe() {
+            if (anim != null) return;
+            anim = android.animation.ValueAnimator.ofFloat(1f, breatheFrom);
+            anim.setDuration(2400);
+            anim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+            anim.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+            anim.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+            anim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                    breathe = (float) (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            anim.start();
+        }
+
+        private void stopBreathe() {
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
+            breathe = 1f;
+        }
+
         @Override protected void onDraw(Canvas canvas) {
             float w = getWidth(), h = getHeight();
             float cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2;
+            if (glow && r > 1) {
+                float R = r * glowScale;
+                int core = ((int) (glowAlpha * breathe) << 24) | (Ui.ACCENT & 0x00FFFFFF);
+                gp.setShader(new android.graphics.RadialGradient(cx, cy, R,
+                        new int[]{core, 0x00000000},
+                        new float[]{0.42f, 1f},
+                        android.graphics.Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, R, gp);
+                gp.setShader(null);
+            }
             p.setStyle(Paint.Style.FILL);
             p.setColor(0xE6518BFF);
             canvas.drawCircle(cx, cy, r, p);

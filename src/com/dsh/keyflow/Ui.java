@@ -230,9 +230,31 @@ public final class Ui {
         return t;
     }
 
+    /**
+     * 毛玻璃药丸：底层半透明渐变 + 顶层「白→透明」的顶部高光 + 一圈很细的半透明描边。
+     * 等价于 XML 里用 &lt;layer-list&gt; 叠三个 &lt;shape&gt;（底层渐变 / 高光渐变 / 描边）。
+     */
+    public static android.graphics.drawable.Drawable glassPill(Context c, int bg, float radiusDp) {
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{lighten(bg, dark ? 0.10f : 0.18f), bg});
+        base.setCornerRadius(dp(c, radiusDp));
+
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{dark ? 0x33FFFFFF : 0x99FFFFFF, 0x00FFFFFF});
+        sheen.setCornerRadius(dp(c, radiusDp));
+
+        GradientDrawable stroke = new GradientDrawable();
+        stroke.setColor(0x00000000);
+        stroke.setCornerRadius(dp(c, radiusDp));
+        stroke.setStroke(Math.max(1, dp(c, 1)), dark ? 0x33FFFFFF : 0x66FFFFFF);
+
+        return new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{base, sheen, stroke});
+    }
+
     public static TextView pill(Context c, String s, int fg, int bg) {
         TextView t = text(c, s, 10, fg, true);
-        t.setBackground(round(bg, 9, c, 0, 0));
+        t.setBackground(glassPill(c, bg, 9));
         t.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
         return t;
     }
