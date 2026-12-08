@@ -741,10 +741,22 @@ public class Injector {
     /** 连续被外部取消的次数；到 3 次就暂停注入，直到下一次按键。 */
     private int extCancelCount = 0;
     private boolean dead = false;
+    /** 紧急全松后的硬休眠截止时刻：这之前除抬手外一律不注入。 */
+    private long deadUntil = 0;
     private int holdHits = 0;
     private long lastHoldLogAt = 0;
     private int resyncCount = 0;
     private boolean resyncPaused = false;
+
+    /** 被节流丢弃后的补发：按最近一次「想要的状态」重发一次，保证最终位置不丢。 */
+    private final Runnable catchUp = new Runnable() {
+        @Override public void run() {
+            if (dead || resyncPaused) return;
+            LinkedHashMap<Integer, Press> want = new LinkedHashMap<>(lastDesired);
+            if (want.isEmpty()) return;
+            apply(want, "节流补发", false);
+        }
+    };
 
     private final Runnable resync = new Runnable() {
         @Override public void run() {
@@ -808,13 +820,21 @@ public class Injector {
     private boolean dispatch(GestureDescription g, String why) {
         long t0 = SystemClock.uptimeMillis();
         long gap = t0 - lastDispatchAt;
-        // 节流：重同步这类恢复型注入不许连着发，系统会一直 cancel
-        if (why.startsWith("重同步") && gap >= 0 && gap < 40) {
-            Diag.add("重同步节流，丢弃（间隔 " + gap + "ms）");
-            return false;
-        }
-        if (gap >= 0 && gap < 16) {
-            Diag.add("注入间隔过密 " + gap + "ms[" + why + "]");
+        // 抬手类注入（松开 / 回中松开 / 紧急全松）必须放行，否则会留下幽灵手指
+        boolean release = why.startsWith("松开") || why.startsWith("回中松开")
+                || why.startsWith("紧急全松") || why.startsWith("强制");
+        if (!release) {
+            if (deadUntil > t0) {
+                Diag.add("注入休眠，丢弃[" + why + "]（还剩 " + (deadUntil - t0) + "ms）");
+                return false;
+            }
+            // 硬节流：两次注入至少隔一帧（18ms），不到就直接丢弃，绝不发给系统
+            if (lastDispatchAt > 0 && gap < 18) {
+                Diag.add("注入节流丢弃[" + why + "] 间隔=" + gap + "ms");
+                h.removeCallbacks(catchUp);
+                h.postDelayed(catchUp, 20);
+                return false;
+            }
         }
         // 体检：除了主动抬手的几条，手势里的指头数必须和「按着」的一致。
         // 少了就是漏手指——新手势会把别人顶掉，游戏那边看到的是那根手指突然抬起。
@@ -857,7 +877,8 @@ public class Injector {
                     extCancelCount++;
                     if (extCancelCount >= 3) {
                         dead = true;
-                        Diag.add("连续 " + extCancelCount + " 次被外部取消：先强行抬起所有触点，再暂停注入");
+                        deadUntil = SystemClock.uptimeMillis() + 300;
+                        Diag.add("连续 " + extCancelCount + " 次被外部取消：先强行抬起所有触点，再休眠 300ms");
                         // 关键：暂停注入之前必须把触点抬起来，否则系统/游戏里会留下幽灵手指
                         forceReleaseAll();
                         if (MapService.I != null) {

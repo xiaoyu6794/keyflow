@@ -1016,7 +1016,7 @@ public class MapService extends AccessibilityService {
                 flushQueued = true;
                 mouseFlushPending = true;
                 h.removeCallbacks(this);
-                h.postDelayed(this, 16);
+                h.postDelayed(this, 20);
                 return;
             }
             MapItem v = mouseView();
@@ -1057,7 +1057,7 @@ public class MapService extends AccessibilityService {
                     tx = c[0];
                     ty = c[1];
                 }
-                if (inj.holdPath(MOUSE_ID, cx, cy, tx, ty, 18)) {
+                if (inj.holdPath(MOUSE_ID, cx, cy, tx, ty, 20)) {
                     mouseHeld = true;
                     mouseX = tx;
                     mouseY = ty;
@@ -1105,7 +1105,7 @@ public class MapService extends AccessibilityService {
                     inj.release(MOUSE_ID);
                     mouseHeld = false;
                     int nx = cx + dx, ny = cy + dy;
-                    if (inj.holdPath(MOUSE_ID, cx, cy, nx, ny, 18)) {
+                    if (inj.holdPath(MOUSE_ID, cx, cy, nx, ny, 20)) {
                         mouseHeld = true;
                         mouseX = nx;
                         mouseY = ny;
@@ -1113,7 +1113,7 @@ public class MapService extends AccessibilityService {
                     return;
                 }
             }
-            inj.move(MOUSE_ID, tx, ty, 16);
+            inj.move(MOUSE_ID, tx, ty, 20);
             mouseX = tx;
             mouseY = ty;
         }
@@ -1150,7 +1150,7 @@ public class MapService extends AccessibilityService {
         if (!flushQueued) {
             flushQueued = true;
             mouseFlushPending = true;
-            h.postDelayed(mouseFlush, 16);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
+            h.postDelayed(mouseFlush, 20);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
         }
     }
 
