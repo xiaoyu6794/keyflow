@@ -237,16 +237,20 @@ public final class Ui {
         return t;
     }
 
-    /** 给按钮 / 开关加一层「浮起」的高光：圆角外阴影，浅色和暗色底都看得见。 */
-    public static void glow(View v, Context c, float radiusDp) {
-        final float r = dp(c, radiusDp);
-        v.setOutlineProvider(new android.view.ViewOutlineProvider() {
-            @Override public void getOutline(View view, android.graphics.Outline o) {
-                o.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
-            }
-        });
-        v.setClipToOutline(false);
-        v.setElevation(dp(c, 3));
+    /**
+     * 高光：在控件背后垫一层更宽、半透明的白，看起来像浮在玻璃上（不用阴影，避免浅色底发灰）。
+     * inner 是原本的背景（含水波纹），四周各缩 haloDp，留出来的那一圈就是高光。
+     */
+    public static android.graphics.drawable.Drawable halo(Context c, android.graphics.drawable.Drawable inner,
+                                                          float radiusDp, float haloDp) {
+        GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(dp(c, radiusDp + haloDp));
+        ring.setColor(dark ? 0x2EFFFFFF : 0x8CFFFFFF);
+        android.graphics.drawable.LayerDrawable ld =
+                new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ring, inner});
+        int in = dp(c, haloDp);
+        ld.setLayerInset(1, in, in, in, in);
+        return ld;
     }
 
     /** 主按钮：主题色渐变（和键位徽标同一种材质）；次按钮：淡紫渐变。 */
@@ -269,10 +273,9 @@ public final class Ui {
         TextView t = text(c, s, 14.5f, primary ? Color.WHITE : INK, true);
         t.setGravity(Gravity.CENTER);
         GradientDrawable g = primary ? accentGrad(c, 15) : softGrad(c, 15);
-        t.setBackground(ripple(c, g));
+        t.setBackground(halo(c, ripple(c, g), 15, 3));
         t.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, heightDp)));
         t.setClickable(true);
-        glow(t, c, 15);
         return t;
     }
 
@@ -301,7 +304,6 @@ public final class Ui {
         s.setMinimumHeight(trackH);
         s.setThumbTextPadding(0);
         s.setSwitchPadding(dp(c, 8));
-        glow(s, c, 14);
     }
 
     /** 开关滑块：整块底上画一个内缩的白色圆，保证四周能看到绿边。 */

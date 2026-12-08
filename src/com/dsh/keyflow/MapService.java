@@ -143,8 +143,24 @@ public class MapService extends AccessibilityService {
             if (inj != null) { inj.release(JOY_ID); inj.forceRelease(JOY_ID); }
             inj.clearPivot();
             lastJoyX = Integer.MIN_VALUE;
+            return;
+        }
+        // 方向键还按着，只是这次注入被系统取消了：把摇杆补按回去，
+        // 否则游戏那头手指还停在抬起状态，表现就是「摇杆锁死 / 人物不动」。
+        if (joyDown && anyDirKeyDown() && inj != null) {
+            long now = SystemClock.uptimeMillis();
+            if (now - lastDirReapplyAt > 150) {
+                lastDirReapplyAt = now;
+                Diag.add("取消后方向仍在，补按摇杆 gen=" + dirGen);
+                h.postDelayed(new Runnable() {
+                    @Override public void run() { applyDirs(); }
+                }, 40);
+            }
         }
     }
+
+    /** 取消后补按摇杆的节流时刻。 */
+    private long lastDirReapplyAt = 0;
 
     /** 看门狗：方向键全抬起，但摇杆还记着按下超过 200ms → 强制回中松开。 */
     /** 是否还有方向键物理按着（左右/上下同时按也算按着，绝不能被看门狗误杀）。 */

@@ -617,7 +617,6 @@ public class OverlayService extends Service {
         selBar = null;
         selDel = null;
         pickBar = null;
-        selBoxes.clear();
         if (panelSelect) {
             LinearLayout sel = new LinearLayout(this);
             sel.setOrientation(LinearLayout.HORIZONTAL);
@@ -1210,7 +1209,6 @@ public class OverlayService extends Service {
                     if (!panelSel.add(m.id)) panelSel.remove(m.id);
                     boolean on = panelSel.contains(m.id);
                     setSelBox(selBoxes.get(m.id), on);
-                    v.setBackground(on ? round(0x14E5484D, 10, 0, 0) : null);
                     if (selDel != null) selDel.setText("删除 " + panelSel.size());
                     return;
                 }

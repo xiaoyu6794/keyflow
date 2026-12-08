@@ -704,9 +704,9 @@ public class Injector {
                     ? new LinkedHashMap<>(held) : new LinkedHashMap<>(lastDesired);
             if (want.isEmpty()) return;
             long now = SystemClock.uptimeMillis();
-            if (now - lastResyncAt < 80) {
+            if (now - lastResyncAt < 150) {
                 // 冷却期里不丢这次重同步，延后补上：丢掉了手指会一直停在抬起状态。
-                long wait = 80 - (now - lastResyncAt);
+                long wait = 150 - (now - lastResyncAt);
                 Diag.add("重同步冷却中，延后 " + wait + "ms");
                 h.removeCallbacks(this);
                 h.postDelayed(this, wait);
