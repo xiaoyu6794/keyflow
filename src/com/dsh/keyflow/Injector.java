@@ -830,8 +830,8 @@ public class Injector {
                 Diag.add("注入休眠，丢弃[" + why + "]（还剩 " + (deadUntil - t0) + "ms）");
                 return false;
             }
-            // 硬节流：两次注入至少隔一帧（18ms），不到就直接丢弃，绝不发给系统
-            if (lastDispatchAt > 0 && gap < 18) {
+            // 硬节流：两次注入至少隔一帧（16ms），不到就直接丢弃，绝不发给系统
+            if (lastDispatchAt > 0 && gap < 16) {
                 Diag.add("注入节流丢弃[" + why + "] 间隔=" + gap + "ms");
                 h.removeCallbacks(catchUp);
                 h.postDelayed(catchUp, 20);
