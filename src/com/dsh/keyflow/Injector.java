@@ -146,6 +146,11 @@ public class Injector {
     }
 
     public synchronized boolean hold(int id, int x, int y) {
+        if (dead) {
+            dead = false;
+            extCancelCount = 0;
+            Diag.add("新按键，恢复注入");
+        }
         boolean wasOrphan = held.containsKey(id) && !lastDesired.containsKey(id);
         lastDesired.put(id, new Press(id, x, y));   // 用户重新按下：先登记意图，避免被当孤儿
         Press cur = held.get(id);
@@ -691,6 +696,9 @@ public class Injector {
     private long endGrace = 0;
     /** 最近一次“不是被我们自己覆盖”的取消——通常是用户真的摸了屏幕。 */
     private long userCancelAt = 0;
+    /** 连续被外部取消的次数；到 3 次就暂停注入，直到下一次按键。 */
+    private int extCancelCount = 0;
+    private boolean dead = false;
     private int holdHits = 0;
     private long lastHoldLogAt = 0;
     private int resyncCount = 0;
@@ -699,6 +707,10 @@ public class Injector {
     private final Runnable resync = new Runnable() {
         @Override public void run() {
             if (resyncPaused) return;
+            if (dead) {
+                Diag.add("注入暂停中，跳过重同步（等下一次按键）");
+                return;
+            }
 
             LinkedHashMap<Integer, Press> want = lastDesired.isEmpty()
                     ? new LinkedHashMap<>(held) : new LinkedHashMap<>(lastDesired);
@@ -754,6 +766,14 @@ public class Injector {
     private boolean dispatch(GestureDescription g, String why) {
         long t0 = SystemClock.uptimeMillis();
         long gap = t0 - lastDispatchAt;
+        // 节流：重同步这类恢复型注入不许连着发，系统会一直 cancel
+        if (why.startsWith("重同步") && gap >= 0 && gap < 40) {
+            Diag.add("重同步节流，丢弃（间隔 " + gap + "ms）");
+            return false;
+        }
+        if (gap >= 0 && gap < 16) {
+            Diag.add("注入间隔过密 " + gap + "ms[" + why + "]");
+        }
         // 体检：除了主动抬手的几条，手势里的指头数必须和「按着」的一致。
         // 少了就是漏手指——新手势会把别人顶掉，游戏那边看到的是那根手指突然抬起。
         if (g.getStrokeCount() < held.size()
@@ -779,6 +799,7 @@ public class Injector {
                         return;
                     }
                     gestureDone = true;
+                    extCancelCount = 0;   // 这条手势活下来了，取消计数清零
                     Diag.add("完成[" + tag + "] 用时=" + done + "ms #" + my);
                     probeGap(tag, gap);
 
@@ -787,14 +808,16 @@ public class Injector {
                     gestureDone = true;
                     if (my != seq) {   // 旧代取消：当前笔画来自更新的那次，仍然有效
                         Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略 · 当前在按=" + heldDump());
-                        if (MapService.I != null) {
-                            try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
-                        }
-                        return;
+                        return;   // 旧代取消不改任何状态，也不去动方向的账
                     }
                     strokesValid = false;   // 只有当前这条被取消，笔画才真的失效
                     userCancelAt = SystemClock.uptimeMillis();
-                    Diag.add("手势被外部取消[" + tag + "] #" + my + "（多半是用户摸了屏幕）· 在按=" + heldDump());
+                    extCancelCount++;
+                    if (extCancelCount >= 3) {
+                        dead = true;
+                        Diag.add("连续 " + extCancelCount + " 次被外部取消，暂停注入，等下一次按键");
+                    }
+                    Diag.add("手势被外部取消[" + tag + "] #" + my + " · 在按=" + heldDump());
                     if (MapService.I != null) {
                         try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
                     }
@@ -802,7 +825,9 @@ public class Injector {
                         Diag.add("重同步暂停中，忽略这次取消");
                         return;
                     }
-                    h.post(resync);
+                    // 强制冷却：系统刚 cancel 完，绝不能 10ms 内再发，否则就是互相打断
+                    h.removeCallbacks(resync);
+                    h.postDelayed(resync, dead ? 800 : 150);
                 }
             }, h);
         } catch (Throwable t) {

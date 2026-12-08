@@ -1448,7 +1448,7 @@ public class MapService extends AccessibilityService {
             return;
         }
         if (it.mode == MapItem.MODE_TAP) {
-            inj.tap(x, y, Cfg.tapMs(this));
+            tapAsHold(it.id, x, y);
         } else if (it.mode == MapItem.MODE_REPEAT) {
             startRepeat(it, x, y);
         } else {
@@ -1475,6 +1475,29 @@ public class MapService extends AccessibilityService {
         if (r != null) h.removeCallbacks(r);
     }
 
+    /** 点击用的定时松开任务：同一按键重复点时，旧任务作废。 */
+    private final java.util.HashMap<Integer, Runnable> tapReleasers = new java.util.HashMap<>();
+
+    /**
+     * 点击也走「按住 → 定时松开」：所有笔画统一成 willContinue=true 的长笔画。
+     * 以前是往长按手势里塞一条 willContinue=false 的短笔画，部分 ROM/游戏会把整个
+     * 手势判成异常直接 cancel，表现就是「按住摇杆时按攻击，整个手势被取消」。
+     */
+    private void tapAsHold(final int id, final int x, final int y) {
+        if (inj == null) return;
+        inj.hold(id, x, y);
+        Runnable old = tapReleasers.remove(id);
+        if (old != null) h.removeCallbacks(old);
+        Runnable rel = new Runnable() {
+            @Override public void run() {
+                tapReleasers.remove(id);
+                if (inj != null) inj.release(id);
+            }
+        };
+        tapReleasers.put(id, rel);
+        h.postDelayed(rel, Math.max(12, Cfg.tapMs(this)));
+    }
+
     private void startRepeat(final MapItem it, final int x, final int y) {
         stopRepeat(it.id);
         final int gap = it.repeatMs > 0 ? it.repeatMs : Cfg.repeatMs(this);
@@ -1483,7 +1506,7 @@ public class MapService extends AccessibilityService {
             @Override public void run() {
                 if (!activeItem(it) || inj == null) return;
                 int[] p = jittered(jr, x, y);   // 连点每一发都换个落点
-                inj.tap(p[0], p[1], Cfg.tapMs(MapService.this));
+                tapAsHold(it.id, p[0], p[1]);
                 h.postDelayed(this, gap);
             }
         };
