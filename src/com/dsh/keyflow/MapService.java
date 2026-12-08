@@ -1038,6 +1038,7 @@ public class MapService extends AccessibilityService {
                     : (v.positioned() ? v.y + Cfg.offsetY(MapService.this) + v.oy
                     : getResources().getDisplayMetrics().heightPixels / 2);
             float k = Math.max(0.2f, v.vsens / 100f);
+            final float keepX = accX, keepY = accY;      // 注入被丢掉时用来还原
             int dx = (int) Math.max(-260, Math.min(260, accX * k * 2.2f));
             int dy = (int) Math.max(-260, Math.min(260, accY * k * 2.2f));
             accX = 0;
@@ -1061,6 +1062,14 @@ public class MapService extends AccessibilityService {
                     mouseHeld = true;
                     mouseX = tx;
                     mouseY = ty;
+                } else {
+                    // 被节流 / 休眠丢掉：把这一帧的位移还回去，20ms 后重试，别让视角卡住
+                    accX = keepX;
+                    accY = keepY;
+                    flushQueued = true;
+                    mouseFlushPending = true;
+                    h.removeCallbacks(this);
+                    h.postDelayed(this, 20);
                 }
                 return;
             }

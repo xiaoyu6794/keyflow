@@ -183,8 +183,9 @@ public class Injector {
     }
 
     public synchronized boolean hold(int id, int x, int y) {
-        if (dead) {
+        if (dead || deadUntil > SystemClock.uptimeMillis()) {
             dead = false;
+            deadUntil = 0;
             extCancelCount = 0;
             Diag.add("新按键，恢复注入");
         }
@@ -588,10 +589,11 @@ public class Injector {
     /** 第一次从圆心滑出：一条手势里完成“按下 + 滑动”，避免按下后立刻续接导致偶发丢键。 */
     public synchronized boolean holdPath(final int id, final int x0, final int y0,
                                          final int x1, final int y1, final int ms) {
-        if (dead) {
+        if (dead || deadUntil > SystemClock.uptimeMillis()) {
             dead = false;
+            deadUntil = 0;
             extCancelCount = 0;
-            Diag.add("摇杆重新按下，恢复注入");
+            Diag.add("摇杆/视角重新按下，恢复注入");
         }
         if (cleanRebuild(new Runnable() {
             @Override public void run() { holdPath(id, x0, y0, x1, y1, ms); }
@@ -874,8 +876,11 @@ public class Injector {
                     }
                     strokesValid = false;   // 只有当前这条被取消，笔画才真的失效
                     userCancelAt = SystemClock.uptimeMillis();
-                    extCancelCount++;
-                    if (extCancelCount >= 3) {
+                    boolean userGesture = tag.startsWith("按下") || tag.startsWith("加按")
+                            || tag.startsWith("滑出") || tag.startsWith("转向")
+                            || tag.startsWith("滑动") || tag.startsWith("点击");
+                    if (userGesture) extCancelCount++;
+                    if (userGesture && extCancelCount >= 3) {
                         dead = true;
                         deadUntil = SystemClock.uptimeMillis() + 300;
                         Diag.add("连续 " + extCancelCount + " 次被外部取消：先强行抬起所有触点，再休眠 300ms");
