@@ -578,6 +578,10 @@ public class OverlayService extends Service {
                             viewItem.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
                 }
             }));
+            card.addView(actionRow("◎", "键盘滑动范围",
+                    "键盘滑动转视角时的活动范围，越界会绕到圆心对面", new View.OnClickListener() {
+                @Override public void onClick(View v) { startViewRangePos(); }
+            }));
         }
 
         if (scoped && mouseMode) {
@@ -593,6 +597,7 @@ public class OverlayService extends Service {
                     "在屏幕上圈出鼠标能活动的范围，和按键重叠会变红", new View.OnClickListener() {
                 @Override public void onClick(View v) { startMouseRangePos(); }
             }));
+
         }
 
         if (panelLayout == null) card.addView(panelSection("悬浮窗"));
@@ -2507,6 +2512,22 @@ public class OverlayService extends Service {
 
     /** 和定位键位一样：拖动屏幕选圆心，底部滑杆调半径，勾保存、叉取消。 */
     private void startMouseRangePos() {
+        startRangePos(false);
+    }
+
+    /** 键盘滑动范围默认圆心：屏幕中心。 */
+    private int[] defaultViewCenter() {
+        int sw = getResources().getDisplayMetrics().widthPixels;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        return new int[]{sw / 2, sh / 2};
+    }
+
+    private void startViewRangePos() {
+        startRangePos(true);
+    }
+
+    /** 范围设置：forView=false 鼠标滑动，true 键盘滑动。界面和交互完全一样。 */
+    private void startRangePos(final boolean forView) {
         closePanel();
         closeCross();
         closeRange();
@@ -2514,15 +2535,16 @@ public class OverlayService extends Service {
 
         final RangeView rv = new RangeView(this);
         rangeView = rv;
-        int mcx = Cfg.mouseCx(this), mcy = Cfg.mouseCy(this);
+        int mcx = forView ? Cfg.viewCx(this) : Cfg.mouseCx(this);
+        int mcy = forView ? Cfg.viewCy(this) : Cfg.mouseCy(this);
         if (mcx < 0 || mcy < 0) {
-            int[] c = defaultMouseCenter();
+            int[] c = forView ? defaultViewCenter() : defaultMouseCenter();
             mcx = c[0];
             mcy = c[1];
         }
         rv.cx = mcx;
         rv.cy = mcy;
-        rv.pct = Cfg.mouseRangePct(this);
+        rv.pct = forView ? Cfg.viewRangePct(this) : Cfg.mouseRangePct(this);
 
         final FrameLayout root = new FrameLayout(this);
         root.addView(rv, new FrameLayout.LayoutParams(-1, -1));
@@ -2579,14 +2601,21 @@ public class OverlayService extends Service {
             @Override public void onClick(View v) {
                 int pct = rv.pct;
                 int x = rv.screenX(), y = rv.screenY();
-                Cfg.setInt(OverlayService.this, "mouse_range_pct", pct);
-                Cfg.setInt(OverlayService.this, "mouse_cx", x);
-                Cfg.setInt(OverlayService.this, "mouse_cy", y);
+                if (forView) {
+                    Cfg.setInt(OverlayService.this, "view_range_pct", pct);
+                    Cfg.setInt(OverlayService.this, "view_cx", x);
+                    Cfg.setInt(OverlayService.this, "view_cy", y);
+                } else {
+                    Cfg.setInt(OverlayService.this, "mouse_range_pct", pct);
+                    Cfg.setInt(OverlayService.this, "mouse_cx", x);
+                    Cfg.setInt(OverlayService.this, "mouse_cy", y);
+                }
                 closeRange();
                 refreshMarkers();
-                Notif.toast(OverlayService.this, pct <= 0 ? "鼠标移动范围已关闭"
-                        : "鼠标范围已保存：" + pct + "% · " + x + "," + y);
-                Diag.add("鼠标范围保存 " + pct + "% " + x + "," + y);
+                String who = forView ? "键盘滑动" : "鼠标";
+                Notif.toast(OverlayService.this, pct <= 0 ? who + "移动范围已关闭"
+                        : who + "范围已保存：" + pct + "% · " + x + "," + y);
+                Diag.add(who + "范围保存 " + pct + "% " + x + "," + y);
             }
         });
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(28), dp(24));

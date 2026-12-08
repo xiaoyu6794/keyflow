@@ -807,8 +807,7 @@ public class MapService extends AccessibilityService {
             if (Cfg.antiOn(MapService.this) && activeSrc != 1) return;   // 已被另一套接管
             MapItem v = viewItem();
             if (v == null || v.viewMode != 0) return;
-            float max = Math.min(getResources().getDisplayMetrics().widthPixels,
-                    getResources().getDisplayMetrics().heightPixels) * 0.45f;
+            float max = viewMaxDist();
             viewDist += Math.max(1, v.vspeed) * 0.04f;
             if (viewDist > max) viewDist = max;
             int tx = viewCx + (int) Math.round(viewUx * viewDist);
@@ -1073,6 +1072,34 @@ public class MapService extends AccessibilityService {
     }
 
     /** 视野滑动：方向键只用来表示方向，不需要定位；触点从视野中心往外走。 */
+    /** 键盘滑动的圆形范围：越界就返回圆心对面的坐标（没越界返回 null）。 */
+    private int[] viewWrap(int tx, int ty) {
+        int pct = Cfg.viewRangePct(this);
+        if (pct <= 0 || inj == null) return null;
+        int cx = Cfg.viewCx(this), cy = Cfg.viewCy(this);
+        if (cx < 0 || cy < 0) { cx = viewCx; cy = viewCy; }
+        if (cx <= 0 && cy <= 0) return null;   // 圆心还没定，不做绕行
+        int gap = Math.min(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels);
+        int rad = (int) (gap * pct / 100f);
+        if (rad <= 0) return null;
+        float vx = tx - cx, vy = ty - cy;
+        float dist = (float) Math.hypot(vx, vy);
+        if (dist <= rad) return null;
+        float ux = vx / dist, uy = vy / dist;
+        return new int[]{Math.round(cx - ux * rad * 0.92f), Math.round(cy - uy * rad * 0.92f)};
+    }
+
+    /** 键盘滑动能滑到的最远距离（受范围设置限制）。 */
+    private float viewMaxDist() {
+        int gap = Math.min(getResources().getDisplayMetrics().widthPixels,
+                getResources().getDisplayMetrics().heightPixels);
+        float max = gap * 0.45f;
+        int pct = Cfg.viewRangePct(this);
+        if (pct > 0) max = Math.min(max, gap * pct / 100f);
+        return max;
+    }
+
     private void applyView(MapItem v, int dx, int dy) {
         if (v.vinput == 1) {
             // 鼠标滑动：等鼠标事件（Android 14 才有），方向键不再驱动
@@ -1103,6 +1130,14 @@ public class MapService extends AccessibilityService {
                     lastJoyY = ty;
                 }
             } else if (tx != lastJoyX || ty != lastJoyY) {
+                int[] w = viewWrap(tx, ty);
+                if (w != null) {
+                    inj.rebase(JOY_ID, w[0], w[1]);
+                    lastJoyX = w[0];
+                    lastJoyY = w[1];
+                    Diag.add("键盘滑动越界，绕到对面 " + w[0] + "," + w[1]);
+                    return;
+                }
                 inj.move(JOY_ID, tx, ty, 120);
                 lastJoyX = tx;
                 lastJoyY = ty;

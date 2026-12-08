@@ -49,9 +49,14 @@ public class AppKeysActivity extends ZoomActivity {
         LinearLayout root = Ui.col(this);
         root.setBackground(Ui.bg(this));
         root.setFitsSystemWindows(true);
-        root.addView(topBar());
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.leftMargin = Ui.sidePad(this);
+        tlp.rightMargin = Ui.sidePad(this);
+        tlp.topMargin = Ui.dp(this, 6);
+        root.addView(topBar(), tlp);
 
         ScrollView sc = new ScrollView(this);
+        sc.setElevation(0);
         sc.setClipToPadding(false);
         listCol = Ui.col(this);
         int side = Ui.sidePad(this);
@@ -62,7 +67,55 @@ public class AppKeysActivity extends ZoomActivity {
         return root;
     }
 
+    /** 页头：悬浮卡片，压在滚动内容之上，颜色取应用图标主色的淡染。 */
     private View topBar() {
+        LinearLayout card = Ui.col(this);
+        card.setBackground(Ui.round(0xF2FFFFFF | (Ui.lighten(iconTint(), 0.90f) & 0x00FFFFFF),
+                20, this, 0x40FFFFFF, 0));
+        card.setElevation(Ui.dp(this, 12));
+        card.setClipChildren(false);
+        card.addView(topBarRow());
+        return card;
+    }
+
+    /** 应用图标主色：跳过黑白灰，取饱和度高的像素平均。 */
+    private int iconTint = 0;
+
+    private int iconTint() {
+        if (iconTint != 0) return iconTint;
+        try {
+            android.graphics.drawable.Drawable d = getPackageManager()
+                    .getApplicationIcon(pkg == null || pkg.length() == 0 ? getPackageName() : pkg);
+            int n = 30;
+            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(
+                    n, n, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas cv = new android.graphics.Canvas(bm);
+            d.setBounds(0, 0, n, n);
+            d.draw(cv);
+            long r = 0, g = 0, b = 0;
+            int cnt = 0;
+            for (int y = 0; y < n; y++) {
+                for (int x = 0; x < n; x++) {
+                    int p = bm.getPixel(x, y);
+                    if (((p >>> 24) & 0xFF) < 170) continue;
+                    int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
+                    int mx = Math.max(rr, Math.max(gg, bb));
+                    int mn = Math.min(rr, Math.min(gg, bb));
+                    if (mx - mn < 30) continue;      // 灰/白/黑不要
+                    r += rr;
+                    g += gg;
+                    b += bb;
+                    cnt++;
+                }
+            }
+            if (cnt > 20) iconTint = 0xFF000000 | ((int) (r / cnt) << 16) | ((int) (g / cnt) << 8) | (int) (b / cnt);
+        } catch (Throwable ignored) {
+        }
+        if (iconTint == 0) iconTint = Ui.ACCENT;
+        return iconTint;
+    }
+
+    private View topBarRow() {
         LinearLayout bar = Ui.row(this);
         bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 8));
         Ico back = new Ico(this, Ico.BACK);
