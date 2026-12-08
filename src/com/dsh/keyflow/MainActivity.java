@@ -1574,8 +1574,8 @@ content.addView(look);
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float d;
-        /** 外围光晕：半径 = 球半径 × glowScale；glowAlpha 是最深处的透明度（0~255）。 */
-        private boolean glow = true;
+        /** 外围光晕：半径 = 球半径 × glowScale；glowAlpha 是最深处的透明度（0~255）。默认关。 */
+        private boolean glow = false;
         private float glowScale = 1.8f;
         private int glowAlpha = 120;
         /** 呼吸系数，在 breatheFrom ~ 1 之间来回。 */

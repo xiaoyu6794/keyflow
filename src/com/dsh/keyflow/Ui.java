@@ -297,16 +297,7 @@ public final class Ui {
         track.setBounds(0, 0, dp(c, 52), trackH);
 
         s.setShowText(false);
-        // 轨道外面再套一圈很细的半透明白，作为开关的「高光」
-        GradientDrawable rim = new GradientDrawable();
-        rim.setCornerRadius((trackH + dp(c, 4)) / 2f);
-        rim.setColor(dark ? 0x2EFFFFFF : 0x8CFFFFFF);
-        android.graphics.drawable.LayerDrawable trackLayer =
-                new android.graphics.drawable.LayerDrawable(
-                        new android.graphics.drawable.Drawable[]{rim, track});
-        int rimIn = Math.max(1, dp(c, 2));
-        trackLayer.setLayerInset(1, rimIn, rimIn, rimIn, rimIn);
-        s.setTrackDrawable(trackLayer);
+        s.setTrackDrawable(track);
         s.setThumbDrawable(new Thumb(c, 28, 3));
         s.setSwitchMinWidth(dp(c, 52));
         s.setMinimumWidth(dp(c, 52));
