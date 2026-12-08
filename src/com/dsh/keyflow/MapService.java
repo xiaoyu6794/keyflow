@@ -383,6 +383,113 @@ public class MapService extends AccessibilityService {
         releaseAll();
     }
 
+    // ============ 前台识别：事件过滤 → 窗口核对 → UsageStats 兜底 ============
+    private String fgEventPkg = "";
+    private long fgEventAt = 0;
+
+    private final Runnable fgConfirm = new Runnable() {
+        @Override public void run() { resolveForeground(); }
+    };
+
+    /** 系统弹窗 / 输入法 / 桌面 / 自己：都不算「正在玩的游戏」。 */
+    private boolean fgNoise(String s) {
+        if (s == null || s.length() == 0) return true;
+        if (isSelf(s) || isHome(s) || noisePkg(s)) return true;
+        if (s.equals("com.android.systemui") || s.startsWith("com.android.systemui.")) return true;
+        String l = s.toLowerCase();
+        return l.contains("inputmethod") || l.contains(".ime") || l.endsWith(".input")
+                || l.startsWith("com.baidu.input") || l.startsWith("com.sohu.input")
+                || l.startsWith("com.google.android.inputmethod");
+    }
+
+    private String winPkg(AccessibilityWindowInfo w) {
+        try {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r == null) return null;
+            CharSequence p = r.getPackageName();
+            return p == null ? null : p.toString();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 第三层兜底：最近 2 秒内最后一个 ACTIVITY_RESUMED（没有使用情况权限时返回空）。 */
+    private String usageFg() {
+        try {
+            android.app.usage.UsageStatsManager us = (android.app.usage.UsageStatsManager)
+                    getSystemService(Context.USAGE_STATS_SERVICE);
+            if (us == null) return "";
+            long now = System.currentTimeMillis();
+            android.app.usage.UsageEvents ev = us.queryEvents(now - 2000, now);
+            if (ev == null) return "";
+            android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
+            String best = "";
+            while (ev.hasNextEvent()) {
+                ev.getNextEvent(e);
+                if (e.getEventType() == android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED) {
+                    String p = e.getPackageName();
+                    if (!fgNoise(p)) best = p;
+                }
+            }
+            return best;
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    /**
+     * 唯一的「当前到底哪个应用在前台」判断入口。
+     * 先主动核对可见窗口，再合并事件流包名，最后用 UsageStats 兜底。
+     */
+    public String getRealForegroundPackage() {
+        String fromWin = "";
+        String how = "";
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            if (ws != null) {
+                for (AccessibilityWindowInfo w : ws) {
+                    if (w == null) continue;
+                    if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                    String s = winPkg(w);
+                    if (s == null || s.length() == 0) continue;
+                    if (w.isActive() || w.isFocused()) {
+                        if (fgNoise(s)) {
+                            Diag.add("[ForegroundResolve] 拦截系统弹窗 " + s);
+                            continue;
+                        }
+                        fromWin = s;
+                        how = "active";
+                        break;
+                    }
+                    if (fromWin.length() == 0) {
+                        if (fgNoise(s)) {
+                            Diag.add("[ForegroundResolve] 拦截系统弹窗 " + s);
+                            continue;
+                        }
+                        fromWin = s;
+                        how = "顶层";
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (fromWin.length() > 0) {
+            Diag.add("[ForegroundResolve] 通过getWindows确认前台为: " + fromWin + "（" + how + "）");
+            return fromWin;
+        }
+        if (SystemClock.uptimeMillis() - fgEventAt < 3000 && fgEventPkg.length() > 0) {
+            Diag.add("[ForegroundResolve] getWindows 无结果，用事件包名 " + fgEventPkg);
+            return fgEventPkg;
+        }
+        String u = usageFg();
+        if (u.length() > 0) {
+            Diag.add("[ForegroundResolve] UsageStats 兜底 " + u);
+            return u;
+        }
+        return "";
+    }
+
+    /** 事件入口：只收 Activity 级切换，过滤干扰项，150ms 后再确认。 */
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
         int type = event.getEventType();
@@ -392,20 +499,35 @@ public class MapService extends AccessibilityService {
         if (p == null) return;
         String s = p.toString();
         if (s == null || s.length() == 0) return;
-        if (isSelf(s) || isHome(s)) {
-            lastPkg = "";   // 回到键流 / 桌面：清掉上一次的游戏，别让它粘住
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            CharSequence cn = event.getClassName();
+            String c = cn == null ? "" : cn.toString();
+            if (!c.contains("Activity")) {
+                Diag.add("[ForegroundResolve] 拦截非 Activity 事件 " + s + " / " + c);
+                return;
+            }
+        }
+        if (fgNoise(s)) {
+            Diag.add("[ForegroundResolve] 拦截系统弹窗 " + s);
             return;
         }
-        if (noisePkg(s)) return;
+        fgEventPkg = s;
+        fgEventAt = SystemClock.uptimeMillis();
+        h.removeCallbacks(fgConfirm);
+        h.postDelayed(fgConfirm, 150);
+    }
+
+    /** 防抖后确认：主动核对窗口，真的变了才更新映射。 */
+    private void resolveForeground() {
+        String real = getRealForegroundPackage();
+        if (real.length() == 0) return;
         String prev = lastPkg;
-        String ok = pickFg(s);
+        String ok = pickFg(real);
         if (ok == null || ok.length() == 0) return;
-        boolean changed = !ok.equals(prev);
-        if (changed) {
-            Diag.lastFg = ok;   // 只记真正切换过去的已配置应用，未配置应用不写旧值
-            Life.targetForeground(this, ok);
-            if (OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(ok);
-        }
+        if (ok.equals(prev)) return;
+        Diag.lastFg = ok;
+        Life.targetForeground(this, ok);
+        if (OverlayService.I != null) OverlayService.I.onForegroundMaybeChanged(ok);
     }
 
     /** 自己、系统界面这些不算"正在玩的游戏"。 */
@@ -551,6 +673,12 @@ public class MapService extends AccessibilityService {
     }
 
     public String foreground() {
+        String real = "";
+        try { real = getRealForegroundPackage(); } catch (Throwable ignored) {}
+        if (real != null && real.length() > 0) {
+            lastPkg = real;
+            return real;
+        }
         String prev = lastPkg == null ? "" : lastPkg;
         String rootPkg = null;
         try {
