@@ -803,9 +803,32 @@ public class EditActivity extends ZoomActivity {
         item.kl = c[2];
         item.kr = c[3];
         Cfg.upsert(this, item);
+        // 同时把已经建好的 W/A/S/D（或方向键）键位标成摇杆方向，
+        // 这样键位页那个「自动识别方向」和这里效果一致，页面里也能立刻看到结果。
+        List<MapItem> all = Cfg.items(this);
+        int n = 0;
+        for (MapItem m : all) {
+            if (m.kind != MapItem.KIND_KEY) continue;
+            int d = dirForKey(m.keyCode);
+            if (d == 0) continue;
+            boolean arrowKey = m.keyCode == KeyEvent.KEYCODE_DPAD_UP
+                    || m.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
+                    || m.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                    || m.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
+            if (arrowKey != arrows) continue;
+            m.dir = d;
+            m.mode = MapItem.MODE_HOLD;
+            n++;
+        }
+        if (n > 0) Cfg.saveItems(this, all);
         if (MapService.I != null) MapService.I.reload();
         refreshDirStatus();
-        Notif.toast(this, arrows ? "已识别 ↑↓←→ 方向键" : "已识别 W/A/S/D");
+        if (n == 0) {
+            Notif.toast(this, arrows ? "已指定方向键；没有找到现成的方向键位"
+                    : "已指定 W/A/S/D；先把 W/A/S/D 键位建到键位页");
+        } else {
+            Notif.toast(this, arrows ? "已识别 " + n + " 个方向键位" : "已识别 " + n + " 个 W/A/S/D 键位");
+        }
     }
 
     private MapItem dirKey(int d) {
@@ -888,7 +911,12 @@ public class EditActivity extends ZoomActivity {
             @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
             @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
         });
-        card.addView(sb);
+        LinearLayout barRow = Ui.row(this);
+        barRow.addView(sb, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
+        rlp.leftMargin = Ui.dp(this, 8);
+        barRow.addView(Ui.resetSeek(this, sb, 120 - 60), rlp);
+        card.addView(barRow);
 
         TextView hint = Ui.text(this, "手柄默认在游戏摇杆右侧；进游戏后拖手柄右上角的小点可以移动。半径按游戏摇杆的实际大小调。", 10, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 4), 0, 0);

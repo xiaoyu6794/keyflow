@@ -111,6 +111,9 @@ public class MapItem {
         return 0;
     }
 
+    /** 摇杆有没有指定方向键（没指定时运行时会退化成直接用 W/A/S/D）。 */
+    public boolean hasDirs() { return ku >= 0 || kd >= 0 || kl >= 0 || kr >= 0; }
+
     public int dirKey(int d) {
         switch (d) {
             case 1: return ku;

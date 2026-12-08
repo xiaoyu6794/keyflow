@@ -4,19 +4,70 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** SharedPreferences 配置。键位用一段 JSON 保存。 */
 public final class Cfg {
     public static final String PREFS = "keyflow";
     /** 每个应用默认就有的一套键位。 */
-    public static final String DEFAULT_LAYOUT = "默认";
+    public static final String DEFAULT_LAYOUT = "方案1";
     private Cfg() {}
 
+    private static boolean migrated = false;
+
     public static SharedPreferences sp(Context c) {
-        return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        SharedPreferences s = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!migrated) {
+            migrated = true;
+            try { migrateDefaultLayout(s); } catch (Throwable ignored) {}
+        }
+        return s;
+    }
+
+    /** 老版本的默认方案叫「默认」，2.4.3 起叫「方案1」：一次性把存量键位和方案名改过来。 */
+    private static void migrateDefaultLayout(SharedPreferences s) {
+        if (s.getBoolean("mig_layout_name", false)) return;
+        SharedPreferences.Editor ed = s.edit();
+        String raw = s.getString("items", "[]");
+        try {
+            JSONArray a = new JSONArray(raw == null ? "[]" : raw);
+            boolean ch = false;
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o != null && "默认".equals(o.optString("lyt", ""))) {
+                    o.put("lyt", DEFAULT_LAYOUT);
+                    ch = true;
+                }
+            }
+            if (ch) ed.putString("items", a.toString());
+        } catch (Throwable ignored) {}
+        Map<String, ?> all = s.getAll();
+        for (String k : all.keySet()) {
+            Object v = all.get(k);
+            if (!(v instanceof String)) continue;
+            if (!k.startsWith("ly_") && !k.startsWith("lya_")) continue;
+            if ("默认".equals(v)) {
+                ed.putString(k, DEFAULT_LAYOUT);
+                continue;
+            }
+            if (!k.startsWith("ly_")) continue;
+            try {
+                JSONArray la = new JSONArray((String) v);
+                boolean ch = false;
+                for (int i = 0; i < la.length(); i++) {
+                    if ("默认".equals(la.optString(i, ""))) {
+                        la.put(i, DEFAULT_LAYOUT);
+                        ch = true;
+                    }
+                }
+                if (ch) ed.putString(k, la.toString());
+            } catch (Throwable ignored) {}
+        }
+        ed.putBoolean("mig_layout_name", true).apply();
     }
 
     public static int tapMs(Context c) { return clamp(sp(c).getInt("tap_ms", 28), 8, 150); }
@@ -314,10 +365,10 @@ public final class Cfg {
     public static String nextLayoutName(Context c, String pkg) {
         List<String> ls = layouts(c, pkg);
         for (int i = 2; i < 999; i++) {
-            String n = "方案 " + i;
+            String n = "方案" + i;
             if (!ls.contains(n)) return n;
         }
-        return "方案 " + System.currentTimeMillis();
+        return "方案" + System.currentTimeMillis();
     }
 
     /** 切换方案：键位立即换一套，正在按的键先松开。 */

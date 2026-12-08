@@ -1174,16 +1174,16 @@ content.addView(look);
 
         content.addView(Ui.section(this, "时序"));
         LinearLayout tim = Ui.card(this);
-        tim.addView(slider("点击按住时长", "太短游戏不认，太长会变成长按", 8, 120, Cfg.tapMs(this), "ms",
+        tim.addView(slider("点击按住时长", "太短游戏不认，太长会变成长按", 8, 120, Cfg.tapMs(this), 28, "ms",
                 new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "tap_ms", v); } }));
         tim.addView(divider());
-        tim.addView(slider("连点间隔", "连点模式下两次点击的间隔", 35, 300, Cfg.repeatMs(this), "ms",
+        tim.addView(slider("连点间隔", "连点模式下两次点击的间隔", 35, 300, Cfg.repeatMs(this), 90, "ms",
                 new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "rep_ms", v); } }));
         tim.addView(divider());
-        tim.addView(slider("丢键看门狗", "这么久没收到按键就自动全部松开", 20, 300, Cfg.watchdogSec(this), "s",
+        tim.addView(slider("丢键看门狗", "这么久没收到按键就自动全部松开", 20, 300, Cfg.watchdogSec(this), 90, "s",
                 new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "dog_s", v); } }));
         tim.addView(divider());
-        tim.addView(slider("多键重建间隔", "同时按多个键时先松再按的空隙；组合键失灵就调大，移动中按技能会停一下就调小", 0, 60, Cfg.rebuildMs(this), "ms",
+        tim.addView(slider("多键重建间隔", "同时按多个键时先松再按的空隙；组合键失灵就调大，移动中按技能会停一下就调小", 0, 60, Cfg.rebuildMs(this), 0, "ms",
                 new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "rebuild_ms", v); } }));
         content.addView(tim);
 
@@ -1488,7 +1488,7 @@ content.addView(look);
     }
 
     private View slider(String title, String sub, final int min, final int max, int value,
-                        final String unit, final IntCb cb) {
+                        final int def, final String unit, final IntCb cb) {
         LinearLayout box = Ui.col(this);
         box.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 6));
         LinearLayout head = Ui.row(this);
@@ -1515,7 +1515,12 @@ content.addView(look);
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
             @Override public void onStopTrackingTouch(SeekBar seekBar) {}
         });
-        box.addView(sb);
+        LinearLayout barRow = Ui.row(this);
+        barRow.addView(sb, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
+        rlp.leftMargin = Ui.dp(this, 8);
+        barRow.addView(Ui.resetSeek(this, sb, def - min), rlp);
+        box.addView(barRow);
         return box;
     }
 

@@ -457,22 +457,22 @@ public class OverlayService extends Service {
         if (!scoped) {
             card.addView(appListRows());
         } else if (panelLayout == null) {
+            // 方案改成横向胶囊，和键位页一致；可左右滑动
+            android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout chips = new LinearLayout(this);
+            chips.setOrientation(LinearLayout.HORIZONTAL);
+            chips.setGravity(Gravity.CENTER_VERTICAL);
             for (final String ly : layers) {
-                int cnt = 0;
-                for (MapItem m : Cfg.items(this)) {
-                    if (m.kind != MapItem.KIND_KEY || !Cfg.inPkg(m, fgNow)) continue;
-                    if (ly.equals(m.layout)) cnt++;
-                }
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(10), dp(12), dp(10), dp(12));
-                row.setBackground(round(ly.equals(actLayer) ? 0x1A518BFF : 0x0A000000, 10, 0, 0));
-                TextView t = label(ly, 14, 0xFF17171C, true);
-                row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-                if (ly.equals(actLayer)) row.addView(label("当前  ", 10, 0xFF1DB954, true));
-                row.addView(label(cnt + " 个 ›", 11, 0xFF8A8A98, false));
-                row.setOnClickListener(new View.OnClickListener() {
+                boolean on = ly.equals(actLayer);
+                TextView chip = Ui.pill(this, ly, on ? 0xFFFFFFFF : 0xFF4B4B5A,
+                        on ? Ui.ACCENT : 0xFFF1EFF9);
+                if (on) chip.setBackground(Ui.accentGrad(this, 9));
+                chip.setTextSize(12);
+                chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+                clp.rightMargin = dp(6);
+                chip.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         panelLayout = ly;
                         panelSelect = false;
@@ -480,26 +480,23 @@ public class OverlayService extends Service {
                         openPanel();
                     }
                 });
-                row.setOnLongClickListener(new View.OnLongClickListener() {
+                chip.setOnLongClickListener(new View.OnLongClickListener() {
                     @Override public boolean onLongClick(View v) {
                         showLayoutMenu(fgNow, ly);
                         return true;
                     }
                 });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-                lp.bottomMargin = dp(6);
-                card.addView(row, lp);
+                chips.addView(chip, clp);
             }
-            TextView addLy = label("＋ 新方案", 13, Ui.ACCENT, true);
-            addLy.setGravity(Gravity.CENTER);
-            addLy.setPadding(dp(10), dp(11), dp(10), dp(11));
-            addLy.setBackground(Ui.ripple(this, round(Ui.LAV, 12, 0x22000000, 1)));
+            TextView addLy = Ui.pill(this, "＋ 新方案", 0xFF3F6FE0, 0xFFEAEDFF);
+            addLy.setTextSize(12);
+            addLy.setPadding(dp(12), dp(6), dp(12), dp(6));
             addLy.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { newLayoutPanel(fgNow); }
             });
-            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
-            alp.topMargin = dp(4);
-            card.addView(addLy, alp);
+            chips.addView(addLy);
+            hs.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
+            card.addView(hs);
             TextView tip = label("点一套方案进去看键位；长按可复制 / 重命名 / 删除", 10, 0xFF8A8A98, false);
             tip.setPadding(dp(4), dp(6), 0, 0);
             card.addView(tip);

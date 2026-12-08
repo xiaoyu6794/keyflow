@@ -64,7 +64,7 @@ public class IdleDimActivity extends ZoomActivity {
         content.addView(withGap(switchCard()));
         content.addView(withGap(previewCard()));
         content.addView(withGap(sliderCard("静置多久开始变淡", "最后摸过悬浮球之后，安静这么久才开始变淡", 5, 120,
-                Cfg.idleDimSec(this), " 秒", new Cb() {
+                Cfg.idleDimSec(this), 30, " 秒", new Cb() {
                     @Override public void on(int v) {
                         Cfg.setInt(IdleDimActivity.this, "idle_dim_s", v);
                         applyPreview();
@@ -72,7 +72,7 @@ public class IdleDimActivity extends ZoomActivity {
                     }
                 })));
         content.addView(withGap(sliderCard("变淡后的透明度", "数值越小越透；40% 左右既省眼，也还找得到球", 20, 90,
-                Cfg.idleDimAlpha(this), "%", new Cb() {
+                Cfg.idleDimAlpha(this), 45, "%", new Cb() {
                     @Override public void on(int v) {
                         Cfg.setInt(IdleDimActivity.this, "idle_dim_a", v);
                         applyPreview();
@@ -164,7 +164,7 @@ public class IdleDimActivity extends ZoomActivity {
     }
 
     private LinearLayout sliderCard(String title, String sub, final int min, final int max,
-                                    int value, final String unit, final Cb cb) {
+                                    int value, final int def, final String unit, final Cb cb) {
         LinearLayout card = Ui.card(this);
         LinearLayout head = Ui.row(this);
         LinearLayout col = Ui.col(this);
@@ -192,7 +192,12 @@ public class IdleDimActivity extends ZoomActivity {
             @Override public void onStartTrackingTouch(SeekBar bar) {}
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
-        card.addView(sb);
+        LinearLayout barRow = Ui.row(this);
+        barRow.addView(sb, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
+        rlp.leftMargin = Ui.dp(this, 8);
+        barRow.addView(Ui.resetSeek(this, sb, def - min), rlp);
+        card.addView(barRow);
         return card;
     }
 

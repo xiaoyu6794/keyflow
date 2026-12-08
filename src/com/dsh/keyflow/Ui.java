@@ -202,6 +202,18 @@ public final class Ui {
         return sb;
     }
 
+    /** 滑杆右侧的圆形「恢复默认」按钮：点一下把滑杆拨回默认进度。 */
+    public static TextView resetSeek(Context c, final SeekBar sb, final int progress) {
+        TextView t = text(c, "↺", 14, SUB, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(round(LAV, 15, c, 0, 0));
+        final int p = Math.max(0, Math.min(sb.getMax(), progress));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sb.setProgress(p); }
+        });
+        return t;
+    }
+
     public static View gap(Context c, int dp) {
         View v = new View(c);
         v.setLayoutParams(new LinearLayout.LayoutParams(1, dp(c, dp)));

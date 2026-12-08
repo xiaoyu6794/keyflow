@@ -677,6 +677,16 @@ public class MapService extends AccessibilityService {
                 d = it.dir;
                 src = 0;
             }
+            if (d == 0 && wl != null && !wl.hasDirs()) {
+                // 摇杆还没指定方向键：直接把 W/A/S/D（或方向键）当摇杆方向。
+                // 新建的摇杆如果只设了中心、没点「自动识别」，以前就完全不会动。
+                int k = dirOfCode(code);
+                if (k > 0) {
+                    d = k;
+                    src = 0;
+                    if (it != null && it.dir == 0) it.dir = d;   // 只在内存里标记，抬手时好收尾
+                }
+            }
             if (d == 0 && it == null) return false;
             if (down.containsKey(code)) {
                 if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
@@ -751,6 +761,15 @@ public class MapService extends AccessibilityService {
             return true;
         }
         return false;
+    }
+
+    /** 键码 → 方向（1 上 2 下 3 左 4 右），W/A/S/D 和方向键都认。 */
+    static int dirOfCode(int code) {
+        if (code == KeyEvent.KEYCODE_W || code == KeyEvent.KEYCODE_DPAD_UP) return 1;
+        if (code == KeyEvent.KEYCODE_S || code == KeyEvent.KEYCODE_DPAD_DOWN) return 2;
+        if (code == KeyEvent.KEYCODE_A || code == KeyEvent.KEYCODE_DPAD_LEFT) return 3;
+        if (code == KeyEvent.KEYCODE_D || code == KeyEvent.KEYCODE_DPAD_RIGHT) return 4;
+        return 0;
     }
 
     private int px(MapItem m) { return m.x + Cfg.offsetX(this) + m.ox; }
