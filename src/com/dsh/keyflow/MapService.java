@@ -73,9 +73,6 @@ public class MapService extends AccessibilityService {
     private final Runnable zeroRelease = new Runnable() {
         @Override public void run() {
             if (inj == null || !joyDown) { zeroPending = false; return; }
-            // 物理方向键还按着就绝不松手：dirItems 的残留会被清，但 keyDown 才是真值。
-            // 一旦这里误松，下一帧方向又来了就要重新按下，摇杆触点会被反复建立/撤销。
-            if (anyDirKeyDown()) { zeroPending = false; return; }
             boolean anti = Cfg.antiOn(MapService.this);
             MapItem[] arr = (anti && activeSrc == 1) ? vDirItems : dirItems;
             int zdx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
@@ -125,55 +122,6 @@ public class MapService extends AccessibilityService {
     private long lastGhostLogAt = 0;
 
     /** 守卫：屏幕上还按着、但按键早就抬起的触点，每 250ms 补一次松开。 */
-    /**
-     * 紧急释放：用户遇到「隐形手指」时调用。
-     * 强抬系统里所有记录到的触点，并把本机的按键/方向状态全部清零，
-     * 之后就当作所有键都松开了，重新按即可。
-     */
-    public void emergencyRelease() {
-        if (inj != null) {
-            try { inj.forceReleaseAll(); } catch (Throwable ignored) {}
-        }
-        resetKeyState();
-        Diag.add("紧急释放：所有触点已强制抬起，按键状态已清空");
-        toast("已强制抬起所有触点");
-    }
-
-    /** 注入通道判定为「暂停」时调用：先清状态，避免马上又注入进去。 */
-    public void onInjectionDead() {
-        resetKeyState();
-        Diag.add("注入暂停：按键状态已清空");
-    }
-
-    private void resetKeyState() {
-        joyDown = false;
-        joyTouching = false;
-        zeroPending = false;
-        activeSrc = 0;
-        lastJoyX = Integer.MIN_VALUE;
-        lastJoyY = Integer.MIN_VALUE;
-        h.removeCallbacks(zeroRelease);
-        h.removeCallbacks(viewTick);
-        for (int d = 1; d <= 4; d++) {
-            dirPhys[d] = false;
-            pressedKeys[d] = 0;
-            dirItems[d] = null;
-            vDirItems[d] = null;
-        }
-        down.clear();
-        keyDown.clear();
-        comboHeld.clear();
-        dirSrcOf.clear();
-        stopAllRepeats();
-        for (Runnable r : trigs.values()) h.removeCallbacks(r);
-        trigs.clear();
-    }
-
-    private void stopAllRepeats() {
-        for (Runnable r : repeaters.values()) h.removeCallbacks(r);
-        repeaters.clear();
-    }
-
     /** 旧代手势被取消时调用：方向真值和 pressedKeys 对账，该松的立刻登记。 */
     public void onGestureCancelled() {
         boolean released = false;
@@ -195,30 +143,8 @@ public class MapService extends AccessibilityService {
             if (inj != null) { inj.release(JOY_ID); inj.forceRelease(JOY_ID); }
             inj.clearPivot();
             lastJoyX = Integer.MIN_VALUE;
-            return;
-        }
-        // 方向键还按着，只是这次注入被系统取消了：把摇杆补按回去，
-        // 否则游戏那头手指还停在抬起状态，表现就是「摇杆锁死 / 人物不动」。
-        if (joyDown && anyDirKeyDown() && inj != null
-                && !inj.heldIds().contains(JOY_ID)) {
-            long now = SystemClock.uptimeMillis();
-            if (now - lastDirReapplyAt > 150) {
-                lastDirReapplyAt = now;
-                Diag.add("取消后方向仍在，补按摇杆 gen=" + dirGen);
-                h.postDelayed(new Runnable() {
-                    @Override public void run() { applyDirs(); }
-                }, 40);
-            }
         }
     }
-
-    /** 取消后补按摇杆的节流时刻。 */
-    private long lastDirReapplyAt = 0;
-
-    /** 抬手窗口结束再重算方向（单 Runnable，重复 post 只保留最后一次）。 */
-    private final Runnable dirDefer = new Runnable() {
-        @Override public void run() { applyDirs(); }
-    };
 
     /** 看门狗：方向键全抬起，但摇杆还记着按下超过 200ms → 强制回中松开。 */
     /** 是否还有方向键物理按着（左右/上下同时按也算按着，绝不能被看门狗误杀）。 */
@@ -442,10 +368,7 @@ public class MapService extends AccessibilityService {
         Diag.service = "未连接";
         Diag.add("无障碍服务断开");
         releaseAll();
-        if (inj != null) {
-            try { inj.forceReleaseAll(); } catch (Throwable ignored) {}
-            inj.shutdown();
-        }
+        if (inj != null) inj.shutdown();
         h.removeCallbacks(watchdog);
         h.removeCallbacks(sweeper);
         if (registered) {
@@ -754,16 +677,6 @@ public class MapService extends AccessibilityService {
                 d = it.dir;
                 src = 0;
             }
-            if (d == 0 && wl != null && !wl.hasDirs()) {
-                // 摇杆还没指定方向键：直接把 W/A/S/D（或方向键）当摇杆方向。
-                // 新建的摇杆如果只设了中心、没点「自动识别」，以前就完全不会动。
-                int k = dirOfCode(code);
-                if (k > 0) {
-                    d = k;
-                    src = 0;
-                    if (it != null && it.dir == 0) it.dir = d;   // 只在内存里标记，抬手时好收尾
-                }
-            }
             if (d == 0 && it == null) return false;
             if (down.containsKey(code)) {
                 if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
@@ -838,15 +751,6 @@ public class MapService extends AccessibilityService {
             return true;
         }
         return false;
-    }
-
-    /** 键码 → 方向（1 上 2 下 3 左 4 右），W/A/S/D 和方向键都认。 */
-    static int dirOfCode(int code) {
-        if (code == KeyEvent.KEYCODE_W || code == KeyEvent.KEYCODE_DPAD_UP) return 1;
-        if (code == KeyEvent.KEYCODE_S || code == KeyEvent.KEYCODE_DPAD_DOWN) return 2;
-        if (code == KeyEvent.KEYCODE_A || code == KeyEvent.KEYCODE_DPAD_LEFT) return 3;
-        if (code == KeyEvent.KEYCODE_D || code == KeyEvent.KEYCODE_DPAD_RIGHT) return 4;
-        return 0;
     }
 
     private int px(MapItem m) { return m.x + Cfg.offsetX(this) + m.ox; }
@@ -1010,15 +914,6 @@ public class MapService extends AccessibilityService {
             flushQueued = false;
             mouseFlushPending = false;
             if (inj == null) return;
-            if (inj.ending()) {
-                // 刚有手指在收尾（松开 / 回中松开），这一拍先别注入：
-                // 新注入会取消那条手势，游戏收不到抬手，摇杆就一直卡在原来的方向。
-                flushQueued = true;
-                mouseFlushPending = true;
-                h.removeCallbacks(this);
-                h.postDelayed(this, 20);
-                return;
-            }
             MapItem v = mouseView();
             if (v == null) {
                 accX = 0;
@@ -1038,7 +933,6 @@ public class MapService extends AccessibilityService {
                     : (v.positioned() ? v.y + Cfg.offsetY(MapService.this) + v.oy
                     : getResources().getDisplayMetrics().heightPixels / 2);
             float k = Math.max(0.2f, v.vsens / 100f);
-            final float keepX = accX, keepY = accY;      // 注入被丢掉时用来还原
             int dx = (int) Math.max(-260, Math.min(260, accX * k * 2.2f));
             int dy = (int) Math.max(-260, Math.min(260, accY * k * 2.2f));
             accX = 0;
@@ -1058,18 +952,10 @@ public class MapService extends AccessibilityService {
                     tx = c[0];
                     ty = c[1];
                 }
-                if (inj.holdPath(MOUSE_ID, cx, cy, tx, ty, 20)) {
+                if (inj.holdPath(MOUSE_ID, cx, cy, tx, ty, 18)) {
                     mouseHeld = true;
                     mouseX = tx;
                     mouseY = ty;
-                } else {
-                    // 被节流 / 休眠丢掉：把这一帧的位移还回去，20ms 后重试，别让视角卡住
-                    accX = keepX;
-                    accY = keepY;
-                    flushQueued = true;
-                    mouseFlushPending = true;
-                    h.removeCallbacks(this);
-                    h.postDelayed(this, 20);
                 }
                 return;
             }
@@ -1114,7 +1000,7 @@ public class MapService extends AccessibilityService {
                     inj.release(MOUSE_ID);
                     mouseHeld = false;
                     int nx = cx + dx, ny = cy + dy;
-                    if (inj.holdPath(MOUSE_ID, cx, cy, nx, ny, 20)) {
+                    if (inj.holdPath(MOUSE_ID, cx, cy, nx, ny, 18)) {
                         mouseHeld = true;
                         mouseX = nx;
                         mouseY = ny;
@@ -1122,7 +1008,7 @@ public class MapService extends AccessibilityService {
                     return;
                 }
             }
-            inj.move(MOUSE_ID, tx, ty, 20);
+            inj.move(MOUSE_ID, tx, ty, 16);
             mouseX = tx;
             mouseY = ty;
         }
@@ -1159,7 +1045,7 @@ public class MapService extends AccessibilityService {
         if (!flushQueued) {
             flushQueued = true;
             mouseFlushPending = true;
-            h.postDelayed(mouseFlush, 20);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
+            h.postDelayed(mouseFlush, 16);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
         }
     }
 
