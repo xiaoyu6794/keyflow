@@ -836,6 +836,12 @@ public class MapService extends AccessibilityService {
                 // 两套永远分表：视野的进 vDirItems，走位的进 dirItems，绝不混用
                 MapItem[] arr = src == 1 ? vDirItems : dirItems;
                 arr[d] = it;
+                if (src == 1) {
+                    // 这个键以前可能被当成走位方向用过：清掉残留，别让它同时把摇杆推走
+                    for (int i = 1; i <= 4; i++) {
+                        if (dirItems[i] != null && dirItems[i].keyCode == code) dirItems[i] = null;
+                    }
+                }
                 dirSrcOf.put(code, src);
                 if (Cfg.antiOn(this)) activeSrc = src;   // 防干扰：后按的那套接管
                 applyDirs();
@@ -856,13 +862,19 @@ public class MapService extends AccessibilityService {
             if (it == null) return false;
             Diag.ups++;
             stopRepeat(it.id);
-            if (it.dir > 0) {
-                Integer s = dirSrcOf.remove(code);
+            Integer s = dirSrcOf.remove(code);
+            int dIdx = it.dir;
+            if (dIdx == 0 && s != null) {
+                // 这个键是视野滑动自己的方向键（键位本身没标方向）
+                MapItem vw = viewItem();
+                if (vw != null) dIdx = vw.dirFor(code);
+            }
+            if (dIdx > 0) {
                 MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
                 MapItem[] other = arr == vDirItems ? dirItems : vDirItems;
                 MapItem remain = null;
-                for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
-                arr[it.dir] = remain;
+                for (MapItem m : down.values()) if (m.dir == dIdx) remain = m;
+                arr[dIdx] = remain;
                 // 防干扰：当前这套松完了、另一套还按着 → 交还给另一套
                 if (Cfg.antiOn(this) && !hasDir(arr) && hasDir(other))
                     activeSrc = (arr == vDirItems) ? 0 : 1;
@@ -928,20 +940,58 @@ public class MapService extends AccessibilityService {
     /** 键盘滑动的推进节奏：和鼠标一样密，转视角才跟手。 */
     private static final int VIEW_TICK_MS = 20;
 
-    /** 按住就一直往前滑；到圈边从圆心对面重新按下接着滑（和鼠标越界绕行同一套）。 */
+    /** 视野方向键现在按着哪些：直接看物理键，返回 {dx,dy}；一个都没按返回 null。 */
+    private int[] viewKeysDir(MapItem v) {
+        if (v == null) return null;
+        int dx = 0, dy = 0;
+        if (v.ku >= 0 && keyDown.containsKey(v.ku)) dy -= 1;
+        if (v.kd >= 0 && keyDown.containsKey(v.kd)) dy += 1;
+        if (v.kl >= 0 && keyDown.containsKey(v.kl)) dx -= 1;
+        if (v.kr >= 0 && keyDown.containsKey(v.kr)) dx += 1;
+        return (dx == 0 && dy == 0) ? null : new int[]{dx, dy};
+    }
+
+    /** 开一轮视野滑动。循环自己每帧读键：松手就停，别指望别处来通知。 */
+    private void startViewLoop() {
+        h.removeCallbacks(viewTick);
+        h.post(viewTick);
+    }
+
+    /**
+     * 每帧自己判断：还按着就往前滑，松开就抬手。
+     * 和 applyDirs 完全解耦 —— 走位键按下/松开都不会再把视角掐断或让它一直滑。
+     */
     private final Runnable viewTick = new Runnable() {
         @Override public void run() {
-            if (!viewDown || inj == null) return;
+            if (inj == null) return;
             MapItem v = viewItem();
-            if (v == null || v.vinput == 1) {
+            int[] dir = (v == null || v.vinput == 1) ? null : viewKeysDir(v);
+            if (dir == null || (Cfg.antiOn(MapService.this) && activeSrc != 1)) {
                 stopView();
                 return;
             }
+            int[] c = viewCenter(v);
+            viewCx = c[0];
+            viewCy = c[1];
+            double len = Math.hypot(dir[0], dir[1]);
+            viewUx = dir[0] / len;
+            viewUy = dir[1] / len;
+            // 手指被系统或别的注入抬走了：重新按上，别让视角卡死
+            if (viewDown && !inj.heldIds().contains(VIEW_ID)) viewDown = false;
             int step = viewStepPx(v);
-            int baseX = lastViewX == Integer.MIN_VALUE ? viewCx : lastViewX;
-            int baseY = lastViewY == Integer.MIN_VALUE ? viewCy : lastViewY;
-            viewAdvance(baseX + (int) Math.round(viewUx * step),
-                    baseY + (int) Math.round(viewUy * step));
+            if (!viewDown) {
+                int tx = viewCx + (int) Math.round(viewUx * step);
+                int ty = viewCy + (int) Math.round(viewUy * step);
+                if (inj.holdPath(VIEW_ID, viewCx, viewCy, tx, ty, 18)) {
+                    viewDown = true;
+                    lastViewX = tx;
+                    lastViewY = ty;
+                }
+            } else {
+                viewAdvance(lastViewX + (int) Math.round(viewUx * step),
+                        lastViewY + (int) Math.round(viewUy * step));
+            }
+            h.removeCallbacks(this);
             h.postDelayed(this, VIEW_TICK_MS);
         }
     };
@@ -1261,38 +1311,6 @@ public class MapService extends AccessibilityService {
         lastViewY = ty;
     }
 
-    private void applyView(MapItem v, int dx, int dy) {
-        if (v.vinput == 1) {
-            // 鼠标滑动：等鼠标事件（Android 14 才有），方向键不再驱动
-            return;
-        }
-        int[] c = viewCenter(v);
-        viewCx = c[0];
-        viewCy = c[1];
-        if (dx == 0 && dy == 0) {
-            stopView();
-            return;
-        }
-        double len = Math.hypot(dx, dy);
-        viewUx = dx / len;
-        viewUy = dy / len;
-        if (viewDown) {
-            // 已经在滑：方向变了就当场换向，同一根手指继续，绝不抬起重按
-            return;
-        }
-        // 刚按下：从圆心往外滑出一小步，之后每 VIEW_TICK_MS 自己往前走
-        int step = viewStepPx(v);
-        int tx = viewCx + (int) Math.round(viewUx * step);
-        int ty = viewCy + (int) Math.round(viewUy * step);
-        if (inj.holdPath(VIEW_ID, viewCx, viewCy, tx, ty, 18)) {
-            viewDown = true;
-            lastViewX = tx;
-            lastViewY = ty;
-            h.removeCallbacks(viewTick);
-            h.postDelayed(viewTick, VIEW_TICK_MS);
-        }
-    }
-
     private int dirSrc = 0;   // 0 摇杆；1 视野滑动
 
     /** 是否还有方向键真的按着（不看 dirItems，避免过期条目让判断失真）。 */
@@ -1311,13 +1329,8 @@ public class MapService extends AccessibilityService {
         boolean anti = Cfg.antiOn(this);
         MapItem view = viewItem();
 
-        // ① 视野滑动：自己的触点 VIEW_ID，和走位用的 JOY_ID 互不干扰，可以同时按
-        if (view != null) {
-            boolean viewOn = !anti || activeSrc == 1;
-            int vdx = viewOn ? ((vDirItems[4] != null ? 1 : 0) - (vDirItems[3] != null ? 1 : 0)) : 0;
-            int vdy = viewOn ? ((vDirItems[2] != null ? 1 : 0) - (vDirItems[1] != null ? 1 : 0)) : 0;
-            applyView(view, vdx, vdy);
-        }
+        // ① 视野滑动：自己的触点 VIEW_ID；循环每帧自己读键、自己停，这里只负责把它叫起来
+        if (view != null && view.vinput == 0 && viewKeysDir(view) != null) startViewLoop();
 
         // ② 走位 / 摇杆：始终只认 dirItems，用 JOY_ID；防干扰开着时让给视野滑动
         if (anti && activeSrc == 1) {
