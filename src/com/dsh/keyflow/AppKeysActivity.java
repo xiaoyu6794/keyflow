@@ -512,9 +512,12 @@ public class AppKeysActivity extends ZoomActivity {
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
         col.addView(Ui.text(this, "视野滑动", 15, Ui.INK, true));
-        String where = v == null ? "未设置中心"
-                : (v.positioned() ? (v.x + ", " + v.y) : (v.vinput == 1 ? "鼠标滑动" : "未设置中心"));
-        TextView s = Ui.text(this, where, 10, (v != null && v.positioned()) || (v != null && v.vinput == 1) ? Ui.SUB : Ui.AMBER, false);
+        int ccx = Cfg.viewCx(this), ccy = Cfg.viewCy(this);
+        String where = v == null ? "未设置"
+                : (v.vinput == 1 ? "鼠标滑动"
+                : (ccx >= 0 && ccy >= 0 ? ("圆心 " + ccx + ", " + ccy) : "圆心默认屏幕中心"));
+        TextView s = Ui.text(this, where, 10,
+                v != null && (v.vinput == 1 || (ccx >= 0 && ccy >= 0)) ? Ui.SUB : Ui.FAINT, false);
         s.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(s);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
@@ -522,10 +525,9 @@ public class AppKeysActivity extends ZoomActivity {
         row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(this, 15), Ui.dp(this, 15)));
         card.addView(row);
 
-        String mode = v == null ? "点进来设置：先选方向键，再去视野中心定位"
+        String mode = v == null ? "点进来设置：先选方向键，再在悬浮球面板定圆心"
                 : (v.vinput == 1 ? "鼠标滑动 · 按鼠标移动方向转视角"
-                : (v.viewMode == 0 ? "平滑移动 · 按住越久滑得越远"
-                : "间隔移动 · 每次 " + v.vdist + " px"));
+                : "键盘滑动 · 按住方向键，越久滑得越远");
         TextView mt = Ui.text(this, mode, 10, Ui.FAINT, false);
         mt.setPadding(0, Ui.dp(this, 6), 0, 0);
         card.addView(mt);

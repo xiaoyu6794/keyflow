@@ -201,6 +201,7 @@ public class OverlayService extends Service {
         remove(bubble); bubble = null;
         remove(panel); panel = null;
         remove(cross); cross = null;
+        closeSlideBox();
         remove(rangeRoot); rangeRoot = null; rangeView = null;
         remove(capture); capture = null;
         remove(sheet); sheet = null;
@@ -579,17 +580,12 @@ public class OverlayService extends Service {
                 }
             }));
             if (!mouse) card.addView(actionRow("◎", "键盘滑动范围",
-                    "键盘滑动转视角时的活动范围，越界会绕到圆心对面", new View.OnClickListener() {
+                    "键盘滑动转视角的圆心和范围，越界会绕到圆心对面", new View.OnClickListener() {
                 @Override public void onClick(View v) { startViewRangePos(); }
             }));
-            if (!mouse) card.addView(actionRow("⇢", "滑动按键设置",
-                    "配置滑动按键的方向和灵敏度", new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    Intent i = new Intent(OverlayService.this, SlideActivity.class)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                    closePanel();
-                }
+            if (!mouse) card.addView(actionRow("⇢", "滑动按键",
+                    "在游戏里直接配方向和灵敏度，不跳出去", new View.OnClickListener() {
+                @Override public void onClick(View v) { startSlideBox(); }
             }));
         }
 
@@ -2502,6 +2498,192 @@ public class OverlayService extends Service {
 
 
         showPanelSheet(card);
+    }
+
+    // ---------- 滑动按键小窗（游戏里直接配，不跳 Activity） ----------
+
+    private static final String[] SLIDE_DIR = {"", "上", "下", "左", "右"};
+    private FrameLayout slideRoot;
+    private final TextView[] slideRows = new TextView[5];
+    private TextView slideTip;
+
+    /** 面板「滑动按键」：屏幕压暗，左侧小窗，按蓝牙键依次配 上/下/左/右。 */
+    private void startSlideBox() {
+        closeSlideBox();
+        closePanel();
+        closeSheet();
+        closeCross();
+        closeRange();
+
+        final FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0x66000000);      // 只压暗一点，游戏还在背后
+        root.setClickable(true);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(0xF4FFFFFF, 18, 0x33FFFFFF, 0));
+        card.setPadding(dp(14), dp(14), dp(14), dp(12));
+        card.setClickable(true);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(label("滑动按键", 16, 0xFF17171C, true), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView close = label("✕", 13, 0xFF6E6E7A, true);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeSlideBox(); }
+        });
+        bar.addView(close, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        card.addView(bar);
+
+        slideTip = label("点一行，再按蓝牙设备上的按键", 10.5f, 0xFF8A8A98, false);
+        slideTip.setPadding(0, dp(4), 0, 0);
+        card.addView(slideTip);
+
+        for (int d = 1; d <= 4; d++) {
+            final int dir = d;
+            TextView row = label("", 13, 0xFF17171C, true);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setBackground(round(0xFFF3F1FB, 12, 0x22FFFFFF, 0));
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { captureSlide(dir); }
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.topMargin = dp(8);
+            card.addView(row, rlp);
+            slideRows[d] = row;
+        }
+
+        TextView sp = label("滑动灵敏度", 11, 0xFF8A8A98, true);
+        sp.setPadding(0, dp(10), 0, 0);
+        card.addView(sp);
+        android.widget.SeekBar sb = Ui.slider(this);
+        sb.setMax(22);
+        sb.setProgress(Math.max(0, Math.min(22, (slideSpeed() - 200) / 100)));
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int p, boolean fromUser) {
+                if (fromUser) setSlideSpeed(200 + p * 100);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) {}
+        });
+        card.addView(sb);
+
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                Math.min(dp(300), (int) (sw * 0.42f)), -2, Gravity.START | Gravity.CENTER_VERTICAL);
+        clp.leftMargin = dp(12);
+        root.addView(card, clp);
+
+        WindowManager.LayoutParams p = lp(-1, -1,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        try {
+            wm.addView(root, p);
+        } catch (Throwable t) {
+            Notif.toast(this, "滑动按键窗口打不开");
+            Diag.add("滑动按键窗口添加失败 " + t);
+            return;
+        }
+        slideRoot = root;
+        slideRefresh();
+        Diag.add("打开滑动按键小窗");
+    }
+
+    private void closeSlideBox() {
+        if (slideRoot != null) {
+            remove(slideRoot);
+            slideRoot = null;
+        }
+        for (int i = 0; i < slideRows.length; i++) slideRows[i] = null;
+        slideTip = null;
+        if (MapService.capture != null) MapService.capture = null;
+    }
+
+    private void captureSlide(final int dir) {
+        if (slideTip != null) slideTip.setText("请按「" + SLIDE_DIR[dir] + "」对应的键…");
+        MapService.capture = new MapService.KeyCapture() {
+            @Override public void onCaptured(final int code) {
+                h.post(new Runnable() {
+                    @Override public void run() { slideAssign(dir, code); }
+                });
+            }
+        };
+        Notif.toast(this, "请按蓝牙设备上「" + SLIDE_DIR[dir] + "」那个键");
+    }
+
+    /** 写/更新 dir=1..4 的键位；没有视野滑动键位时补一个当圆心。 */
+    private void slideAssign(int dir, int code) {
+        MapItem hit = null;
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_KEY && m.dir == dir) { hit = m; break; }
+        }
+        if (hit == null) {
+            hit = new MapItem();
+            hit.id = Cfg.nextId(this);
+            hit.kind = MapItem.KIND_KEY;
+            hit.dir = dir;
+        }
+        hit.keyCode = code;
+        hit.mode = MapItem.MODE_HOLD;
+        hit.enabled = true;
+        if (!hit.positioned()) {
+            hit.x = sw / 2;
+            hit.y = sh / 2;
+        }
+        Cfg.upsert(this, hit);
+        ensureViewItem();
+        if (MapService.I != null) MapService.I.reload();
+        if (slideTip != null) slideTip.setText("点一行，再按蓝牙设备上的按键");
+        slideRefresh();
+        Notif.toast(this, SLIDE_DIR[dir] + " = " + Keys.name(code));
+        Diag.add("滑动按键 " + SLIDE_DIR[dir] + " = " + Keys.name(code));
+    }
+
+    private void ensureViewItem() {
+        for (MapItem m : Cfg.items(this)) if (m.kind == MapItem.KIND_VIEW) return;
+        MapItem v = new MapItem();
+        v.id = Cfg.nextId(this);
+        v.kind = MapItem.KIND_VIEW;
+        v.x = Math.round(sw * 0.55f);
+        v.y = Math.round(sh * 0.55f);
+        v.vdist = 260;
+        v.vspeed = slideSpeed();
+        Cfg.upsert(this, v);
+    }
+
+    private int slideSpeed() {
+        for (MapItem m : Cfg.items(this)) if (m.kind == MapItem.KIND_VIEW) return m.vspeed;
+        return 900;
+    }
+
+    private void setSlideSpeed(int v) {
+        List<MapItem> all = Cfg.items(this);
+        boolean any = false;
+        for (MapItem m : all) if (m.kind == MapItem.KIND_VIEW) { m.vspeed = v; any = true; }
+        if (any) Cfg.saveItems(this, all);
+        Cfg.setInt(this, "slide_speed", v);
+        if (MapService.I != null) MapService.I.reload();
+    }
+
+    private int slideDirKey(int dir) {
+        for (MapItem m : Cfg.items(this)) {
+            if (m.kind == MapItem.KIND_KEY && m.dir == dir && m.keyCode > 0) return m.keyCode;
+        }
+        return 0;
+    }
+
+    private void slideRefresh() {
+        for (int d = 1; d <= 4; d++) {
+            TextView row = slideRows[d];
+            if (row == null) continue;
+            int c = slideDirKey(d);
+            row.setText(SLIDE_DIR[d] + "　" + (c == 0 ? "未设置（点这里）" : Keys.name(c)));
+        }
     }
 
     // ---------- 鼠标视角范围定位 ----------

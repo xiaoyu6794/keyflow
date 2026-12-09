@@ -156,10 +156,6 @@ public class EditActivity extends ZoomActivity {
             content.addView(Ui.section(this, "位置"));
             content.addView(positionCard());
             content.addView(hint);
-        } else if (item.vinput == 0) {
-            content.addView(Ui.section(this, "位置"));
-            content.addView(positionCard());
-            content.addView(hint);
         }
 
         root.addView(bottomBar());
@@ -420,75 +416,10 @@ public class EditActivity extends ZoomActivity {
         vhead.addView(switchTip);
         vhead.addView(viewModeBar);
         card.addView(vhead);
-        TextView s = Ui.text(this, "用方向键模拟一根手指从视野中心往外移。平滑：按住越久滑得越远；间隔：点一下滑固定一段，长按也只算一次。方向键不用定位。", 10.5f, Ui.FAINT, false);
+        TextView s = Ui.text(this, "按住方向键，手指从键盘滑动的圆心往外移，按住越久滑得越远。方向键不用定位，圆心在悬浮球面板的「键盘滑动范围」里定。", 10.5f, Ui.FAINT, false);
         s.setLineSpacing(Ui.dp(this, 3), 1f);
         s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
         card.addView(s);
-
-        final TextView m0 = Ui.text(this, "平滑移动", 13, Color.WHITE, true);
-        final TextView m1 = Ui.text(this, "间隔移动", 13, Ui.SUB, true);
-        m0.setGravity(Gravity.CENTER);
-        m1.setGravity(Gravity.CENTER);
-        m0.setBackground(Ui.accentGrad(this, 12));
-        m1.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
-        LinearLayout modes = Ui.row(this);
-        LinearLayout.LayoutParams p0 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
-        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
-        p1.leftMargin = Ui.dp(this, 8);
-        modes.addView(m0, p0);
-        modes.addView(m1, p1);
-        vModeBox = modes;
-        card.addView(modes);
-        m0.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.viewMode = 0;
-                m0.setTextColor(Color.WHITE);
-                m0.setBackground(Ui.accentGrad(EditActivity.this, 12));
-                m1.setTextColor(Ui.SUB);
-                m1.setBackground(Ui.round(Ui.LAV, 12, EditActivity.this, 0, 0));
-                updateViewRows();
-            }
-        });
-        m1.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.viewMode = 1;
-                m1.setTextColor(Color.WHITE);
-                m1.setBackground(Ui.accentGrad(EditActivity.this, 12));
-                m0.setTextColor(Ui.SUB);
-                m0.setBackground(Ui.round(Ui.LAV, 12, EditActivity.this, 0, 0));
-                updateViewRows();
-            }
-        });
-        if (item.viewMode == 1) {
-            m0.setTextColor(Ui.SUB);
-            m0.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
-            m1.setTextColor(Color.WHITE);
-            m1.setBackground(Ui.accentGrad(this, 12));
-        }
-
-        final TextView dv = Ui.text(this, item.vdist + " px", 13, Ui.ACCENT, true);
-        LinearLayout drow = Ui.row(this);
-        drow.setPadding(0, Ui.dp(this, 14), 0, 0);
-        drow.addView(Ui.text(this, "间隔距离", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView minus = smallBtn("−");
-        TextView plus = smallBtn("＋");
-        drow.addView(minus);
-        drow.addView(dv);
-        drow.addView(plus);
-        card.addView(drow);
-        vDistRow = drow;
-        minus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.vdist = Math.max(80, item.vdist - 20);
-                dv.setText(item.vdist + " px");
-            }
-        });
-        plus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.vdist = Math.min(1200, item.vdist + 20);
-                dv.setText(item.vdist + " px");
-            }
-        });
 
         final TextView sv = Ui.text(this, item.vspeed + " px/s", 13, Ui.ACCENT, true);
         LinearLayout srow = Ui.row(this);
@@ -543,28 +474,9 @@ public class EditActivity extends ZoomActivity {
         alp.topMargin = Ui.dp(this, 10);
         dirBox.addView(auto, alp);
 
-        TextView hint = Ui.text(this, "点方向行按一个键就能设置，可以重复点替换；方向键不用定位，只需要在游戏里定视野中心。", 10, Ui.FAINT, false);
+        TextView hint = Ui.text(this, "点方向行按一个键就能设置，可以重复点替换；方向键不用定位。", 10, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 8), 0, 0);
         dirBox.addView(hint);
-
-        LinearLayout antiRow = Ui.row(this);
-        antiRow.setPadding(0, Ui.dp(this, 12), 0, 0);
-        LinearLayout antiCol = Ui.col(this);
-        antiCol.addView(Ui.text(this, "防干扰", 13, Ui.INK, true));
-        TextView antiSub = Ui.text(this, "摇杆和视野滑动同时按时，只响应后按的那套，直到它松开", 10, Ui.FAINT, false);
-        antiSub.setLineSpacing(Ui.dp(this, 2), 1f);
-        antiCol.addView(antiSub);
-        antiRow.addView(antiCol, new LinearLayout.LayoutParams(0, -2, 1));
-        final android.widget.Switch antiSw = new android.widget.Switch(this);
-        Ui.tintSwitch(antiSw);
-        antiSw.setChecked(Cfg.antiOn(this));
-        antiSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                Cfg.setBool(EditActivity.this, "anti_dir", on);
-            }
-        });
-        antiRow.addView(antiSw);
-        dirBox.addView(antiRow);
 
         final TextView sensVal = Ui.text(this, item.vsens + " %", 13, Ui.ACCENT, true);
         LinearLayout sensRow = Ui.row(this);
@@ -600,7 +512,7 @@ public class EditActivity extends ZoomActivity {
         return card;
     }
 
-    private LinearLayout vDistRow, vSpeedRow;
+    private LinearLayout vSpeedRow;
 
     /** 键盘滑动 / 鼠标滑动 二选一。 */
     private void showInputSheet() {
@@ -645,19 +557,18 @@ public class EditActivity extends ZoomActivity {
         d.show();
     }
 
-    private LinearLayout vDirBox, vSensRow, vModeBox;
+    private LinearLayout vDirBox, vSensRow;
     private TextView viewModeBar;
     private TextView vSensHint;
 
     private void updateViewRows() {
         boolean mouse = item.vinput == 1;
         if (viewModeBar != null) viewModeBar.setText(mouse ? "鼠标滑动" : "键盘滑动");
-        if (vModeBox != null) vModeBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
+        if (vSpeedRow != null) vSpeedRow.setVisibility(mouse ? View.GONE : View.VISIBLE);
         if (vDirBox != null) vDirBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
         if (vSensRow != null) vSensRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
         if (vSensHint != null) vSensHint.setVisibility(mouse ? View.VISIBLE : View.GONE);
-        if (vDistRow != null) vDistRow.setVisibility(!mouse && item.viewMode == 1 ? View.VISIBLE : View.GONE);
-        if (vSpeedRow != null) vSpeedRow.setVisibility(!mouse && item.viewMode == 0 ? View.VISIBLE : View.GONE);
+
     }
 
     private View wheelCard() {
@@ -1383,6 +1294,7 @@ public class EditActivity extends ZoomActivity {
             item.keyCode = -1;
             item.dir = 0;
             item.mode = MapItem.MODE_HOLD;
+            item.viewMode = 0;   // 只留平滑移动，间隔移动的入口已删除
         } else if (kind == MapItem.KIND_JOY) {
             item.keyCode = -1;
             item.dir = 0;

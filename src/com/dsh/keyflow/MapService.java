@@ -950,9 +950,8 @@ public class MapService extends AccessibilityService {
             if (viewDist > max) viewDist = max;
             int tx = viewCx + (int) Math.round(viewUx * viewDist);
             int ty = viewCy + (int) Math.round(viewUy * viewDist);
-            inj.move(JOY_ID, tx, ty, 40);
-            lastJoyX = tx;
-            lastJoyY = ty;
+            // 位置没变就别再注入：注入是单通道，一直推同一位置会把方向键的按下顶掉
+            if (tx != lastJoyX || ty != lastJoyY) viewStep(tx, ty, 40);
             h.postDelayed(this, 40);
         }
     };
@@ -980,7 +979,8 @@ public class MapService extends AccessibilityService {
         }
         if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
         for (MapItem m : items) {
-            if (m.kind != MapItem.KIND_VIEW || !m.enabled || !m.positioned()) continue;
+            // 视野滑动不用定位：圆心由「键盘滑动范围」/键位位置/屏幕中心兜底
+            if (m.kind != MapItem.KIND_VIEW || !m.enabled) continue;
             if (!Cfg.active(m, this, fg)) continue;
             return m;
         }
@@ -1238,13 +1238,65 @@ public class MapService extends AccessibilityService {
         return max;
     }
 
+    /** 键盘滑动的圆心：优先用「键盘滑动范围」里定的圆心，再退回键位位置，最后屏幕中心。 */
+    private int[] viewCenter(MapItem v) {
+        int x = Cfg.viewCx(this), y = Cfg.viewCy(this);
+        if (x >= 0 && y >= 0) return new int[]{x, y};
+        if (v != null && v.positioned())
+            return new int[]{v.x + Cfg.offsetX(this) + v.ox, v.y + Cfg.offsetY(this) + v.oy};
+        return new int[]{getResources().getDisplayMetrics().widthPixels / 2,
+                getResources().getDisplayMetrics().heightPixels / 2};
+    }
+
+    /** 除视野滑动这根手指外，还有别的手指按着吗（走位 / 摇杆 / 技能键）。 */
+    private boolean otherThanView() {
+        if (inj == null) return false;
+        List<Integer> ids = inj.heldIds();
+        for (int i = 0; i < ids.size(); i++) {
+            Integer id = ids.get(i);
+            if (id != null && id != JOY_ID && id != MOUSE_ID) return true;
+        }
+        return false;
+    }
+
+    /**
+     * 推一帧视野位移。别的键还按着时照抄鼠标那套：绝不绕行、绝不重按，
+     * 只把手指限制在屏幕内 —— 走动中视角才不会和移动打架。
+     * 独自滑动时才做圆形范围绕行（绕行直接 rebase，本帧就算处理完）。
+     */
+    private void viewStep(int tx, int ty, int ms) {
+        if (inj == null) return;
+        if (otherThanView()) {
+            int w = getResources().getDisplayMetrics().widthPixels;
+            int hh = getResources().getDisplayMetrics().heightPixels;
+            int nx = Cfg.clamp(tx, 64, Math.max(64, w - 64));
+            int ny = Cfg.clamp(ty, 64, Math.max(64, hh - 64));
+            if (nx != lastJoyX || ny != lastJoyY) inj.move(JOY_ID, nx, ny, ms);
+            lastJoyX = nx;
+            lastJoyY = ny;
+            return;
+        }
+        int[] wp = viewWrap(tx, ty);
+        if (wp != null) {
+            inj.rebase(JOY_ID, wp[0], wp[1]);
+            lastJoyX = wp[0];
+            lastJoyY = wp[1];
+            Diag.add("键盘滑动越界，绕到对面 " + wp[0] + "," + wp[1]);
+            return;
+        }
+        inj.move(JOY_ID, tx, ty, ms);
+        lastJoyX = tx;
+        lastJoyY = ty;
+    }
+
     private void applyView(MapItem v, int dx, int dy) {
         if (v.vinput == 1) {
             // 鼠标滑动：等鼠标事件（Android 14 才有），方向键不再驱动
             return;
         }
-        viewCx = v.x + Cfg.offsetX(this) + v.ox;
-        viewCy = v.y + Cfg.offsetY(this) + v.oy;
+        int[] c = viewCenter(v);
+        viewCx = c[0];
+        viewCy = c[1];
         if (dx == 0 && dy == 0) {
             h.removeCallbacks(viewTick);
             if (joyDown) {
@@ -1268,17 +1320,7 @@ public class MapService extends AccessibilityService {
                     lastJoyY = ty;
                 }
             } else if (tx != lastJoyX || ty != lastJoyY) {
-                int[] w = viewWrap(tx, ty);
-                if (w != null) {
-                    inj.rebase(JOY_ID, w[0], w[1]);
-                    lastJoyX = w[0];
-                    lastJoyY = w[1];
-                    Diag.add("键盘滑动越界，绕到对面 " + w[0] + "," + w[1]);
-                    return;
-                }
-                inj.move(JOY_ID, tx, ty, 120);
-                lastJoyX = tx;
-                lastJoyY = ty;
+                viewStep(tx, ty, 120);
             }
             return;
         }
