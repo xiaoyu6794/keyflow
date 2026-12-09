@@ -140,13 +140,55 @@ public class Injector {
         if (Cfg.holdStyle(svc) == 1 && !held.isEmpty()) h.postDelayed(renew, LONG_SEG - 8000);
     }
 
-    /** 第一版（v2.0）的加按：已经在按就直接返回，否则把整组手指重新按下。 */
+    /**
+     * 加按：已经在按的直接返回；否则发一条「老键续接 + 新键新建」的手势。
+     * 这是「独立方向键」模式（没有摇杆，四个方向各是一根手指）的关键：
+     * 后按的方向键不能把先按的那根重新按下，否则游戏会看到它抬起 → 停车。
+     */
     public synchronized boolean hold(int id, int x, int y) {
         if (held.containsKey(id)) return true;
         lastDesired.put(id, new Press(id, x, y));
-        LinkedHashMap<Integer, Press> desired = new LinkedHashMap<>(held);
-        desired.put(id, new Press(id, x, y));
-        return apply(desired, held.isEmpty() ? "按下" : "加按 " + desired.size() + " 指");
+        if (held.isEmpty()) {
+            LinkedHashMap<Integer, Press> one = new LinkedHashMap<>();
+            one.put(id, new Press(id, x, y));
+            return apply(one, "按下");
+        }
+        final LinkedHashMap<Integer, Press> keep = new LinkedHashMap<>(held);
+        keep.put(id, new Press(id, x, y));
+        long seg = 60000L;
+        GestureDescription.Builder b = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
+        try {
+            for (Press p : keep.values()) {
+                Press q = new Press(p.id, p.x, p.y);
+                Press old = held.get(p.id);
+                if (old != null) {
+                    // 老键：原地续接，长按继续
+                    q.stroke = old.stroke.continueStroke(path(p.x, p.y), 0, seg, true);
+                } else {
+                    q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), 0, seg, true);
+                }
+                b.addStroke(q.stroke);
+                built.put(q.id, q);
+            }
+            Diag.add("[独立方向键] dispatch strokes=" + built.size() + " ids=" + heldDumpKeys(built));
+            if (!dispatch(b.build(), "加按 " + keep.size() + " 指")) return false;
+        } catch (Throwable t) {
+            Diag.add("[独立方向键] 加按失败 " + t);
+            LinkedHashMap<Integer, Press> want = new LinkedHashMap<>(keep);
+            return apply(want, "加按(重建)");
+        }
+        held.clear();
+        held.putAll(built);
+        lastDesired = new LinkedHashMap<>(built);
+        scheduleRenew();
+        return true;
+    }
+
+    private String heldDumpKeys(LinkedHashMap<Integer, Press> m) {
+        StringBuilder sb = new StringBuilder();
+        for (Integer k : m.keySet()) sb.append(sb.length() == 0 ? "" : ",").append(k);
+        return sb.toString();
     }
 
     /** 带着最后一次位移抬起：滑到 (x,y) 再结束，避免抬手时把摇杆留在偏移位置。 */

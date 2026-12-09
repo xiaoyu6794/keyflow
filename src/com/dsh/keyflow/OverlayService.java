@@ -578,11 +578,11 @@ public class OverlayService extends Service {
                             viewItem.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
                 }
             }));
-            card.addView(actionRow("◎", "键盘滑动范围",
+            if (!mouse) card.addView(actionRow("◎", "键盘滑动范围",
                     "键盘滑动转视角时的活动范围，越界会绕到圆心对面", new View.OnClickListener() {
                 @Override public void onClick(View v) { startViewRangePos(); }
             }));
-            card.addView(actionRow("⇢", "滑动按键设置",
+            if (!mouse) card.addView(actionRow("⇢", "滑动按键设置",
                     "配置滑动按键的方向和灵敏度", new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Intent i = new Intent(OverlayService.this, SlideActivity.class)
