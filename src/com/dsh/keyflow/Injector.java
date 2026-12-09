@@ -161,13 +161,9 @@ public class Injector {
         try {
             for (Press p : keep.values()) {
                 Press q = new Press(p.id, p.x, p.y);
-                Press old = held.get(p.id);
-                if (old != null) {
-                    // 老键：原地续接，长按继续
-                    q.stroke = old.stroke.continueStroke(path(p.x, p.y), 0, seg, true);
-                } else {
-                    q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), 0, seg, true);
-                }
+                // 多指时不用 continueStroke：部分 ROM 会把「续接 + 多指」判成非法手势直接 cancel。
+                // 统一发一条 60 秒的普通长按笔画，游戏照样认为手指一直按着。
+                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), 0, seg, false);
                 b.addStroke(q.stroke);
                 built.put(q.id, q);
             }
@@ -686,9 +682,15 @@ public class Injector {
     private int resyncCount = 0;
     private boolean resyncPaused = false;
 
+    private long deadUntil = 0;
+
     private final Runnable resync = new Runnable() {
         @Override public void run() {
             if (resyncPaused) return;
+            if (SystemClock.uptimeMillis() < deadUntil) {
+                h.postDelayed(this, Math.max(20, deadUntil - SystemClock.uptimeMillis()));
+                return;
+            }
             // 刚才的取消来自外部（用户真手在屏幕上滑动）：先别抢输入，
             // 我们一 dispatch 系统就会把用户的手势取消掉，表现就是“右手滑不动”。
             long sinceUser = SystemClock.uptimeMillis() - userCancelAt;
@@ -787,7 +789,12 @@ public class Injector {
                         Diag.add("重同步暂停中，忽略这次取消");
                         return;
                     }
-                    h.post(resync);
+                    // 200ms 死区：系统刚 cancel，立刻重发会被再次 cancel，形成死循环。
+                    // 死区里游戏会认为按键抬起（顿一下），但之后能稳定跑起来。
+                    deadUntil = SystemClock.uptimeMillis() + 200;
+                    Diag.add("外部取消，进入 200ms 死区");
+                    h.removeCallbacks(resync);
+                    h.postDelayed(resync, 200);
                 }
             }, h);
         } catch (Throwable t) {

@@ -441,7 +441,13 @@ public class MapService extends AccessibilityService {
      * 唯一的「当前到底哪个应用在前台」判断入口。
      * 先主动核对可见窗口，再合并事件流包名，最后用 UsageStats 兜底。
      */
+    private String fgCache = "";
+    private long fgCacheAt = 0;
+
     public String getRealForegroundPackage() {
+        long nowMs = SystemClock.uptimeMillis();
+        // 缓存：getWindows 是跨进程 IPC，注入路径上每次查会把主线程拖住
+        if (nowMs - fgCacheAt < 800) return fgCache;
         String fromWin = "";
         String how = "";
         try {
@@ -474,7 +480,11 @@ public class MapService extends AccessibilityService {
         } catch (Throwable ignored) {
         }
         if (fromWin.length() > 0) {
-            Diag.add("[ForegroundResolve] 通过getWindows确认前台为: " + fromWin + "（" + how + "）");
+            if (!fromWin.equals(fgCache)) {
+                Diag.add("[ForegroundResolve] 通过getWindows确认前台为: " + fromWin + "（" + how + "）");
+            }
+            fgCache = fromWin;
+            fgCacheAt = nowMs;
             return fromWin;
         }
         if (SystemClock.uptimeMillis() - fgEventAt < 3000 && fgEventPkg.length() > 0) {
