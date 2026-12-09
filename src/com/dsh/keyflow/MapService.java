@@ -73,11 +73,11 @@ public class MapService extends AccessibilityService {
     private final Runnable zeroRelease = new Runnable() {
         @Override public void run() {
             if (inj == null || !joyDown) { zeroPending = false; return; }
-            boolean anti = Cfg.antiOn(MapService.this);
-            MapItem[] arr = (anti && activeSrc == 1) ? vDirItems : dirItems;
+            MapItem[] arr = dirItems;
             int zdx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
             int zdy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
-            if (zdx != 0 || zdy != 0) { zeroPending = false; return; }   // 又按上了
+            boolean yield = Cfg.antiOn(MapService.this) && activeSrc == 1;   // 防干扰：让给视野滑动
+            if (!yield && (zdx != 0 || zdy != 0)) { zeroPending = false; return; }   // 又按上了
             zeroPending = false;
             joyDown = false;
             int[] zero = wheelCenter();
@@ -833,22 +833,11 @@ public class MapService extends AccessibilityService {
                 down.put(code, it);
                 Diag.downs++;
                 dirSrc = src;
-                if (Cfg.antiOn(this)) {
-                    if (activeSrc != src && joyDown) {
-                        // 另一套接管：先松开摇杆，让它回中心，再由新的一套重新滑出
-                        inj.release(JOY_ID);
-                        joyDown = false;
-                        h.removeCallbacks(viewTick);
-                        lastJoyX = Integer.MIN_VALUE;
-                        Diag.add("切换方向来源，摇杆回中心");
-                    }
-                    activeSrc = src;        // 后按的接管
-                    MapItem[] arr = src == 1 ? vDirItems : dirItems;
-                    arr[d] = it;
-                    dirSrcOf.put(code, src);
-                } else {
-                    dirItems[d] = it;
-                }
+                // 两套永远分表：视野的进 vDirItems，走位的进 dirItems，绝不混用
+                MapItem[] arr = src == 1 ? vDirItems : dirItems;
+                arr[d] = it;
+                dirSrcOf.put(code, src);
+                if (Cfg.antiOn(this)) activeSrc = src;   // 防干扰：后按的那套接管
                 applyDirs();
                 return true;
             }
@@ -868,20 +857,15 @@ public class MapService extends AccessibilityService {
             Diag.ups++;
             stopRepeat(it.id);
             if (it.dir > 0) {
-                if (Cfg.antiOn(this)) {
-                    Integer s = dirSrcOf.remove(code);
-                    MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
-                    MapItem[] other = arr == vDirItems ? dirItems : vDirItems;
-                    MapItem remain = null;
-                    for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
-                    arr[it.dir] = remain;
-                    // 当前这套松完了、另一套还按着 → 交还给另一套
-                    if (!hasDir(arr) && hasDir(other)) activeSrc = (arr == vDirItems) ? 0 : 1;
-                } else {
-                    MapItem remain = null;
-                    for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
-                    dirItems[it.dir] = remain;
-                }
+                Integer s = dirSrcOf.remove(code);
+                MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
+                MapItem[] other = arr == vDirItems ? dirItems : vDirItems;
+                MapItem remain = null;
+                for (MapItem m : down.values()) if (m.dir == it.dir) remain = m;
+                arr[it.dir] = remain;
+                // 防干扰：当前这套松完了、另一套还按着 → 交还给另一套
+                if (Cfg.antiOn(this) && !hasDir(arr) && hasDir(other))
+                    activeSrc = (arr == vDirItems) ? 0 : 1;
                 applyDirs();
             } else if (it.mode == MapItem.MODE_HOLD && inj != null) {
                 inj.release(it.id);
@@ -936,25 +920,44 @@ public class MapService extends AccessibilityService {
     }
 
     private double viewUx = 0, viewUy = 0;
-    private float viewDist = 0;
     private int viewCx = 0, viewCy = 0;
+    /** 视野滑动的独立触点：和走位的 JOY_ID(-1) 分开，两边才能同时按。 */
+    private static final int VIEW_ID = -4;
+    private boolean viewDown = false;
+    private int lastViewX = Integer.MIN_VALUE, lastViewY = Integer.MIN_VALUE;
+    /** 键盘滑动的推进节奏：和鼠标一样密，转视角才跟手。 */
+    private static final int VIEW_TICK_MS = 20;
 
+    /** 按住就一直往前滑；到圈边从圆心对面重新按下接着滑（和鼠标越界绕行同一套）。 */
     private final Runnable viewTick = new Runnable() {
         @Override public void run() {
-            if (!joyDown || inj == null) return;
-            if (Cfg.antiOn(MapService.this) && activeSrc != 1) return;   // 已被另一套接管
+            if (!viewDown || inj == null) return;
             MapItem v = viewItem();
-            if (v == null || v.viewMode != 0) return;
-            float max = viewMaxDist();
-            viewDist += Math.max(1, v.vspeed) * 0.04f;
-            if (viewDist > max) viewDist = max;
-            int tx = viewCx + (int) Math.round(viewUx * viewDist);
-            int ty = viewCy + (int) Math.round(viewUy * viewDist);
-            // 位置没变就别再注入：注入是单通道，一直推同一位置会把方向键的按下顶掉
-            if (tx != lastJoyX || ty != lastJoyY) viewStep(tx, ty, 40);
-            h.postDelayed(this, 40);
+            if (v == null || v.vinput == 1) {
+                stopView();
+                return;
+            }
+            int step = viewStepPx(v);
+            int baseX = lastViewX == Integer.MIN_VALUE ? viewCx : lastViewX;
+            int baseY = lastViewY == Integer.MIN_VALUE ? viewCy : lastViewY;
+            viewAdvance(baseX + (int) Math.round(viewUx * step),
+                    baseY + (int) Math.round(viewUy * step));
+            h.postDelayed(this, VIEW_TICK_MS);
         }
     };
+
+    /** 键盘滑动每帧走多远：滑动速度就是每秒的像素数。 */
+    private int viewStepPx(MapItem v) {
+        return Math.max(3, Math.round(Math.max(1, v.vspeed) * VIEW_TICK_MS / 1000f));
+    }
+
+    private void stopView() {
+        h.removeCallbacks(viewTick);
+        if (viewDown && inj != null) inj.release(VIEW_ID);
+        viewDown = false;
+        lastViewX = Integer.MIN_VALUE;
+        lastViewY = Integer.MIN_VALUE;
+    }
 
     private MapItem wheelItem() {
         String fg = curFg;
@@ -1212,30 +1215,21 @@ public class MapService extends AccessibilityService {
     /** 视野滑动：方向键只用来表示方向，不需要定位；触点从视野中心往外走。 */
     /** 键盘滑动的圆形范围：越界就返回圆心对面的坐标（没越界返回 null）。 */
     private int[] viewWrap(int tx, int ty) {
-        int pct = Cfg.viewRangePct(this);
-        if (pct <= 0 || inj == null) return null;
+        if (inj == null) return null;
         int cx = Cfg.viewCx(this), cy = Cfg.viewCy(this);
         if (cx < 0 || cy < 0) { cx = viewCx; cy = viewCy; }
         if (cx <= 0 && cy <= 0) return null;   // 圆心还没定，不做绕行
         int gap = Math.min(getResources().getDisplayMetrics().widthPixels,
                 getResources().getDisplayMetrics().heightPixels);
-        int rad = (int) (gap * pct / 100f);
+        int pct = Cfg.viewRangePct(this);
+        // 没设范围也要能一直滑：默认用屏幕短边的 45% 当圈
+        int rad = pct > 0 ? (int) (gap * pct / 100f) : (int) (gap * 0.45f);
         if (rad <= 0) return null;
         float vx = tx - cx, vy = ty - cy;
         float dist = (float) Math.hypot(vx, vy);
         if (dist <= rad) return null;
         float ux = vx / dist, uy = vy / dist;
         return new int[]{Math.round(cx - ux * rad * 0.92f), Math.round(cy - uy * rad * 0.92f)};
-    }
-
-    /** 键盘滑动能滑到的最远距离（受范围设置限制）。 */
-    private float viewMaxDist() {
-        int gap = Math.min(getResources().getDisplayMetrics().widthPixels,
-                getResources().getDisplayMetrics().heightPixels);
-        float max = gap * 0.45f;
-        int pct = Cfg.viewRangePct(this);
-        if (pct > 0) max = Math.min(max, gap * pct / 100f);
-        return max;
     }
 
     /** 键盘滑动的圆心：优先用「键盘滑动范围」里定的圆心，再退回键位位置，最后屏幕中心。 */
@@ -1248,45 +1242,23 @@ public class MapService extends AccessibilityService {
                 getResources().getDisplayMetrics().heightPixels / 2};
     }
 
-    /** 除视野滑动这根手指外，还有别的手指按着吗（走位 / 摇杆 / 技能键）。 */
-    private boolean otherThanView() {
-        if (inj == null) return false;
-        List<Integer> ids = inj.heldIds();
-        for (int i = 0; i < ids.size(); i++) {
-            Integer id = ids.get(i);
-            if (id != null && id != JOY_ID && id != MOUSE_ID) return true;
-        }
-        return false;
-    }
-
     /**
-     * 推一帧视野位移。别的键还按着时照抄鼠标那套：绝不绕行、绝不重按，
-     * 只把手指限制在屏幕内 —— 走动中视角才不会和移动打架。
-     * 独自滑动时才做圆形范围绕行（绕行直接 rebase，本帧就算处理完）。
+     * 推一帧：到圈边就在圆心对面重新按下接着滑（和鼠标越界绕行同一套，
+     * rebase 会原地续接其它手指，不会抬起走位那根），没到边就继续挪。
      */
-    private void viewStep(int tx, int ty, int ms) {
-        if (inj == null) return;
-        if (otherThanView()) {
-            int w = getResources().getDisplayMetrics().widthPixels;
-            int hh = getResources().getDisplayMetrics().heightPixels;
-            int nx = Cfg.clamp(tx, 64, Math.max(64, w - 64));
-            int ny = Cfg.clamp(ty, 64, Math.max(64, hh - 64));
-            if (nx != lastJoyX || ny != lastJoyY) inj.move(JOY_ID, nx, ny, ms);
-            lastJoyX = nx;
-            lastJoyY = ny;
-            return;
-        }
+    private void viewAdvance(int tx, int ty) {
+        if (inj == null || !viewDown) return;
         int[] wp = viewWrap(tx, ty);
         if (wp != null) {
-            inj.rebase(JOY_ID, wp[0], wp[1]);
-            lastJoyX = wp[0];
-            lastJoyY = wp[1];
+            inj.rebase(VIEW_ID, wp[0], wp[1]);
+            lastViewX = wp[0];
+            lastViewY = wp[1];
             Diag.add("键盘滑动越界，绕到对面 " + wp[0] + "," + wp[1]);
             return;
         }
-        inj.move(JOY_ID, tx, ty, ms);
-        lastJoyX = tx;
-        lastJoyY = ty;
+        inj.move(VIEW_ID, tx, ty, VIEW_TICK_MS);
+        lastViewX = tx;
+        lastViewY = ty;
     }
 
     private void applyView(MapItem v, int dx, int dy) {
@@ -1298,43 +1270,26 @@ public class MapService extends AccessibilityService {
         viewCx = c[0];
         viewCy = c[1];
         if (dx == 0 && dy == 0) {
-            h.removeCallbacks(viewTick);
-            if (joyDown) {
-                inj.release(JOY_ID);
-                joyDown = false;
-            }
-            lastJoyX = Integer.MIN_VALUE;
+            stopView();
             return;
         }
         double len = Math.hypot(dx, dy);
         viewUx = dx / len;
         viewUy = dy / len;
-        if (v.viewMode == 1) {
-            int d = Math.max(60, v.vdist);
-            int tx = viewCx + (int) Math.round(viewUx * d);
-            int ty = viewCy + (int) Math.round(viewUy * d);
-            if (!joyDown) {
-                if (inj.holdPath(JOY_ID, viewCx, viewCy, tx, ty, 150)) {
-                    joyDown = true;
-                    lastJoyX = tx;
-                    lastJoyY = ty;
-                }
-            } else if (tx != lastJoyX || ty != lastJoyY) {
-                viewStep(tx, ty, 120);
-            }
+        if (viewDown) {
+            // 已经在滑：方向变了就当场换向，同一根手指继续，绝不抬起重按
             return;
         }
-        if (!joyDown) {
-            viewDist = 34f;
-            int tx = viewCx + (int) Math.round(viewUx * viewDist);
-            int ty = viewCy + (int) Math.round(viewUy * viewDist);
-            if (inj.holdPath(JOY_ID, viewCx, viewCy, tx, ty, 40)) {
-                joyDown = true;
-                lastJoyX = tx;
-                lastJoyY = ty;
-                h.removeCallbacks(viewTick);
-                h.postDelayed(viewTick, 60);
-            }
+        // 刚按下：从圆心往外滑出一小步，之后每 VIEW_TICK_MS 自己往前走
+        int step = viewStepPx(v);
+        int tx = viewCx + (int) Math.round(viewUx * step);
+        int ty = viewCy + (int) Math.round(viewUy * step);
+        if (inj.holdPath(VIEW_ID, viewCx, viewCy, tx, ty, 18)) {
+            viewDown = true;
+            lastViewX = tx;
+            lastViewY = ty;
+            h.removeCallbacks(viewTick);
+            h.postDelayed(viewTick, VIEW_TICK_MS);
         }
     }
 
@@ -1354,29 +1309,25 @@ public class MapService extends AccessibilityService {
     private void applyDirs() {
         if (inj == null) return;
         boolean anti = Cfg.antiOn(this);
-        MapItem[] arr = (anti && activeSrc == 1) ? vDirItems : dirItems;
-        boolean viewOn = anti ? (activeSrc == 1) : (dirSrc == 1);
         MapItem view = viewItem();
-        int wantMode = (view != null && viewOn) ? 1 : 0;
-        if (wantMode != joyMode) {
-            int old = joyMode;
-            joyMode = wantMode;
-            if (joyDown) {
-                // 先抬手再按新位置，避免手指从摇杆区瞬移到视野区
-                joyDown = false;
-                inj.release(JOY_ID);
-                Diag.add("模式切换 " + old + "->" + wantMode + "，先松开触点");
-                h.removeCallbacks(modeReapply);   // 60ms 内多次切换只保留一次
-                h.postDelayed(modeReapply, 60);
-                return;
-            }
-        }
-        if (view != null && viewOn) {
-            int vdx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
-            int vdy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
+
+        // ① 视野滑动：自己的触点 VIEW_ID，和走位用的 JOY_ID 互不干扰，可以同时按
+        if (view != null) {
+            boolean viewOn = !anti || activeSrc == 1;
+            int vdx = viewOn ? ((vDirItems[4] != null ? 1 : 0) - (vDirItems[3] != null ? 1 : 0)) : 0;
+            int vdy = viewOn ? ((vDirItems[2] != null ? 1 : 0) - (vDirItems[1] != null ? 1 : 0)) : 0;
             applyView(view, vdx, vdy);
+        }
+
+        // ② 走位 / 摇杆：始终只认 dirItems，用 JOY_ID；防干扰开着时让给视野滑动
+        if (anti && activeSrc == 1) {
+            if (joyDown && !zeroPending) {
+                zeroPending = true;
+                h.postDelayed(zeroRelease, 55);
+            }
             return;
         }
+        MapItem[] arr = dirItems;
         // 方向是否真的按着，以物理键为准（keyDown），不信 dirItems 里的残留条目
         for (int d = 1; d <= 4; d++) {
             MapItem m = arr[d];
@@ -1751,6 +1702,9 @@ public class MapService extends AccessibilityService {
         joyTouching = false;
         h.removeCallbacks(viewTick);
         lastJoyX = Integer.MIN_VALUE;
+        viewDown = false;
+        lastViewX = Integer.MIN_VALUE;
+        lastViewY = Integer.MIN_VALUE;
         if (inj != null) { inj.clearPivot(); inj.releaseAll(); }
     }
 
