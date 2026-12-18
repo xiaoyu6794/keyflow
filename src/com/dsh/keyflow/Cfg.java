@@ -169,6 +169,77 @@ public final class Cfg {
         saveItems(c, list);
     }
 
+    /** 包名串归一化：拆开、去空、去重、排序，方便比较两个「目标应用」是不是同一组。 */
+    private static String normPkgs(String p) {
+        if (p == null) return "";
+        ArrayList<String> out = new ArrayList<>();
+        for (String s : p.split(",")) {
+            String t = s.trim();
+            if (t.length() > 0 && !out.contains(t)) out.add(t);
+        }
+        java.util.Collections.sort(out);
+        StringBuilder b = new StringBuilder();
+        for (String s : out) {
+            if (b.length() > 0) b.append(',');
+            b.append(s);
+        }
+        return b.toString();
+    }
+
+    /**
+     * 摇杆配置的方向键（ku/kd/kl/kr）同步进键位列表：
+     * 同一个目标应用、同一个方案下没有就补一条「按住 + 方向」，已有就把方向标对。
+     * 返回新补了几条。
+     */
+    public static int ensureDirKeys(Context c, MapItem wheel, String scopePkgs, String layout) {
+        if (wheel == null) return 0;
+        String scope = normPkgs(scopePkgs);
+        String lay = (layout == null || layout.length() == 0) ? DEFAULT_LAYOUT : layout;
+        List<MapItem> all = items(c);
+        int next = 1;
+        for (MapItem m : all) if (m.id >= next) next = m.id + 1;
+        int created = 0;
+        boolean changed = false;
+        for (int d = 1; d <= 4; d++) {
+            int code = wheel.dirKey(d);
+            if (code < 0) continue;
+            MapItem found = null;
+            for (MapItem m : all) {
+                if (m.kind != MapItem.KIND_KEY || m.keyCode != code) continue;
+                if (!lay.equals(m.layout) || !scope.equals(normPkgs(m.pkgs))) continue;
+                found = m;
+                break;
+            }
+            // 同一个方向只留一个键
+            for (MapItem m : all) {
+                if (m == found || m.kind != MapItem.KIND_KEY || m.dir != d) continue;
+                if (!lay.equals(m.layout) || !scope.equals(normPkgs(m.pkgs))) continue;
+                m.dir = 0;
+                changed = true;
+            }
+            if (found == null) {
+                MapItem m = new MapItem();
+                m.id = next++;
+                m.kind = MapItem.KIND_KEY;
+                m.keyCode = code;
+                m.mode = MapItem.MODE_HOLD;
+                m.dir = d;
+                m.pkgs = scope;
+                m.layout = lay;
+                m.enabled = true;
+                all.add(m);
+                created++;
+                changed = true;
+            } else {
+                if (found.dir != d) { found.dir = d; changed = true; }
+                if (found.mode != MapItem.MODE_HOLD) { found.mode = MapItem.MODE_HOLD; changed = true; }
+                if (!found.enabled) { found.enabled = true; changed = true; }
+            }
+        }
+        if (changed) saveItems(c, all);
+        return created;
+    }
+
     public static void remove(Context c, int id) {
         List<MapItem> list = items(c);
         for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).id == id) list.remove(i);

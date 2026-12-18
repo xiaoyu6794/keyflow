@@ -615,8 +615,11 @@ public class AppKeysActivity extends ZoomActivity {
         w.kl = KeyEvent.KEYCODE_A;
         w.kr = KeyEvent.KEYCODE_D;
         Cfg.upsert(this, w);
+        // 方向和摇杆页保持一致：键位里没有的 W/A/S/D 自动补上，列表里立刻能看到
+        String lay = (w.layout == null || w.layout.length() == 0) ? Cfg.activeLayout(this, pkg) : w.layout;
+        int added = Cfg.ensureDirKeys(this, w, w.pkgs, lay);
         if (MapService.I != null) MapService.I.reload();
-        Notif.toast(this, "已识别 W/A/S/D");
+        Notif.toast(this, added > 0 ? "已识别 W/A/S/D，已补 " + added + " 个键位" : "已识别 W/A/S/D");
         fill();
     }
 

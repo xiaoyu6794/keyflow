@@ -1,7 +1,7 @@
 # 键流 KeyFlow 交接文档
 
 > 生成时间：2026-12-08（Asia/Shanghai）
-> 当前版本：2.4.3 / versionCode 159（已发布 tag v2.4.3）
+> 当前版本：2.4.4 / versionCode 188（未发布；已发布最新 tag v2.4.3）
 > 代码：/root/proj/keyflow（纯 Java + View，无 Gradle/Kotlin/Compose）
 > 远端：https://github.com/xiaoyu6794/keyflow
 
@@ -21,10 +21,10 @@
       --out build/keyflow.apk build/aligned.apk
     apksigner verify build/keyflow.apk
     aapt2 dump badging build/keyflow.apk | head -1
-    cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-v2.4.3.apk"
+    cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-v2.4.4.apk"
     cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-最新.apk"
 
-- 改版本：只改 AndroidManifest.xml 的 android:versionCode（每次出包必须 +1，否则提示“已安装相同应用”）。versionName 由用户指定（当前 2.4.3）。
+- 改版本：只改 AndroidManifest.xml 的 android:versionCode（每次出包必须 +1，否则提示“已安装相同应用”）。versionName 由用户指定（当前 2.4.4）。
 - 提交：git -c user.name=keyflow -c user.email=keyflow@local commit -q -m "..."（本机没配全局 git 身份）。
 - 推送常因网络失败（GnuTLS -110 / 连接超时）：用 git -c http.version=HTTP/1.1 push 并重试；gh（API）通常可用。
 

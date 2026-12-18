@@ -68,6 +68,8 @@ public class EditActivity extends ZoomActivity {
         if (isNew) {
             String p = getIntent().getStringExtra("pkgs");
             if (p != null) item.pkgs = p;
+            String lbucket = item.pkgs == null ? "" : item.pkgs.trim();
+            item.layout = Cfg.activeLayout(this, lbucket);
             if (getIntent().getBooleanExtra("swipe", false)) {
                 item.sx = -2;   // 标记：滑动按键，起终点去悬浮球面板里设置
                 item.sy = -2;
@@ -605,7 +607,7 @@ public class EditActivity extends ZoomActivity {
         alp.topMargin = Ui.dp(this, 10);
         card.addView(auto, alp);
 
-        TextView hint = Ui.text(this, "点任意一行可以手动指定用哪个键；自动识别只认 W/A/S/D 和方向键。没有键位先去键位页添加。", 10, Ui.FAINT, false);
+        TextView hint = Ui.text(this, "点任意一行可以手动指定用哪个键；自动识别只认 W/A/S/D 和方向键。没建过的方向键会自动补到键位里，之后可以在键位里定位/调整。", 10, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 6), 0, 0);
         card.addView(hint);
         return card;
@@ -687,10 +689,13 @@ public class EditActivity extends ZoomActivity {
                 if (keys == null || keys.length == 0) return;
                 int code = keys[0];
                 item.setDirKey(d, code);
+                ensureLayout();
                 Cfg.upsert(EditActivity.this, item);
+                int added = Cfg.ensureDirKeys(EditActivity.this, item, item.pkgs, item.layout);
                 if (MapService.I != null) MapService.I.reload();
                 refreshDirStatus();
-                Notif.toast(EditActivity.this, dirName(d) + " → " + Keys.name(code));
+                Notif.toast(EditActivity.this, dirName(d) + " → " + Keys.name(code)
+                        + (added > 0 ? "（已加入键位）" : ""));
             }
         };
         dlg.show();
@@ -713,33 +718,14 @@ public class EditActivity extends ZoomActivity {
         item.kd = c[1];
         item.kl = c[2];
         item.kr = c[3];
+        ensureLayout();
         Cfg.upsert(this, item);
-        // 同时把已经建好的 W/A/S/D（或方向键）键位标成摇杆方向，
-        // 这样键位页那个「自动识别方向」和这里效果一致，页面里也能立刻看到结果。
-        List<MapItem> all = Cfg.items(this);
-        int n = 0;
-        for (MapItem m : all) {
-            if (m.kind != MapItem.KIND_KEY) continue;
-            int d = dirForKey(m.keyCode);
-            if (d == 0) continue;
-            boolean arrowKey = m.keyCode == KeyEvent.KEYCODE_DPAD_UP
-                    || m.keyCode == KeyEvent.KEYCODE_DPAD_DOWN
-                    || m.keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                    || m.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
-            if (arrowKey != arrows) continue;
-            m.dir = d;
-            m.mode = MapItem.MODE_HOLD;
-            n++;
-        }
-        if (n > 0) Cfg.saveItems(this, all);
+        // 键位里已有的同款键标成方向键；没建过的自动补一条，图2的键位列表里也能同步看到
+        int added = Cfg.ensureDirKeys(this, item, item.pkgs, item.layout);
         if (MapService.I != null) MapService.I.reload();
         refreshDirStatus();
-        if (n == 0) {
-            Notif.toast(this, arrows ? "已指定方向键；没有找到现成的方向键位"
-                    : "已指定 W/A/S/D；先把 W/A/S/D 键位建到键位页");
-        } else {
-            Notif.toast(this, arrows ? "已识别 " + n + " 个方向键位" : "已识别 " + n + " 个 W/A/S/D 键位");
-        }
+        String extra = added > 0 ? "（已补 " + added + " 个键位）" : "";
+        Notif.toast(this, (arrows ? "已识别方向键" : "已识别 W/A/S/D") + extra);
     }
 
     private MapItem dirKey(int d) {
@@ -1314,13 +1300,18 @@ public class EditActivity extends ZoomActivity {
         item.repeatMs = repeatMs;
         item.ox = ox;
         item.oy = oy;
-        String bucket = item.pkgs == null ? "" : item.pkgs.trim();
-        if (isNew || item.layout == null || item.layout.length() == 0) {
-            item.layout = Cfg.activeLayout(this, bucket);
-        }
+        ensureLayout();
         Cfg.upsert(this, item);
         if (MapService.I != null) MapService.I.reload();
         if (OverlayService.I != null) OverlayService.I.refreshAll();
+    }
+
+    /** 新摇杆还没保存过时，先把它归到当前方案，后面同步补的键位才会落在同一个方案里。 */
+    private void ensureLayout() {
+        if (isNew || item.layout == null || item.layout.length() == 0) {
+            String bucket = item.pkgs == null ? "" : item.pkgs.trim();
+            item.layout = Cfg.activeLayout(this, bucket);
+        }
     }
 
     private void askDelete() {
