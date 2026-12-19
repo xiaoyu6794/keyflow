@@ -57,6 +57,7 @@ public class MainActivity extends Activity {
     private boolean shizukuRequesting = false;
     private boolean awaitingA11y = false;
     private boolean awaitingShizuku = false;
+    private boolean visitedShizukuApp = false;
     private volatile int flowSeq = 0;
     private String activeFlow = "";
     private Dialog actDialog;
@@ -885,6 +886,7 @@ public class MainActivity extends Activity {
 
     private void markActivated(String mode, String title, String message) {
         activeFlow = "";
+        visitedShizukuApp = false;
         Cfg.setString(this, "act_mode", mode);
         if (MapService.I != null) MapService.I.onActivationChanged();
         render();
@@ -914,6 +916,7 @@ public class MainActivity extends Activity {
 
     private void startA11yFlow() {
         activeFlow = Cfg.ACT_A11Y;
+        visitedShizukuApp = false;
         flowSeq++;
         dismissActDialog();
         if (a11yOn()) {
@@ -1063,9 +1066,20 @@ public class MainActivity extends Activity {
     }
 
     private void startShizukuFlow() {
+        boolean wasShizuku = Cfg.actShizuku(this);
         activeFlow = Cfg.ACT_SHIZUKU;
         flowSeq++;
         dismissActDialog();
+        if (!wasShizuku && ShizukuActivation.installed(this)) {
+            ShizukuActivation.State st = ShizukuActivation.state(this);
+            if (st != ShizukuActivation.State.NOT_INSTALLED
+                    && st != ShizukuActivation.State.VERSION_TOO_LOW) {
+                Notif.toast(this, "先打开 Shizuku，返回键流后继续");
+                launchShizukuApp();
+                return;
+            }
+        }
+        if (wasShizuku) visitedShizukuApp = false;
         continueShizukuFlow();
     }
 
@@ -1084,6 +1098,9 @@ public class MainActivity extends Activity {
             showShizukuStartGuide();
         } else if (st == ShizukuActivation.State.VERSION_TOO_LOW) {
             showShizukuVersionGuide();
+        } else if (Cfg.actShizuku(this) || visitedShizukuApp) {
+            // 之前已经是 Shizuku 激活方式，或刚从 Shizuku 应用返回：直接弹系统授权框
+            requestShizukuPermission();
         } else {
             showShizukuPermissionGuide();
         }
@@ -1091,8 +1108,10 @@ public class MainActivity extends Activity {
 
     private void launchShizukuApp() {
         dismissActDialog();
+        visitedShizukuApp = true;
         awaitingShizuku = true;
         if (!ShizukuActivation.openShizuku(this)) {
+            visitedShizukuApp = false;
             awaitingShizuku = false;
             Notif.toast(this, "打不开 Shizuku 应用，请确认已安装");
         }
