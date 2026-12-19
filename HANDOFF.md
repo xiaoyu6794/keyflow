@@ -1,7 +1,7 @@
 # 键流 KeyFlow 交接文档
 
 > 生成时间：2026-12-19（Asia/Shanghai）
-> 当前工作版本：2.4.5 / versionCode 190（未发布；已发布最新 tag v2.4.4）
+> 当前工作版本：2.4.5 / versionCode 191（未发布；已发布最新 tag v2.4.4）
 > 代码：/root/proj/keyflow（纯 Java + View，无 Gradle/Kotlin/Compose）
 > 远端：https://github.com/xiaoyu6794/keyflow
 

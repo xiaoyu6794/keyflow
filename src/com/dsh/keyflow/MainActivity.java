@@ -2,6 +2,7 @@ package com.dsh.keyflow;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
@@ -21,6 +22,8 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -51,6 +54,12 @@ public class MainActivity extends Activity {
     private static final int REQ_APP_PICK = 44;
     private boolean shizukuBusy = false;
     private boolean shizukuListeners = false;
+    private boolean shizukuRequesting = false;
+    private boolean awaitingA11y = false;
+    private boolean awaitingShizuku = false;
+    private volatile int flowSeq = 0;
+    private String activeFlow = "";
+    private Dialog actDialog;
 
     private final Shizuku.OnRequestPermissionResultListener shizukuPermissionListener =
             new Shizuku.OnRequestPermissionResultListener() {
@@ -58,11 +67,14 @@ public class MainActivity extends Activity {
                     if (requestCode != ShizukuActivation.REQUEST_CODE) return;
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            shizukuRequesting = false;
                             if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                                Notif.toast(MainActivity.this, "Shizuku 已授权，正在开启无障碍服务…");
-                                enableByShizuku(true);
+                                if (Cfg.ACT_SHIZUKU.equals(activeFlow)) {
+                                    Notif.toast(MainActivity.this, "Shizuku 已授权，正在开启无障碍服务…");
+                                    runShizukuEnable(true);
+                                }
                             } else {
-                                Notif.toast(MainActivity.this, "Shizuku 授权被拒绝");
+                                if (Cfg.ACT_SHIZUKU.equals(activeFlow)) handleShizukuDenied();
                             }
                             render();
                         }
@@ -76,7 +88,6 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             render();
-                            maybeAutoShizuku();
                         }
                     });
                 }
@@ -138,14 +149,22 @@ public class MainActivity extends Activity {
         if (OverlayService.I == null && Cfg.overlayOn(this)) {
             Cfg.setBool(this, "overlay_on", false);
         }
-        if (!a11yOn() && Cfg.sp(this).getBoolean("svc_warn", true) && !warnedOnce) {
+        final boolean returning = awaitingA11y || awaitingShizuku;
+        if (!returning && !a11yOn() && Cfg.sp(this).getBoolean("svc_warn", true) && !warnedOnce) {
             warnedOnce = true;
             Notif.toast(this, Cfg.actShizuku(this)
                     ? "Shizuku 尚未完成激活，键位不会生效"
                     : "无障碍服务没开启，键位不会生效");
         }
         render();
-        maybeAutoShizuku();
+        if (awaitingA11y) {
+            awaitingA11y = false;
+            onA11ySettingsReturn();
+        }
+        if (awaitingShizuku) {
+            awaitingShizuku = false;
+            continueShizukuFlow();
+        }
     }
 
     private boolean lastOv = false;
@@ -681,156 +700,588 @@ public class MainActivity extends Activity {
     }
 
     private String activationSubtitle(boolean a11y) {
-        if (Cfg.actShizuku(this)) {
-            if (a11y) return "Shizuku · 已自动开启无障碍服务";
-            ShizukuActivation.State st = ShizukuActivation.state(this);
-            if (st == ShizukuActivation.State.NOT_INSTALLED) return "Shizuku 未安装，点此查看安装方法";
-            if (st == ShizukuActivation.State.NOT_RUNNING) return "Shizuku 未运行，点此查看启动方法";
-            if (st == ShizukuActivation.State.NO_PERMISSION) return "Shizuku 待授权，点此授权";
-            return shizukuBusy ? "Shizuku 激活中…" : "Shizuku 已就绪，点此自动开启无障碍";
+        boolean shizuku = Cfg.actShizuku(this);
+        if (a11y) return (shizuku ? "Shizuku 激活" : "无障碍激活") + " · 已就绪";
+        if (!shizuku) return "无障碍激活 · 未开启，点此选择/激活";
+        ShizukuActivation.State st = ShizukuActivation.state(this);
+        if (st == ShizukuActivation.State.NOT_INSTALLED) return "Shizuku 激活 · 未安装";
+        if (st == ShizukuActivation.State.NOT_RUNNING) return "Shizuku 激活 · 服务未启动";
+        if (st == ShizukuActivation.State.VERSION_TOO_LOW) return "Shizuku 激活 · 版本过低";
+        if (st == ShizukuActivation.State.NO_PERMISSION) return "Shizuku 激活 · 未授权";
+        return shizukuBusy ? "Shizuku 激活中…" : "Shizuku 激活 · 待开启";
+    }
+
+    private void dismissActDialog() {
+        if (actDialog != null) {
+            try { actDialog.dismiss(); } catch (Throwable ignored) {}
+            actDialog = null;
         }
-        return a11y ? "无障碍 · 已开启，按键会被拦截" : "无障碍 · 未开启，点此去开启";
+    }
+
+    private Dialog showActDialog(View content) {
+        dismissActDialog();
+        final Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        d.setContentView(content);
+        d.setCanceledOnTouchOutside(true);
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface dialog) {
+                if (actDialog == d) actDialog = null;
+            }
+        });
+        d.setOnCancelListener(new android.content.DialogInterface.OnCancelListener() {
+            @Override public void onCancel(android.content.DialogInterface dialog) {
+                activeFlow = "";
+                flowSeq++;
+            }
+        });
+        d.show();
+        try {
+            Window w = d.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                int max = Ui.dp(this, 430);
+                int width = Math.min(max, getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 40));
+                w.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+            }
+        } catch (Throwable ignored) {}
+        actDialog = d;
+        return d;
+    }
+
+    private LinearLayout actCard() {
+        LinearLayout c = Ui.col(this);
+        c.setBackground(Ui.round(Ui.CARD, 26, this, Ui.LINE, 1));
+        c.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 14));
+        return c;
+    }
+
+    private TextView actTitle(String s) { return Ui.text(this, s, 22, Ui.INK, true); }
+
+    private TextView actSub(String s) {
+        TextView t = Ui.text(this, s, 11.5f, Ui.SUB, false);
+        t.setLineSpacing(Ui.dp(this, 3), 1f);
+        return t;
+    }
+
+    private void actGap(LinearLayout c, int dp) { c.addView(Ui.gap(this, dp)); }
+
+    private LinearLayout.LayoutParams actLp(int top, int bottom) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = Ui.dp(this, top);
+        lp.bottomMargin = Ui.dp(this, bottom);
+        return lp;
+    }
+
+    private void actTap(View v, final Runnable r) {
+        v.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { r.run(); }
+        });
+    }
+
+    private TextView actLink(String label, int color, final Runnable r) {
+        TextView t = Ui.text(this, label, 13, color, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 8));
+        actTap(t, r);
+        return t;
+    }
+
+    private LinearLayout actOption(int icon, String title, String badge, String desc,
+                                   boolean current, final Runnable tap) {
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 13), Ui.dp(this, 12), Ui.dp(this, 13));
+        actTap(card, tap);
+        LinearLayout row = Ui.row(this);
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER);
+        box.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
+        box.addView(new Ico(this, icon).color(Ui.ACCENT),
+                new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
+        row.addView(box, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+        LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
+        LinearLayout titleRow = Ui.row(this);
+        titleRow.addView(Ui.text(this, title, 15, Ui.INK, true));
+        if (current) {
+            TextView cur = Ui.pill(this, "当前使用中", 0xFF2E7D4E, Ui.GREEN_BG);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.leftMargin = Ui.dp(this, 8);
+            titleRow.addView(cur, clp);
+        }
+        col.addView(titleRow);
+        TextView b = Ui.text(this, badge, 10, Ui.ACCENT, true);
+        b.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(b);
+        TextView d = Ui.text(this, desc, 10.5f, Ui.SUB, false);
+        d.setLineSpacing(Ui.dp(this, 2), 1f);
+        d.setPadding(0, Ui.dp(this, 4), 0, 0);
+        col.addView(d);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        Ico arrow = new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6);
+        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
+        card.addView(row);
+        return card;
+    }
+
+    private void actFooter(LinearLayout c, final boolean allowBack) {
+        LinearLayout row = Ui.row(this);
+        if (allowBack) {
+            TextView back = actLink("返回选择", Ui.ACCENT, new Runnable() {
+                @Override public void run() {
+                    activeFlow = "";
+                    flowSeq++;
+                    dismissActDialog();
+                    showActivationDialog();
+                }
+            });
+            row.addView(back, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        TextView cancel = actLink("取消", Ui.SUB, new Runnable() {
+            @Override public void run() {
+                activeFlow = "";
+                flowSeq++;
+                dismissActDialog();
+            }
+        });
+        row.addView(cancel, new LinearLayout.LayoutParams(0, -2, 1));
+        c.addView(row, actLp(10, 0));
+    }
+
+    private void addActButton(LinearLayout c, TextView b, int top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
+        lp.topMargin = Ui.dp(this, top);
+        c.addView(b, lp);
     }
 
     private void showActivationDialog() {
-        String[] items = {"Shizuku（自动开启无障碍）", "无障碍（去系统设置手动开启）"};
-        final int[] selected = {Cfg.actShizuku(this) ? 0 : 1};
-        new AlertDialog.Builder(this)
-                .setTitle("激活方式")
-                .setMessage("先选一种方式，再点「下一步」。\n\n"
-                        + "Shizuku：需要先安装并启动 Shizuku；授权后键流会自动把无障碍服务打开。\n"
-                        + "无障碍：跳到系统无障碍设置，手动开启键流。")
-                .setSingleChoiceItems(items, selected[0],
-                        new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int which) {
-                                selected[0] = which;
-                            }
-                        })
-                .setPositiveButton("下一步", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        if (selected[0] == 0) chooseShizuku();
-                        else chooseA11y();
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        LinearLayout c = actCard();
+        c.addView(actTitle("选择激活方式"));
+        TextView sub = actSub("两种方式任选其一即可；Shizuku 为可选高级路径，不开也能使用基础映射功能。");
+        c.addView(sub, actLp(6, 14));
+        final boolean a11y = a11yOn();
+        boolean curShizuku = a11y && Cfg.actShizuku(this);
+        boolean curA11y = a11y && !Cfg.actShizuku(this);
+        LinearLayout a = actOption(Ico.SHIELD, "无障碍激活", "基础方案 · 无需额外安装",
+                "跳转到系统无障碍设置，手动开启键流的无障碍服务。", curA11y,
+                new Runnable() { @Override public void run() { startA11yFlow(); } });
+        c.addView(a);
+        actGap(c, 10);
+        LinearLayout s = actOption(Ico.KEY, "Shizuku 激活", "高级方案 · 需安装 Shizuku 应用",
+                "用 Shizuku 自动开启无障碍服务；需要先安装并启动 Shizuku。", curShizuku,
+                new Runnable() { @Override public void run() { startShizukuFlow(); } });
+        c.addView(s);
+        TextView cancel = actLink("取消", Ui.SUB, new Runnable() {
+            @Override public void run() {
+                activeFlow = "";
+                flowSeq++;
+                dismissActDialog();
+            }
+        });
+        c.addView(cancel, actLp(10, 0));
+        showActDialog(c);
     }
 
-    private void chooseA11y() {
-        Cfg.setString(this, "act_mode", Cfg.ACT_A11Y);
-        openA11ySettings();
+    private void markActivated(String mode, String title, String message) {
+        activeFlow = "";
+        Cfg.setString(this, "act_mode", mode);
         render();
+        showActivationSuccess(title, message);
     }
 
-    private void openA11ySettings() {
+    private void showActivationSuccess(String title, String message) {
+        LinearLayout c = actCard();
+        View badge = new View(this);
+        badge.setBackground(Ui.round(Ui.GREEN, 26, this, 0, 0));
+        FrameWrap fw = new FrameWrap(this, badge, new Ico(this, Ico.CHECK).color(Color.WHITE));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 52), Ui.dp(this, 52));
+        blp.gravity = Gravity.CENTER_HORIZONTAL;
+        blp.bottomMargin = Ui.dp(this, 10);
+        c.addView(fw, blp);
+        TextView t = actTitle(title);
+        t.setGravity(Gravity.CENTER);
+        c.addView(t);
+        TextView s = actSub(message);
+        s.setGravity(Gravity.CENTER);
+        c.addView(s, actLp(6, 0));
+        TextView done = Ui.button(this, "完成", true, 48);
+        actTap(done, new Runnable() { @Override public void run() { dismissActDialog(); } });
+        addActButton(c, done, 16);
+        showActDialog(c);
+    }
+
+    private void startA11yFlow() {
+        activeFlow = Cfg.ACT_A11Y;
+        flowSeq++;
+        dismissActDialog();
+        if (a11yOn()) {
+            markActivated(Cfg.ACT_A11Y, "无障碍激活已就绪", "键流的无障碍服务已开启，按键映射可以用了。");
+            return;
+        }
+        showA11yGuide();
+    }
+
+    private boolean openA11ySettings() {
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
             Notif.toast(this, "在列表里找到「键流」并打开");
+            return true;
         } catch (Throwable t) {
-            Notif.toast(this, "打不开设置页");
+            Notif.toast(this, "打不开系统无障碍设置");
+            return false;
         }
     }
 
-    private void chooseShizuku() {
-        Cfg.setString(this, "act_mode", Cfg.ACT_SHIZUKU);
+    private void openA11ySettingsFlow() {
+        dismissActDialog();
+        awaitingA11y = true;
+        if (!openA11ySettings()) awaitingA11y = false;
+    }
+
+    private void openAppDetails() {
+        awaitingA11y = true;
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            awaitingA11y = false;
+            Notif.toast(this, "打不开应用信息页");
+        }
+    }
+
+    private void showA11yGuide() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("无障碍激活"));
+        TextView s = actSub("无障碍激活需要开启本应用的无障碍服务。开启后键流才能拦截按键并注入触摸。");
+        c.addView(s, actLp(6, 10));
+        TextView next = actSub("下一步：点「去开启无障碍」，在系统列表里找到「键流」并打开开关。部分厂商路径是 设置 → 更多设置 → 无障碍。");
+        next.setTextColor(Ui.AMBER);
+        c.addView(next, actLp(0, 0));
+        TextView go = Ui.button(this, "去开启无障碍", true, 48);
+        actTap(go, new Runnable() { @Override public void run() { openA11ySettingsFlow(); } });
+        addActButton(c, go, 14);
+        TextView steps = Ui.button(this, "查看图文说明", false, 44);
+        actTap(steps, new Runnable() { @Override public void run() { showA11yStepsDialog(); } });
+        addActButton(c, steps, 10);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void showA11yStepsDialog() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("图文说明"));
+        String text = "1. 打开系统「设置」→「无障碍」。\n"
+                + "   不同厂商可能叫「辅助功能」「更多设置 → 无障碍」。\n"
+                + "2. 在「已下载的应用 / 已安装的服务」里找到「键流」。\n"
+                + "3. 打开键流右侧的开关，按系统提示确认。\n"
+                + "4. 返回键流，这里会自动重新检测状态。\n\n"
+                + "如果开关是灰的或一开就关，可能是 Android 13+ 的「受限设置」拦截了侧载应用。";
+        c.addView(actSub(text), actLp(8, 0));
+        TextView go = Ui.button(this, "去开启无障碍", true, 48);
+        actTap(go, new Runnable() { @Override public void run() { openA11ySettingsFlow(); } });
+        addActButton(c, go, 14);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void onA11ySettingsReturn() {
         render();
         if (a11yOn()) {
-            Notif.toast(this, "无障碍服务已经开启，无需再次激活");
+            markActivated(Cfg.ACT_A11Y, "无障碍激活已就绪", "键流的无障碍服务已开启，按键映射可以用了。");
             return;
         }
+        int vc = versionCode();
+        if (isLikelyRestricted() && Cfg.sp(this).getInt("restricted_tip_vc", -1) != vc) {
+            Cfg.setInt(this, "restricted_tip_vc", vc);
+            showRestrictedSettingsDialog();
+        } else {
+            showA11yNotEnabledDialog();
+        }
+    }
+
+    private void showA11yNotEnabledDialog() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("无障碍还没开启"));
+        c.addView(actSub("从系统设置返回后，检测到键流的无障碍服务仍未启用。可能还没在列表里打开「键流」，或者系统拦截了「受限设置」。"), actLp(6, 10));
+        TextView go = Ui.button(this, "去开启无障碍", true, 48);
+        actTap(go, new Runnable() { @Override public void run() { openA11ySettingsFlow(); } });
+        addActButton(c, go, 6);
+        TextView info = Ui.button(this, "去应用信息", false, 44);
+        actTap(info, new Runnable() { @Override public void run() { dismissActDialog(); openAppDetails(); } });
+        addActButton(c, info, 10);
+        TextView sh = Ui.button(this, "改用 Shizuku 激活", false, 44);
+        actTap(sh, new Runnable() { @Override public void run() { startShizukuFlow(); } });
+        addActButton(c, sh, 10);
+        TextView help = actLink("查看受限设置说明", Ui.ACCENT, new Runnable() {
+            @Override public void run() { showRestrictedSettingsDialog(); }
+        });
+        c.addView(help, actLp(8, 0));
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void showRestrictedSettingsDialog() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("可能是「受限设置」"));
+        String msg = "Android 13+ 会限制从浏览器或文件管理安装的应用开启无障碍。\n\n"
+                + "可以这样处理：\n"
+                + "1. 打开键流的「应用信息」→ 右上角 ⋮ →「允许受限制的设置」，再回来开启无障碍；\n"
+                + "2. 或者改用 Shizuku 激活，让 Shizuku 帮你完成开启。\n\n"
+                + "如果应用信息里没有「允许受限制的设置」，通常说明不是这个限制。";
+        c.addView(actSub(msg), actLp(6, 10));
+        TextView info = Ui.button(this, "去应用信息", true, 48);
+        actTap(info, new Runnable() { @Override public void run() { dismissActDialog(); openAppDetails(); } });
+        addActButton(c, info, 4);
+        TextView sh = Ui.button(this, "改用 Shizuku 激活", false, 44);
+        actTap(sh, new Runnable() { @Override public void run() { startShizukuFlow(); } });
+        addActButton(c, sh, 10);
+        TextView help = actLink("查看详细说明", Ui.ACCENT, new Runnable() {
+            @Override public void run() { showRestrictedHelpDialog(); }
+        });
+        c.addView(help, actLp(8, 0));
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void showRestrictedHelpDialog() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("受限设置说明"));
+        String msg = "原因：Android 13 起，系统会阻止「未经过应用商店安装」的应用被授予无障碍权限，即使你在无障碍列表里也能看到它。\n\n"
+                + "手动解除：\n"
+                + "1. 长按键流图标 →「应用信息」（或 设置 → 应用 → 键流）。\n"
+                + "2. 点右上角 ⋮，选择「允许受限制的设置」。\n"
+                + "3. 回到无障碍设置，再次打开键流。\n\n"
+                + "如果仍然不行，可以用 Shizuku 激活：授权后键流会通过 shell 权限写入系统设置。";
+        c.addView(actSub(msg), actLp(6, 0));
+        TextView info = Ui.button(this, "去应用信息", true, 48);
+        actTap(info, new Runnable() { @Override public void run() { dismissActDialog(); openAppDetails(); } });
+        addActButton(c, info, 14);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void startShizukuFlow() {
+        activeFlow = Cfg.ACT_SHIZUKU;
+        flowSeq++;
+        dismissActDialog();
+        continueShizukuFlow();
+    }
+
+    private void continueShizukuFlow() {
+        if (shizukuBusy || shizukuRequesting) return;
         ShizukuActivation.State st = ShizukuActivation.state(this);
         if (st == ShizukuActivation.State.READY) {
-            enableByShizuku(true);
+            if (a11yOn()) {
+                markActivated(Cfg.ACT_SHIZUKU, "Shizuku 激活已就绪", "Shizuku 授权已通过，无障碍服务已开启。");
+            } else {
+                runShizukuEnable(true);
+            }
         } else if (st == ShizukuActivation.State.NOT_INSTALLED) {
-            showShizukuGuide(false);
+            showShizukuInstallGuide();
         } else if (st == ShizukuActivation.State.NOT_RUNNING) {
-            showShizukuGuide(true);
+            showShizukuStartGuide();
+        } else if (st == ShizukuActivation.State.VERSION_TOO_LOW) {
+            showShizukuVersionGuide();
         } else {
             showShizukuPermissionGuide();
         }
     }
 
+    private void launchShizukuApp() {
+        dismissActDialog();
+        awaitingShizuku = true;
+        if (!ShizukuActivation.openShizuku(this)) {
+            awaitingShizuku = false;
+            Notif.toast(this, "打不开 Shizuku 应用，请确认已安装");
+        }
+    }
+
+    private void launchShizukuDownload() {
+        dismissActDialog();
+        awaitingShizuku = true;
+        if (!ShizukuActivation.openDownload(this)) {
+            awaitingShizuku = false;
+            Notif.toast(this, "打不开下载页");
+        }
+    }
+
+    private void launchShizukuHelp() {
+        dismissActDialog();
+        awaitingShizuku = true;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse("https://shizuku.rikka.app/guide/setup/")));
+        } catch (Throwable t) {
+            awaitingShizuku = false;
+            Notif.toast(this, "打不开 Shizuku 教程");
+        }
+    }
+
+    private void showShizukuInstallGuide() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("需要安装 Shizuku"));
+        c.addView(actSub("Shizuku 是一个独立的 Android 应用，用于在不 root 的情况下提供 ADB 级权限。安装并启动后，回到键流继续。"), actLp(6, 10));
+        TextView dl = Ui.button(this, "去下载 Shizuku", true, 48);
+        actTap(dl, new Runnable() { @Override public void run() { launchShizukuDownload(); } });
+        addActButton(c, dl, 4);
+        TextView help = Ui.button(this, "查看安装/启动教程", false, 44);
+        actTap(help, new Runnable() { @Override public void run() { launchShizukuHelp(); } });
+        addActButton(c, help, 10);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void showShizukuStartGuide() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("Shizuku 服务尚未启动"));
+        c.addView(actSub("请先启动 Shizuku 服务。Android 11+ 可以在 Shizuku 里用无线调试启动；也可以连接电脑用 ADB 启动。启动后回到键流，会自动重新检查。"), actLp(6, 10));
+        TextView open = Ui.button(this, "打开 Shizuku 应用", true, 48);
+        actTap(open, new Runnable() { @Override public void run() { launchShizukuApp(); } });
+        addActButton(c, open, 4);
+        TextView help = Ui.button(this, "查看启动方法", false, 44);
+        actTap(help, new Runnable() { @Override public void run() { launchShizukuHelp(); } });
+        addActButton(c, help, 10);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void showShizukuVersionGuide() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("Shizuku 版本过低"));
+        c.addView(actSub("当前 Shizuku 版本低于 11，请更新到 Shizuku 11 或以上后再试。更新后回到键流会自动重新检查。"), actLp(6, 10));
+        TextView dl = Ui.button(this, "去更新 Shizuku", true, 48);
+        actTap(dl, new Runnable() { @Override public void run() { launchShizukuDownload(); } });
+        addActButton(c, dl, 4);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
     private void showShizukuPermissionGuide() {
-        new AlertDialog.Builder(this)
-                .setTitle("下一步：允许键流使用 Shizuku")
-                .setMessage("点「请求授权」后，Shizuku 会弹出确认框。请选择「始终允许」，然后回到键流；键流会自动开启无障碍服务。")
-                .setPositiveButton("请求授权", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        try {
-                            Shizuku.requestPermission(ShizukuActivation.REQUEST_CODE);
-                            Notif.toast(MainActivity.this, "请在 Shizuku 弹窗里选择「始终允许」");
-                        } catch (Throwable t) {
-                            Notif.toast(MainActivity.this, "Shizuku 版本过旧，请更新到最新版");
-                        }
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        LinearLayout c = actCard();
+        c.addView(actTitle("请求 Shizuku 授权"));
+        c.addView(actSub("Shizuku 已安装并已启动。下一步会弹出 Shizuku 授权框，请选择「始终允许」；授权后键流会自动开启无障碍服务。"), actLp(6, 10));
+        TextView req = Ui.button(this, "请求授权", true, 48);
+        actTap(req, new Runnable() { @Override public void run() { dismissActDialog(); requestShizukuPermission(); } });
+        addActButton(c, req, 4);
+        actFooter(c, true);
+        showActDialog(c);
     }
 
-    private void showShizukuGuide(final boolean installed) {
-        new AlertDialog.Builder(this)
-                .setTitle(installed ? "Shizuku 还没启动" : "需要先安装 Shizuku")
-                .setMessage(installed
-                        ? "请先打开 Shizuku，用无线调试或电脑 ADB 启动它，再回到这里选择「Shizuku」。重启手机后 Shizuku 需要重新启动。\n\n如果 Shizuku 的「应用管理」里没有键流，退出应用管理再进一次；还不行就彻底停止 Shizuku 服务再重新启动。"
-                        : "Shizuku 可以让键流免 Root 自动开启无障碍服务。安装并启动 Shizuku 后，回到这里选择「Shizuku」即可。")
-                .setPositiveButton(installed ? "打开 Shizuku" : "去下载", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        if (installed) ShizukuActivation.openShizuku(MainActivity.this);
-                        else ShizukuActivation.openDownload(MainActivity.this);
-                    }
-                })
-                .setNeutralButton("查看教程", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        try {
-                            startActivity(new Intent(Intent.ACTION_VIEW,
-                                    Uri.parse("https://shizuku.rikka.app/guide/setup/")));
-                        } catch (Throwable ignored) {}
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+    private void requestShizukuPermission() {
+        if (shizukuRequesting) return;
+        try {
+            if (Shizuku.shouldShowRequestPermissionRationale()) {
+                showShizukuDeniedPermanent();
+                return;
+            }
+            shizukuRequesting = true;
+            Shizuku.requestPermission(ShizukuActivation.REQUEST_CODE);
+            Notif.toast(this, "请在 Shizuku 弹窗里选择「始终允许」");
+        } catch (Throwable t) {
+            shizukuRequesting = false;
+            Diag.add("Shizuku 请求授权失败: " + t);
+            showShizukuActivationError("请求 Shizuku 授权失败：" + t.getClass().getSimpleName());
+        }
     }
 
-    private void enableByShizuku(final boolean userInitiated) {
+    private void handleShizukuDenied() {
+        if (ShizukuActivation.state(this) == ShizukuActivation.State.NOT_RUNNING) {
+            showShizukuStartGuide();
+            return;
+        }
+        boolean permanent;
+        try {
+            permanent = Shizuku.shouldShowRequestPermissionRationale();
+        } catch (Throwable t) {
+            permanent = false;
+        }
+        if (permanent) showShizukuDeniedPermanent();
+        else showShizukuDeniedRetry();
+    }
+
+    private void showShizukuDeniedRetry() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("未获得 Shizuku 授权"));
+        c.addView(actSub("需要授权后才能用 Shizuku 激活。可以重新请求授权；如果系统不再弹窗，请到 Shizuku 应用内手动开启。"), actLp(6, 10));
+        TextView retry = Ui.button(this, "重新请求授权", true, 48);
+        actTap(retry, new Runnable() { @Override public void run() { dismissActDialog(); requestShizukuPermission(); } });
+        addActButton(c, retry, 4);
+        TextView open = Ui.button(this, "打开 Shizuku 应用", false, 44);
+        actTap(open, new Runnable() { @Override public void run() { launchShizukuApp(); } });
+        addActButton(c, open, 10);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void showShizukuDeniedPermanent() {
+        LinearLayout c = actCard();
+        c.addView(actTitle("Shizuku 授权已被永久拒绝"));
+        c.addView(actSub("请打开 Shizuku 应用，在「应用管理」里找到键流并允许。如果列表里没有键流，请彻底停止并重新启动 Shizuku 服务后再看。"), actLp(6, 10));
+        TextView open = Ui.button(this, "打开 Shizuku 应用", true, 48);
+        actTap(open, new Runnable() { @Override public void run() { launchShizukuApp(); } });
+        addActButton(c, open, 4);
+        TextView check = Ui.button(this, "重新检查授权", false, 44);
+        actTap(check, new Runnable() { @Override public void run() { dismissActDialog(); continueShizukuFlow(); } });
+        addActButton(c, check, 10);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private void runShizukuEnable(final boolean userInitiated) {
         if (shizukuBusy) return;
         if (a11yOn()) {
-            if (userInitiated) Notif.toast(this, "无障碍服务已经开启");
+            markActivated(Cfg.ACT_SHIZUKU, "Shizuku 激活已就绪", "Shizuku 授权已通过，无障碍服务已开启。");
             return;
         }
         shizukuBusy = true;
-        if (userInitiated) Notif.toast(this, "正在通过 Shizuku 激活…");
+        final int seq = flowSeq;
+        if (userInitiated) Notif.toast(this, "Shizuku 已授权，正在开启无障碍服务…");
         final Context app = getApplicationContext();
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
-                // 等 Shizuku 的授权结果/确认页完全收尾，再调用 shell，避免和权限回调抢在一起
                 try { Thread.sleep(600); } catch (InterruptedException ignored) {}
-                if (!Cfg.actShizuku(app)) {
-                    runOnUiThread(new Runnable() {
-                        @Override public void run() {
-                            shizukuBusy = false;
-                            render();
-                        }
-                    });
-                    return;
+                if (seq != flowSeq) { finishShizukuBusy(); return; }
+                String err = null;
+                boolean attempted = false;
+                for (int i = 0; i < 8; i++) {
+                    ShizukuActivation.State st = ShizukuActivation.state(app);
+                    if (st == ShizukuActivation.State.READY) {
+                        attempted = true;
+                        err = ShizukuActivation.enableAccessibility(app);
+                        break;
+                    }
+                    if (st == ShizukuActivation.State.NOT_INSTALLED) { err = "Shizuku 未安装"; break; }
+                    if (st == ShizukuActivation.State.NOT_RUNNING) { err = "Shizuku 服务未启动"; break; }
+                    if (st == ShizukuActivation.State.VERSION_TOO_LOW) { err = "Shizuku 版本过低"; break; }
+                    try { Thread.sleep(250); } catch (InterruptedException ignored) {}
                 }
-                final String err = ShizukuActivation.enableAccessibility(app);
+                if (!attempted && err == null) err = "等待 Shizuku 授权生效超时";
+                final String ferr = err;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
-                        shizukuBusy = false;
-                        if (err == null) {
-                            Notif.toast(MainActivity.this, "已通过 Shizuku 开启无障碍服务");
-                            Diag.add("Shizuku 激活成功");
-                        } else {
-                            Notif.toast(MainActivity.this, "Shizuku 激活失败：" + err);
-                            Diag.add("Shizuku 激活失败: " + err);
-                            showShizukuFailure(err);
+                        if (seq != flowSeq) { finishShizukuBusy(); return; }
+                        if (ferr != null) {
+                            shizukuBusy = false;
+                            Diag.add("Shizuku 激活失败: " + ferr);
+                            showShizukuActivationError(ferr);
+                            render();
+                            return;
                         }
-                        render();
                         if (content != null) {
                             content.postDelayed(new Runnable() {
-                                @Override public void run() { render(); }
-                            }, 900);
+                                @Override public void run() {
+                                    if (seq != flowSeq) { finishShizukuBusy(); return; }
+                                    shizukuBusy = false;
+                                    render();
+                                    if (a11yOn()) {
+                                        Diag.add("Shizuku 激活成功");
+                                        markActivated(Cfg.ACT_SHIZUKU, "Shizuku 激活已就绪",
+                                                "已通过 Shizuku 开启无障碍服务，按键映射可以用了。");
+                                    } else {
+                                        Diag.add("Shizuku 命令已执行但无障碍未启用");
+                                        showShizukuActivationError("命令已执行，但系统还没有启用无障碍服务。");
+                                    }
+                                }
+                            }, 700);
                         }
                     }
                 });
@@ -840,24 +1291,57 @@ public class MainActivity extends Activity {
         t.start();
     }
 
-    private void showShizukuFailure(String err) {
-        new AlertDialog.Builder(this)
-                .setTitle("Shizuku 激活失败")
-                .setMessage("没有开启无障碍服务。\n\n" + err
-                        + "\n\n可以重试；如果 Shizuku 总是自己退出，请先在 Shizuku 里确认服务已启动、键流已授权。")
-                .setPositiveButton("重试", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        enableByShizuku(true);
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+    private void finishShizukuBusy() {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                shizukuBusy = false;
+                render();
+            }
+        });
     }
 
-    private void maybeAutoShizuku() {
-        if (!Cfg.actShizuku(this) || a11yOn() || shizukuBusy) return;
-        if (ShizukuActivation.state(this) != ShizukuActivation.State.READY) return;
-        enableByShizuku(false);
+    private void showShizukuActivationError(String err) {
+        LinearLayout c = actCard();
+        c.addView(actTitle("Shizuku 激活没有完成"));
+        c.addView(actSub("发生了什么：" + err + "\n\n你可以：\n• 重试，并确认 Shizuku 服务正在运行、键流已授权；\n• 打开 Shizuku 应用检查服务状态；\n• 改用无障碍激活。"), actLp(6, 10));
+        TextView retry = Ui.button(this, "重试", true, 48);
+        actTap(retry, new Runnable() { @Override public void run() { dismissActDialog(); continueShizukuFlow(); } });
+        addActButton(c, retry, 4);
+        TextView open = Ui.button(this, "打开 Shizuku 应用", false, 44);
+        actTap(open, new Runnable() { @Override public void run() { launchShizukuApp(); } });
+        addActButton(c, open, 10);
+        TextView a11y = Ui.button(this, "改用无障碍激活", false, 44);
+        actTap(a11y, new Runnable() { @Override public void run() { startA11yFlow(); } });
+        addActButton(c, a11y, 10);
+        actFooter(c, true);
+        showActDialog(c);
+    }
+
+    private int versionCode() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    private boolean isLikelyRestricted() {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        try {
+            String installer;
+            if (Build.VERSION.SDK_INT >= 30) {
+                installer = getPackageManager().getInstallSourceInfo(getPackageName())
+                        .getInstallingPackageName();
+            } else {
+                installer = getPackageManager().getInstallerPackageName(getPackageName());
+            }
+            if (installer == null) return true;
+            String s = installer.toLowerCase();
+            return !(s.contains("vending") || s.contains("samsung") || s.contains("miui")
+                    || s.contains("huawei") || s.contains("oppo") || s.contains("vivo"));
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private View permsCard(boolean a11y, boolean ov, boolean no) {
@@ -931,18 +1415,15 @@ public class MainActivity extends Activity {
         LinearLayout card = Ui.card(this);
         card.setBackground(Ui.round(0xFFFFF8EA, 16, this, 0xFFF0DFBC, 1));
         card.setPadding(Ui.dp(this, 14), Ui.dp(this, 11), Ui.dp(this, 14), Ui.dp(this, 11));
-        TextView t = Ui.text(this, "打不开无障碍？", 12.5f, 0xFF7A5A12, true);
-        TextView s = Ui.text(this, "Android 13+ 会拦侧载应用的「受限制的设置」：点这里打开应用信息 → 右上角 ⋮ → 允许受限制的设置，再回无障碍服务里打开键流。", 10.5f, 0xFF8A6A1F, false);
+        TextView t = Ui.text(this, "无障碍开关打不开？", 12.5f, 0xFF7A5A12, true);
+        TextView s = Ui.text(this, "Android 13+ 可能会拦侧载应用的「受限设置」。点这里看解除方法，也可以用 Shizuku 激活。", 10.5f, 0xFF8A6A1F, false);
         s.setLineSpacing(Ui.dp(this, 3), 1f);
         s.setPadding(0, Ui.dp(this, 2), 0, 0);
         card.addView(t);
         card.addView(s);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                try {
-                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:" + getPackageName())));
-                } catch (Throwable ignored) {}
+                showRestrictedSettingsDialog();
             }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);

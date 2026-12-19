@@ -17,7 +17,7 @@ public final class ShizukuActivation {
     public static final String PACKAGE = "moe.shizuku.privileged.api";
     public static final int REQUEST_CODE = 45;
 
-    public enum State { NOT_INSTALLED, NOT_RUNNING, NO_PERMISSION, READY }
+    public enum State { NOT_INSTALLED, NOT_RUNNING, VERSION_TOO_LOW, NO_PERMISSION, READY }
 
     private ShizukuActivation() {}
 
@@ -40,7 +40,7 @@ public final class ShizukuActivation {
         }
         if (!running) return State.NOT_RUNNING;
         try {
-            if (Shizuku.isPreV11()) return State.NO_PERMISSION;
+            if (Shizuku.isPreV11() || Shizuku.getVersion() < 11) return State.VERSION_TOO_LOW;
             return Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
                     ? State.READY : State.NO_PERMISSION;
         } catch (Throwable t) {
@@ -53,7 +53,8 @@ public final class ShizukuActivation {
         State st = state(c);
         if (st != State.READY) {
             return st == State.NOT_INSTALLED ? "未安装 Shizuku"
-                    : st == State.NOT_RUNNING ? "Shizuku 未运行" : "Shizuku 未授权";
+                    : st == State.NOT_RUNNING ? "Shizuku 未运行"
+                    : st == State.VERSION_TOO_LOW ? "Shizuku 版本过低" : "Shizuku 未授权";
         }
         String me = c.getPackageName() + "/" + MapService.class.getName();
         String q = "'" + me.replace("'", "'\\''") + "'";
@@ -128,11 +129,14 @@ public final class ShizukuActivation {
         }
     }
 
-    public static void openDownload(Context c) {
+    public static boolean openDownload(Context c) {
         try {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             c.startActivity(i);
-        } catch (Throwable ignored) {}
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 }
