@@ -7,7 +7,9 @@
 - 新增 Shizuku 激活：检测 Shizuku 是否安装 / 已启动 / 已授权；首次使用会请求 Shizuku 权限，授权后利用 Shizuku 的 shell 权限自动把键流加入系统无障碍服务并打开总开关，不必再手动去设置页。
 - Shizuku 激活会保留系统里其他已启用的无障碍服务，重复选择不会重复添加；手机重启后 Shizuku 失效时，提示打开 Shizuku，不会影响已经开启的无障碍服务。
 - Shizuku 未安装或未启动时给出说明和对应入口（下载 Shizuku / 打开 Shizuku）。
-- 版本号 2.4.5（versionCode 189）。
+- 激活方式弹窗改成带说明的选择 +「下一步」按钮；Shizuku 授权前有步骤提示，失败会弹窗可重试；无障碍已经开启时不再重复调用 Shizuku。
+- 补齐 Shizuku 的包可见性声明（package / provider queries），避免 Android 11+ 看不到 Shizuku。
+- 版本号 2.4.5（versionCode 190）。
 
 ## 2.4.4
 

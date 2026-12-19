@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                                Notif.toast(MainActivity.this, "Shizuku 已授权，正在激活…");
+                                Notif.toast(MainActivity.this, "Shizuku 已授权，正在开启无障碍服务…");
                                 enableByShizuku(true);
                             } else {
                                 Notif.toast(MainActivity.this, "Shizuku 授权被拒绝");
@@ -693,18 +693,25 @@ public class MainActivity extends Activity {
     }
 
     private void showActivationDialog() {
-        String[] items = {"Shizuku", "无障碍"};
-        final int checked = Cfg.actShizuku(this) ? 0 : 1;
+        String[] items = {"Shizuku（自动开启无障碍）", "无障碍（去系统设置手动开启）"};
+        final int[] selected = {Cfg.actShizuku(this) ? 0 : 1};
         new AlertDialog.Builder(this)
                 .setTitle("激活方式")
-                .setSingleChoiceItems(items, checked,
+                .setMessage("先选一种方式，再点「下一步」。\n\n"
+                        + "Shizuku：需要先安装并启动 Shizuku；授权后键流会自动把无障碍服务打开。\n"
+                        + "无障碍：跳到系统无障碍设置，手动开启键流。")
+                .setSingleChoiceItems(items, selected[0],
                         new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int which) {
-                                d.dismiss();
-                                if (which == 0) chooseShizuku();
-                                else chooseA11y();
+                                selected[0] = which;
                             }
                         })
+                .setPositiveButton("下一步", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        if (selected[0] == 0) chooseShizuku();
+                        else chooseA11y();
+                    }
+                })
                 .setNegativeButton("取消", null)
                 .show();
     }
@@ -727,6 +734,10 @@ public class MainActivity extends Activity {
     private void chooseShizuku() {
         Cfg.setString(this, "act_mode", Cfg.ACT_SHIZUKU);
         render();
+        if (a11yOn()) {
+            Notif.toast(this, "无障碍服务已经开启，无需再次激活");
+            return;
+        }
         ShizukuActivation.State st = ShizukuActivation.state(this);
         if (st == ShizukuActivation.State.READY) {
             enableByShizuku(true);
@@ -735,20 +746,33 @@ public class MainActivity extends Activity {
         } else if (st == ShizukuActivation.State.NOT_RUNNING) {
             showShizukuGuide(true);
         } else {
-            try {
-                Shizuku.requestPermission(ShizukuActivation.REQUEST_CODE);
-                Notif.toast(this, "请在 Shizuku 弹窗里允许键流");
-            } catch (Throwable t) {
-                Notif.toast(this, "Shizuku 版本过旧，请更新到最新版");
-            }
+            showShizukuPermissionGuide();
         }
+    }
+
+    private void showShizukuPermissionGuide() {
+        new AlertDialog.Builder(this)
+                .setTitle("下一步：允许键流使用 Shizuku")
+                .setMessage("点「请求授权」后，Shizuku 会弹出确认框。请选择「始终允许」，然后回到键流；键流会自动开启无障碍服务。")
+                .setPositiveButton("请求授权", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        try {
+                            Shizuku.requestPermission(ShizukuActivation.REQUEST_CODE);
+                            Notif.toast(MainActivity.this, "请在 Shizuku 弹窗里选择「始终允许」");
+                        } catch (Throwable t) {
+                            Notif.toast(MainActivity.this, "Shizuku 版本过旧，请更新到最新版");
+                        }
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void showShizukuGuide(final boolean installed) {
         new AlertDialog.Builder(this)
                 .setTitle(installed ? "Shizuku 还没启动" : "需要先安装 Shizuku")
                 .setMessage(installed
-                        ? "请先打开 Shizuku，用无线调试或电脑 ADB 启动它，再回到这里选择「Shizuku」。重启手机后 Shizuku 需要重新启动。"
+                        ? "请先打开 Shizuku，用无线调试或电脑 ADB 启动它，再回到这里选择「Shizuku」。重启手机后 Shizuku 需要重新启动。\n\n如果 Shizuku 的「应用管理」里没有键流，退出应用管理再进一次；还不行就彻底停止 Shizuku 服务再重新启动。"
                         : "Shizuku 可以让键流免 Root 自动开启无障碍服务。安装并启动 Shizuku 后，回到这里选择「Shizuku」即可。")
                 .setPositiveButton(installed ? "打开 Shizuku" : "去下载", new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface d, int w) {
@@ -770,19 +794,37 @@ public class MainActivity extends Activity {
 
     private void enableByShizuku(final boolean userInitiated) {
         if (shizukuBusy) return;
+        if (a11yOn()) {
+            if (userInitiated) Notif.toast(this, "无障碍服务已经开启");
+            return;
+        }
         shizukuBusy = true;
         if (userInitiated) Notif.toast(this, "正在通过 Shizuku 激活…");
         final Context app = getApplicationContext();
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
+                // 等 Shizuku 的授权结果/确认页完全收尾，再调用 shell，避免和权限回调抢在一起
+                try { Thread.sleep(600); } catch (InterruptedException ignored) {}
+                if (!Cfg.actShizuku(app)) {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            shizukuBusy = false;
+                            render();
+                        }
+                    });
+                    return;
+                }
                 final String err = ShizukuActivation.enableAccessibility(app);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         shizukuBusy = false;
                         if (err == null) {
                             Notif.toast(MainActivity.this, "已通过 Shizuku 开启无障碍服务");
+                            Diag.add("Shizuku 激活成功");
                         } else {
                             Notif.toast(MainActivity.this, "Shizuku 激活失败：" + err);
+                            Diag.add("Shizuku 激活失败: " + err);
+                            showShizukuFailure(err);
                         }
                         render();
                         if (content != null) {
@@ -796,6 +838,20 @@ public class MainActivity extends Activity {
         }, "kf-shizuku");
         t.setDaemon(true);
         t.start();
+    }
+
+    private void showShizukuFailure(String err) {
+        new AlertDialog.Builder(this)
+                .setTitle("Shizuku 激活失败")
+                .setMessage("没有开启无障碍服务。\n\n" + err
+                        + "\n\n可以重试；如果 Shizuku 总是自己退出，请先在 Shizuku 里确认服务已启动、键流已授权。")
+                .setPositiveButton("重试", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        enableByShizuku(true);
+                    }
+                })
+                .setNegativeButton("取消", null)
+                .show();
     }
 
     private void maybeAutoShizuku() {

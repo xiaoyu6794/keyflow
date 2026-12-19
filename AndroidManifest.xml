@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.dsh.keyflow"
-    android:versionCode="189"
+    android:versionCode="190"
     android:versionName="2.4.5">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
 
@@ -11,6 +11,9 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="moe.shizuku.manager" />
+        <provider android:authorities="moe.shizuku.manager.ShizukuBinderReceiveProvider" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
