@@ -1,7 +1,7 @@
 # 键流 KeyFlow 交接文档
 
 > 生成时间：2026-12-19（Asia/Shanghai）
-> 当前工作版本：2.4.5 / versionCode 192（未发布；已发布最新 tag v2.4.4）
+> 当前工作版本：2.4.5 / versionCode 192（已发布 tag v2.4.5）
 > 代码：/root/proj/keyflow（纯 Java + View，无 Gradle/Kotlin/Compose）
 > 远端：https://github.com/xiaoyu6794/keyflow
 
@@ -31,8 +31,8 @@
 
 ## 3. 发布状态
 
-- 已发布 Release：v1.1~v1.5、v2.0、v2.1、v2.2、v2.3、v2.4（tag 2ff6f46）、v2.4.2（tag e19dd40，versionCode 100）、v2.4.3（versionCode 159，2026-12-08）、v2.4.4（versionCode 188，2026-12-19）。
-- versionCode 101~187 只在本地，未单独发布；下一版建议 2.4.5 / versionCode 189。
+- 已发布 Release：v1.1~v1.5、v2.0、v2.1、v2.2、v2.3、v2.4（tag 2ff6f46）、v2.4.2（tag e19dd40，versionCode 100）、v2.4.3（versionCode 159，2026-12-08）、v2.4.4（versionCode 188，2026-12-19）、v2.4.5（versionCode 192，2026-12-19）。
+- versionCode 101~191 只在本地，未单独发布；下一版建议 2.4.6 / versionCode 193。
 - 发布流程：git tag -a vX.Y.Z -m "键流 vX.Y.Z" → git -c http.version=HTTP/1.1 push origin main 与 tag → git archive 出源码包 → gh release create vX.Y.Z dist/keyflow-X.Y.Z.apk dist/keyflow-vX.Y.Z-source.zip --title "键流 vX.Y.Z" --notes-file。
 - Release 附件命名：keyflow-X.Y.Z.apk、keyflow-vX.Y.Z-source.zip（git archive --format=zip --prefix=keyflow-vX.Y.Z/ vX.Y.Z）。
 
