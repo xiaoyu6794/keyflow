@@ -15,6 +15,8 @@ public final class Cfg {
     public static final String PREFS = "keyflow";
     /** 每个应用默认就有的一套键位。 */
     public static final String DEFAULT_LAYOUT = "方案1";
+    public static final String ACT_A11Y = "a11y";
+    public static final String ACT_SHIZUKU = "shizuku";
     private Cfg() {}
 
     private static boolean migrated = false;
@@ -104,6 +106,12 @@ public final class Cfg {
     public static int holdStyle(Context c) { return sp(c).getInt("hold_style", 0); }
     /** 卡片动画：0=无，1=Q弹（默认）。 */
     public static int cardAnim(Context c) { return clamp(sp(c).getInt("card_anim", 1), 0, 1); }
+    /** 激活方式：a11y=手动开启无障碍，shizuku=用 Shizuku 自动开启无障碍服务。 */
+    public static String actMode(Context c) {
+        String v = sp(c).getString("act_mode", ACT_A11Y);
+        return ACT_SHIZUKU.equals(v) ? ACT_SHIZUKU : ACT_A11Y;
+    }
+    public static boolean actShizuku(Context c) { return ACT_SHIZUKU.equals(actMode(c)); }
     public static int offsetX(Context c) { return sp(c).getInt("off_x", 0); }
     public static int offsetY(Context c) { return sp(c).getInt("off_y", 0); }
     public static boolean showMarkers(Context c) { return sp(c).getBoolean("markers", true); }

@@ -29,16 +29,22 @@ aapt2 link -o "$OUT/unsigned.apk" -I "$ANDROID_JAR" \
   "$OUT/res.zip"
 
 find src -name '*.java' > "$OUT/sources.txt"
+LIBS=""
+for jar in libs/*.jar; do
+  [ -f "$jar" ] || continue
+  if [ -z "$LIBS" ]; then LIBS="$jar"; else LIBS="$LIBS:$jar"; fi
+done
 javac -nowarn -source 8 -target 8 -bootclasspath "$ANDROID_JAR" \
+  -classpath "$ANDROID_JAR${LIBS:+:$LIBS}" \
   -d "$OUT/classes" @"$OUT/sources.txt"
 
 if command -v d8 >/dev/null 2>&1; then
   d8 --min-api 26 --lib "$ANDROID_JAR" --output "$OUT" \
-    $(find "$OUT/classes" -name '*.class')
+    $(find "$OUT/classes" -name '*.class') libs/*.jar
 else
   [ -f "$D8_JAR" ] || { echo "d8 not found and D8_JAR missing"; exit 1; }
   java -cp "$D8_JAR" com.android.tools.r8.D8 --min-api 26 --lib "$ANDROID_JAR" \
-    --output "$OUT" $(find "$OUT/classes" -name '*.class')
+    --output "$OUT" $(find "$OUT/classes" -name '*.class') libs/*.jar
 fi
 
 python3 tools/inject_dex.py "$OUT/unsigned.apk" "$OUT/classes.dex" "$OUT/withdex.apk"

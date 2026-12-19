@@ -1,7 +1,7 @@
 # 键流 KeyFlow 交接文档
 
 > 生成时间：2026-12-19（Asia/Shanghai）
-> 当前版本：2.4.4 / versionCode 188（已发布 tag v2.4.4）
+> 当前工作版本：2.4.5 / versionCode 189（未发布；已发布最新 tag v2.4.4）
 > 代码：/root/proj/keyflow（纯 Java + View，无 Gradle/Kotlin/Compose）
 > 远端：https://github.com/xiaoyu6794/keyflow
 
@@ -24,7 +24,8 @@
     cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-v2.4.4.apk"
     cp build/keyflow.apk "/sdcard/Download/DSH-Go/键流-最新.apk"
 
-- 改版本：只改 AndroidManifest.xml 的 android:versionCode（每次出包必须 +1，否则提示“已安装相同应用”）。versionName 由用户指定（当前 2.4.4）。
+- 改版本：只改 AndroidManifest.xml 的 android:versionCode（每次出包必须 +1，否则提示“已安装相同应用”）。versionName 由用户指定（当前 2.4.5）。
+- Shizuku 依赖：`libs/shizuku-{api,provider,shared}-13.1.5.jar`，`build.sh` 会把它们加进 javac classpath 与 d8；Manifest 里已声明 `ShizukuProvider`（authority `com.dsh.keyflow.shizuku`）和 `moe.shizuku.manager.permission.API_V23`。
 - 提交：git -c user.name=keyflow -c user.email=keyflow@local commit -q -m "..."（本机没配全局 git 身份）。
 - 推送常因网络失败（GnuTLS -110 / 连接超时）：用 git -c http.version=HTTP/1.1 push 并重试；gh（API）通常可用。
 
@@ -47,6 +48,7 @@
 - MapItem.java：键位模型 + JSON 持久化（key/ck/cb/jt/th/mr/...）
 - Ui.java：主题色、圆角、卡片、滑杆、开关等控件工厂
 - Diag.java：内存环形日志（240 条），诊断页直接读
+- ShizukuActivation.java：Shizuku 激活封装（检测安装/运行/授权，反射调用 Shizuku.newProcess 执行 settings 命令自动开启无障碍服务）
 
 ## 5. 注入通道的关键约定（改之前务必看）
 
