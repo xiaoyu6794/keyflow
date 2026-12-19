@@ -1,7 +1,7 @@
 # 键流 KeyFlow 交接文档
 
 > 生成时间：2026-12-19（Asia/Shanghai）
-> 当前工作版本：2.4.5 / versionCode 191（未发布；已发布最新 tag v2.4.4）
+> 当前工作版本：2.4.5 / versionCode 192（未发布；已发布最新 tag v2.4.4）
 > 代码：/root/proj/keyflow（纯 Java + View，无 Gradle/Kotlin/Compose）
 > 远端：https://github.com/xiaoyu6794/keyflow
 
@@ -40,6 +40,8 @@
 
 - MapService.java：无障碍服务：按键拦截、方向合并 applyDirs、摇杆/视野、组合键、连点、鼠标视角、守卫、看门狗
 - Injector.java：所有 dispatchGesture 注入：hold/move/holdPath/release/releaseAt/releaseAll/tap/swipe/apply，代际 seq、strokesValid、gestureDone、held/lastDesired、resync、keepAlive
+- ShizukuTouchInjector.java：Shizuku 输入注入后端（shell 身份 IInputManager.injectInputEvent，原生 MotionEvent 多指）；TouchInjector.java 为无障碍/Shizuku 两种注入的统一接口，MapService 按激活方式切换
+- 注意：Shizuku 注入模式仍需要无障碍服务保持开启（只负责拦截物理按键和读前台窗口），触摸注入不再走无障碍 dispatchGesture。
 - OverlayService.java：悬浮球/面板/二级弹层、录制键位、定位准星、鼠标接管、布局菜单
 - EditActivity.java：键位编辑页、KeyDialog（录键弹层：触发方式 + 模式 + 长按毫秒滑杆）
 - AppKeysActivity.java：某应用下的键位方案列表

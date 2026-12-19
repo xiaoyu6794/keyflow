@@ -452,9 +452,11 @@ public class MainActivity extends Activity {
 
         header(a, "键位", "按住即按住 · 松开即松开");
         boolean a11y = a11yOn();
+        boolean active = a11y && (!Cfg.actShizuku(this)
+                || ShizukuActivation.state(this) == ShizukuActivation.State.READY);
         boolean ov = Settings.canDrawOverlays(this);
         boolean no = notifOn();
-        int missing = (a11y ? 0 : 1) + (ov ? 0 : 1) + (no ? 0 : 1);
+        int missing = (active ? 0 : 1) + (ov ? 0 : 1) + (no ? 0 : 1);
 
         LinearLayout banner = Ui.col(this);
         boolean ready = missing == 0;
@@ -477,7 +479,7 @@ public class MainActivity extends Activity {
         banner.addView(brow);
         a.addView(banner, new LinearLayout.LayoutParams(-1, -2));
 
-        a.addView(permsCard(a11y, ov, no));
+        a.addView(permsCard(active, ov, no));
         if (!a11y && !Cfg.actShizuku(this)) a.addView(restrictedHint());
 
         a.addView(Ui.section(this, "悬浮窗"));
@@ -701,7 +703,7 @@ public class MainActivity extends Activity {
 
     private String activationSubtitle(boolean a11y) {
         boolean shizuku = Cfg.actShizuku(this);
-        if (a11y) return (shizuku ? "Shizuku 激活" : "无障碍激活") + " · 已就绪";
+        if (a11y) return shizuku ? "Shizuku 激活 · 已就绪（Shizuku 注入）" : "无障碍激活 · 已就绪";
         if (!shizuku) return "无障碍激活 · 未开启，点此选择/激活";
         ShizukuActivation.State st = ShizukuActivation.state(this);
         if (st == ShizukuActivation.State.NOT_INSTALLED) return "Shizuku 激活 · 未安装";
@@ -884,6 +886,7 @@ public class MainActivity extends Activity {
     private void markActivated(String mode, String title, String message) {
         activeFlow = "";
         Cfg.setString(this, "act_mode", mode);
+        if (MapService.I != null) MapService.I.onActivationChanged();
         render();
         showActivationSuccess(title, message);
     }
@@ -1071,7 +1074,7 @@ public class MainActivity extends Activity {
         ShizukuActivation.State st = ShizukuActivation.state(this);
         if (st == ShizukuActivation.State.READY) {
             if (a11yOn()) {
-                markActivated(Cfg.ACT_SHIZUKU, "Shizuku 激活已就绪", "Shizuku 授权已通过，无障碍服务已开启。");
+                markActivated(Cfg.ACT_SHIZUKU, "Shizuku 激活已就绪", "Shizuku 授权已通过，已切换到 Shizuku 输入注入。");
             } else {
                 runShizukuEnable(true);
             }
@@ -1229,7 +1232,7 @@ public class MainActivity extends Activity {
     private void runShizukuEnable(final boolean userInitiated) {
         if (shizukuBusy) return;
         if (a11yOn()) {
-            markActivated(Cfg.ACT_SHIZUKU, "Shizuku 激活已就绪", "Shizuku 授权已通过，无障碍服务已开启。");
+            markActivated(Cfg.ACT_SHIZUKU, "Shizuku 激活已就绪", "Shizuku 授权已通过，已切换到 Shizuku 输入注入。");
             return;
         }
         shizukuBusy = true;
@@ -1275,7 +1278,7 @@ public class MainActivity extends Activity {
                                     if (a11yOn()) {
                                         Diag.add("Shizuku 激活成功");
                                         markActivated(Cfg.ACT_SHIZUKU, "Shizuku 激活已就绪",
-                                                "已通过 Shizuku 开启无障碍服务，按键映射可以用了。");
+                                                "已通过 Shizuku 开启无障碍服务，并切换到 Shizuku 输入注入。");
                                     } else {
                                         Diag.add("Shizuku 命令已执行但无障碍未启用");
                                         showShizukuActivationError("命令已执行，但系统还没有启用无障碍服务。");

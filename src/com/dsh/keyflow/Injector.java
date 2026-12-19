@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-public class Injector {
+public class Injector implements TouchInjector {
     private static final long LONG_SEG = 55000L;
     /** 摇杆手指的编号，必须与 MapService.JOY_ID 一致。 */
     static final int PIVOT_ID = -1;

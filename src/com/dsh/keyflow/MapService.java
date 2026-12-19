@@ -103,7 +103,8 @@ public class MapService extends AccessibilityService {
     private final LinkedHashMap<Integer, Long> keyDown = new LinkedHashMap<>();
     /** 长按触发的待触发任务：keyCode -> 任务。 */
     private final LinkedHashMap<Integer, Runnable> trigs = new LinkedHashMap<>();
-    private Injector inj;
+    private TouchInjector inj;
+    private boolean injShizuku = false;
     private List<MapItem> items = new ArrayList<>();
     private long lastKeyAt = 0;
     private volatile String lastPkg = "";
@@ -207,7 +208,7 @@ public class MapService extends AccessibilityService {
     }
 
     private void reconcile() {
-        Injector in = inj;
+        TouchInjector in = inj;
         if (in == null) return;
         boolean anyDir = false;
         for (MapItem m : down.values()) {
@@ -338,7 +339,8 @@ public class MapService extends AccessibilityService {
         Diag.add("触点分配 PIVOT_ID=-1 JOY_ID=-1 MOUSE_ID=-2 JOY_TOUCH_ID=-3 已生效");
         Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
                 + " 重建=" + Cfg.rebuildMs(this) + "ms");
-        inj = new Injector(this);
+        inj = null;
+        syncInjectorMode();
         checkUpgrade();   // 必须在 inj 创建之后
         reload();
         try {
@@ -359,9 +361,27 @@ public class MapService extends AccessibilityService {
     }
 
     public void reload() {
+        syncInjectorMode();
         items = Cfg.items(this);
         if (OverlayService.I != null) OverlayService.I.refreshAll();
         Diag.add("已载入 " + items.size() + " 个键位");
+    }
+
+    /** 无障碍 ↔ Shizuku 输入注入切换；旧后端的触点先全部抬起。 */
+    public void onActivationChanged() {
+        syncInjectorMode();
+    }
+
+    private void syncInjectorMode() {
+        boolean want = Cfg.actShizuku(this);
+        if (inj != null && want == injShizuku) return;
+        if (inj != null) {
+            try { inj.releaseAll(); } catch (Throwable ignored) {}
+            try { inj.shutdown(); } catch (Throwable ignored) {}
+        }
+        injShizuku = want;
+        inj = want ? new ShizukuTouchInjector(this) : new Injector(this);
+        Diag.add("输入注入后端: " + (want ? "Shizuku IInputManager" : "无障碍 dispatchGesture"));
     }
 
     @Override public void onDestroy() {
