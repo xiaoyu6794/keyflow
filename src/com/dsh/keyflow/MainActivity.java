@@ -58,6 +58,7 @@ public class MainActivity extends Activity {
     private boolean awaitingA11y = false;
     private boolean awaitingShizuku = false;
     private boolean visitedShizukuApp = false;
+    private boolean awaitingUsage = false;
     private volatile int flowSeq = 0;
     private String activeFlow = "";
     private Dialog actDialog;
@@ -158,6 +159,12 @@ public class MainActivity extends Activity {
                     : "无障碍服务没开启，键位不会生效");
         }
         render();
+        if (awaitingUsage) {
+            awaitingUsage = false;
+            MapService.refreshForeground("usage-access");
+            Notif.toast(this, FgAccess.usageAccess(this)
+                    ? "使用情况访问已开启" : "使用情况访问未开启，继续用无障碍识别");
+        }
         if (awaitingA11y) {
             awaitingA11y = false;
             onA11ySettingsReturn();
@@ -2055,6 +2062,20 @@ content.addView(look);
                 Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, StuckActivity.class));
             }
         }));
+        more.addView(divider());
+        more.addView(moreRow("前台识别增强",
+                "使用情况访问：" + (FgAccess.usageAccess(this) ? "已开启" : "未开启（可选兜底）"),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        awaitingUsage = true;
+                        try {
+                            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+                        } catch (Throwable t) {
+                            awaitingUsage = false;
+                            Notif.toast(MainActivity.this, "打不开使用情况访问设置");
+                        }
+                    }
+                }));
         more.addView(divider());
         more.addView(moreRow("诊断", "键盘高亮、外设、注入结果、触摸测试", new View.OnClickListener() {
             @Override public void onClick(View v) {
