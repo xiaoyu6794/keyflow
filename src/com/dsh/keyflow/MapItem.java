@@ -16,6 +16,8 @@ public class MapItem {
 
     public int kind = KIND_KEY;     // 0 普通键位；1 滑动摇杆
     public int radius = 120;        // 游戏摇杆的注入半径（像素）
+    /** 摇杆方向键的默认半径（像素）；0 表示沿用旧默认 170。 */
+    public int wheelRadius = 0;
     public int padX = -1, padY = -1; // 手柄圆心（屏幕像素）
     public int padR = 90;            // 手柄半径（像素）
     public int id;
@@ -114,6 +116,9 @@ public class MapItem {
     /** 摇杆有没有指定方向键（没指定时运行时会退化成直接用 W/A/S/D）。 */
     public boolean hasDirs() { return ku >= 0 || kd >= 0 || kl >= 0 || kr >= 0; }
 
+    /** 摇杆方向键的默认半径：新版可调，旧数据回退 170。 */
+    public int wheelRadiusPx() { return wheelRadius > 0 ? wheelRadius : 170; }
+
     public int dirKey(int d) {
         switch (d) {
             case 1: return ku;
@@ -156,6 +161,7 @@ public class MapItem {
             o.put("id", id);
             o.put("kind", kind);
             o.put("rad", radius);
+            o.put("wrad", wheelRadius);
             o.put("padx", padX);
             o.put("pady", padY);
             o.put("padr", padR);
@@ -207,6 +213,7 @@ public class MapItem {
             m.id = o.optInt("id", 0);
             m.kind = o.optInt("kind", KIND_KEY);
             m.radius = o.optInt("rad", 120);
+            m.wheelRadius = o.optInt("wrad", 0);
             m.padX = o.optInt("padx", -1);
             m.padY = o.optInt("pady", -1);
             m.padR = o.optInt("padr", 90);

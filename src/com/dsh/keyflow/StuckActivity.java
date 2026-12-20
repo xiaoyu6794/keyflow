@@ -7,6 +7,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -50,7 +51,7 @@ public class StuckActivity extends ZoomActivity {
                 10.5f, Ui.FAINT, false);
         intro.setLineSpacing(Ui.dp(this, 3), 1f);
         intro.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 12));
-                content.addView(resetCard());
+        content.addView(resetCard());
 
 content.addView(intro);
 
@@ -59,8 +60,120 @@ content.addView(intro);
         content.addView(cardThree());
         content.addView(cardFour());
         content.addView(cardFive());
+        content.addView(Ui.section(this, "时序"));
+        content.addView(timingCard());
+        content.addView(Ui.section(this, "按住保持"));
+        content.addView(holdCard());
 
         return root;
+    }
+
+    private interface IntCb { void on(int v); }
+
+    private View timingCard() {
+        LinearLayout tim = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 10);
+        tim.setLayoutParams(lp);
+        tim.addView(slider("点击按住时长", "太短游戏不认，太长会变成长按", 8, 120, Cfg.tapMs(this), 28, "ms",
+                new IntCb() { @Override public void on(int v) { Cfg.setInt(StuckActivity.this, "tap_ms", v); } }));
+        tim.addView(divider());
+        tim.addView(slider("连点间隔", "连点模式下两次点击的间隔", 35, 300, Cfg.repeatMs(this), 90, "ms",
+                new IntCb() { @Override public void on(int v) { Cfg.setInt(StuckActivity.this, "rep_ms", v); } }));
+        tim.addView(divider());
+        tim.addView(slider("丢键看门狗", "这么久没收到按键就自动全部松开", 20, 300, Cfg.watchdogSec(this), 90, "s",
+                new IntCb() { @Override public void on(int v) { Cfg.setInt(StuckActivity.this, "dog_s", v); } }));
+        tim.addView(divider());
+        tim.addView(slider("多键重建间隔", "同时按多个键时先松再按的空隙；组合键失灵就调大，移动中按技能会停一下就调小", 0, 60, Cfg.rebuildMs(this), 0, "ms",
+                new IntCb() { @Override public void on(int v) { Cfg.setInt(StuckActivity.this, "rebuild_ms", v); } }));
+        return tim;
+    }
+
+    private View holdCard() {
+        LinearLayout hold = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 10);
+        hold.setLayoutParams(lp);
+        hold.addView(Ui.text(this, "长按超过 60 秒时怎么续接", 13, Ui.INK, true));
+        TextView hs = Ui.text(this, "续接式最稳；个别平板/鸿蒙设备如果松手不灵，再换 60 秒长笔画。", 10, Ui.FAINT, false);
+        hs.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 10));
+        hs.setLineSpacing(Ui.dp(this, 2), 1f);
+        hold.addView(hs);
+        LinearLayout chips = Ui.row(this);
+        final TextView a = styleChip("续接（推荐）", Cfg.holdStyle(this) == 0);
+        final TextView b = styleChip("60 秒长笔画（实验）", Cfg.holdStyle(this) == 1);
+        b.setTextColor(Ui.FAINT);
+        chips.addView(a, new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1);
+        blp.leftMargin = Ui.dp(this, 8);
+        chips.addView(b, blp);
+        a.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Cfg.setInt(StuckActivity.this, "hold_style", 0);
+                a.setTextColor(Color.WHITE); a.setBackground(Ui.accentGrad(StuckActivity.this, 12));
+                b.setTextColor(Ui.SUB); b.setBackground(Ui.round(Ui.LAV, 12, StuckActivity.this, 0, 0));
+            }
+        });
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Cfg.setInt(StuckActivity.this, "hold_style", 1);
+                b.setTextColor(Color.WHITE); b.setBackground(Ui.accentGrad(StuckActivity.this, 12));
+                a.setTextColor(Ui.SUB); a.setBackground(Ui.round(Ui.LAV, 12, StuckActivity.this, 0, 0));
+            }
+        });
+        hold.addView(chips);
+        return hold;
+    }
+
+    private View divider() {
+        View v = new View(this);
+        v.setBackgroundColor(Ui.dark ? 0x14FFFFFF : 0xFFF0EEF8);
+        v.setLayoutParams(new LinearLayout.LayoutParams(-1, 1));
+        return v;
+    }
+
+    private TextView styleChip(String s, boolean on) {
+        TextView t = Ui.text(this, s, 12.5f, on ? Color.WHITE : Ui.SUB, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(on ? Ui.accentGrad(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
+        return t;
+    }
+
+    private View slider(String title, String sub, final int min, final int max, int value,
+                        final int def, final String unit, final IntCb cb) {
+        LinearLayout box = Ui.col(this);
+        box.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 6));
+        LinearLayout head = Ui.row(this);
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, title, 13, Ui.INK, true));
+        TextView s = Ui.text(this, sub, 10, Ui.FAINT, false);
+        s.setPadding(0, Ui.dp(this, 1), 0, 0);
+        col.addView(s);
+        head.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView val = Ui.text(this, value + " " + unit, 12, Ui.ACCENT, true);
+        head.addView(val);
+        box.addView(head);
+        SeekBar sb = Ui.slider(this);
+        sb.setMax(max - min);
+        sb.setProgress(Math.max(0, Math.min(max - min, value - min)));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int v = min + progress;
+                val.setText(v + " " + unit);
+                cb.on(v);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        LinearLayout barRow = Ui.row(this);
+        barRow.addView(sb, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
+        rlp.leftMargin = Ui.dp(this, 8);
+        barRow.addView(Ui.resetSeek(this, sb, def - min), rlp);
+        box.addView(barRow);
+        return box;
     }
 
     private LinearLayout base(int index, String title, String desc, Switch sw) {

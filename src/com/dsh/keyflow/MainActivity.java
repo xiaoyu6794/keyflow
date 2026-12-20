@@ -1,9 +1,14 @@
 package com.dsh.keyflow;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.NotificationManager;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -37,9 +42,11 @@ import rikka.shizuku.Shizuku;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class MainActivity extends Activity {
     private LinearLayout content;
@@ -52,6 +59,7 @@ public class MainActivity extends Activity {
     private static final int REQ_APP = 42;
     private static final int REQ_EDIT = 43;
     private static final int REQ_APP_PICK = 44;
+    private static final int REQ_BT = 45;
     private boolean shizukuBusy = false;
     private boolean shizukuListeners = false;
     private boolean shizukuRequesting = false;
@@ -59,6 +67,7 @@ public class MainActivity extends Activity {
     private boolean awaitingShizuku = false;
     private boolean visitedShizukuApp = false;
     private boolean awaitingUsage = false;
+    private boolean btPermAsked = false;
     private volatile int flowSeq = 0;
     private String activeFlow = "";
     private Dialog actDialog;
@@ -458,7 +467,7 @@ public class MainActivity extends Activity {
         LinearLayout a = left;
         LinearLayout b = wide ? right : left;
 
-        header(a, "键位", "按住即按住 · 松开即松开");
+        header(a, "键位");
         boolean a11y = a11yOn();
         boolean active = a11y && (!Cfg.actShizuku(this)
                 || ShizukuActivation.state(this) == ShizukuActivation.State.READY);
@@ -488,6 +497,12 @@ public class MainActivity extends Activity {
         a.addView(banner, new LinearLayout.LayoutParams(-1, -2));
 
         a.addView(permsCard(active, ov, no));
+        if (!Cfg.actShizuku(this)) {
+            LinearLayout conflict = conflictHintCard();
+            LinearLayout.LayoutParams conflictLp = new LinearLayout.LayoutParams(-1, -2);
+            conflictLp.topMargin = Ui.dp(this, 12);
+            a.addView(conflict, conflictLp);
+        }
         if (!a11y && !Cfg.actShizuku(this)) a.addView(restrictedHint());
 
         a.addView(Ui.section(this, "悬浮窗"));
@@ -496,7 +511,8 @@ public class MainActivity extends Activity {
         List<MapItem> all = Cfg.items(this);
         Map<String, List<MapItem>> groups = new LinkedHashMap<>();
         for (MapItem m : all) {
-            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_VIEW) continue;
+            if (m.kind == MapItem.KIND_KEY && m.dir > 0) continue;
             if (m.pkgs == null || m.pkgs.trim().length() == 0) {
                 addGroup(groups, "", m);
             } else {
@@ -540,6 +556,8 @@ public class MainActivity extends Activity {
 
         LinearLayout addRow = Ui.row(this);
         TextView addApp = Ui.button(this, "＋ 添加键位", true, 52);
+        addApp.setBackground(Ui.ripple(this, Ui.accentGrad(this, 26)));
+        addApp.setElevation(Ui.dp(this, 6));
         addApp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Zoom.startForResult(MainActivity.this, v,
@@ -683,20 +701,159 @@ public class MainActivity extends Activity {
         content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 110));
     }
 
-    private void header(LinearLayout into, String title, String sub) {
+    private void header(LinearLayout into, String title) {
         TextView t = Ui.text(this, title, 34, Ui.INK, true);
         t.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
-        into.addView(t);
-        LinearLayout tag = Ui.row(this);
-        tag.setBackground(Ui.round(Ui.dark ? 0xFF2A2A33 : 0xFFFFFFFF, 7, this, 0, 0));
-        TextView s = Ui.text(this, sub, 10.5f, 0xFF6C6A86, true);
-        s.setLetterSpacing(0.03f);
-        s.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
-        tag.addView(s);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.topMargin = Ui.dp(this, 2);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = Ui.dp(this, 18);
-        into.addView(tag, lp);
+        into.addView(t, lp);
+    }
+
+    private LinearLayout conflictHintCard() {
+        LinearLayout note = Ui.card(this);
+        note.setBackground(Ui.round(0xFFFFF8EA, 18, this, 0xFFF0DFBC, 1));
+        TextView nt = Ui.text(this, "关于按键冲突", 13, 0xFF7A5A12, true);
+        TextView ns = Ui.text(this, "单键的按住/松开是精确的。两个键叠在一起时，Android 无障碍注入必须先取消手势再重按，先按住的键会有一次极短的中断——这是系统限制，不是键位的锅。",
+                10.5f, 0xFF8A6A1F, false);
+        ns.setLineSpacing(Ui.dp(this, 3), 1f);
+        note.addView(nt);
+        note.addView(ns);
+        return note;
+    }
+
+    private boolean hasBtConnect() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true;
+        try {
+            return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void askBtPermission() {
+        btPermAsked = true;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQ_BT);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private String btName(BluetoothDevice d) {
+        if (d == null) return "";
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                String a = d.getAlias();
+                if (a != null && a.length() > 0) return a;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            String n = d.getName();
+            if (n != null && n.length() > 0) return n;
+        } catch (Throwable ignored) {}
+        try { return d.getAddress(); } catch (Throwable t) { return "蓝牙设备"; }
+    }
+
+    private boolean btConnected(BluetoothDevice d, BluetoothManager bm) {
+        if (d == null) return false;
+        if (bm != null) {
+            int[] profiles = {
+                    BluetoothProfile.GATT, BluetoothProfile.GATT_SERVER,
+                    BluetoothProfile.A2DP, BluetoothProfile.HEADSET,
+                    BluetoothProfile.HID_DEVICE
+            };
+            for (int p : profiles) {
+                try {
+                    if (bm.getConnectionState(d, p) == BluetoothProfile.STATE_CONNECTED) return true;
+                } catch (Throwable ignored) {}
+            }
+        }
+        try {
+            java.lang.reflect.Method m = d.getClass().getMethod("isConnected");
+            Object r = m.invoke(d);
+            if (r instanceof Boolean && (Boolean) r) return true;
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private View pairedDevicesCard() {
+        LinearLayout card = Ui.card(this);
+        if (!hasBtConnect()) {
+            boolean rationale = false;
+            try {
+                rationale = shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_CONNECT);
+            } catch (Throwable ignored) {}
+            if (!btPermAsked && !rationale) askBtPermission();
+            TextView s = Ui.text(this, "需要蓝牙权限才能显示已配对设备。", 11.5f, Ui.SUB, false);
+            s.setPadding(0, 0, 0, Ui.dp(this, 10));
+            card.addView(s);
+            TextView btn = Ui.button(this, "允许查看", true, 44);
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { askBtPermission(); }
+            });
+            card.addView(btn, new LinearLayout.LayoutParams(-1, Ui.dp(this, 44)));
+            return card;
+        }
+        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter adapter = null;
+        try { adapter = bm == null ? null : bm.getAdapter(); } catch (Throwable ignored) {}
+        if (adapter == null) {
+            card.addView(Ui.text(this, "本机没有蓝牙适配器", 12, Ui.FAINT, false));
+            return card;
+        }
+        boolean enabled = false;
+        try { enabled = adapter.isEnabled(); } catch (Throwable ignored) {}
+        Set<BluetoothDevice> bonded = null;
+        boolean readFailed = false;
+        try {
+            bonded = adapter.getBondedDevices();
+        } catch (Throwable t) {
+            readFailed = true;
+        }
+        if (!enabled) {
+            TextView tip = Ui.text(this, "蓝牙未开启，已配对设备可能显示不全。", 10.5f, Ui.SUB, false);
+            tip.setPadding(0, 0, 0, Ui.dp(this, 6));
+            card.addView(tip);
+        }
+        if (bonded == null || bonded.isEmpty()) {
+            TextView empty = Ui.text(this, readFailed ? "无法读取已配对设备，请检查蓝牙权限" : "还没有已配对的设备",
+                    12, Ui.FAINT, false);
+            empty.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
+            card.addView(empty);
+            return card;
+        }
+        List<BluetoothDevice> list = new ArrayList<>(bonded);
+        final Set<BluetoothDevice> connected = new HashSet<>();
+        for (BluetoothDevice d : list) if (btConnected(d, bm)) connected.add(d);
+        final java.util.HashMap<BluetoothDevice, String> names = new java.util.HashMap<>();
+        for (BluetoothDevice d : list) names.put(d, btName(d));
+        Collections.sort(list, new Comparator<BluetoothDevice>() {
+            @Override public int compare(BluetoothDevice a, BluetoothDevice b) {
+                boolean ca = connected.contains(a), cb = connected.contains(b);
+                if (ca != cb) return ca ? -1 : 1;
+                String na = names.get(a), nb = names.get(b);
+                if (na == null) na = "";
+                if (nb == null) nb = "";
+                return na.compareToIgnoreCase(nb);
+            }
+        });
+        boolean first = true;
+        for (BluetoothDevice d : list) {
+            if (!first) card.addView(divider());
+            first = false;
+            boolean on = connected.contains(d);
+            LinearLayout row = Ui.row(this);
+            row.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = Ui.text(this, names.get(d), 13, Ui.INK, true);
+            name.setSingleLine(true);
+            row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(Ui.pill(this, on ? "已连接" : "未连接",
+                    on ? Ui.GREEN : Ui.SUB, on ? Ui.GREEN_BG : Ui.LAV));
+            card.addView(row);
+        }
+        return card;
     }
 
     private void registerShizukuListeners() {
@@ -1590,7 +1747,7 @@ public class MainActivity extends Activity {
 
     private void pageOverlay() {
         pagePad(900);
-        header(content, "悬浮窗", "在游戏里所见即所得地定位");
+        header(content, "悬浮窗");
 
         LinearLayout hero = Ui.card(this);
         LinearLayout top = Ui.row(this);
@@ -1819,7 +1976,7 @@ public class MainActivity extends Activity {
 
     private void pageSettings() {
         pagePad(900);
-        header(content, "设置", "调到手感对的参数");
+        header(content, "设置");
 
         content.addView(Ui.section(this, "外观"));
         LinearLayout look = Ui.card(this);
@@ -1925,88 +2082,8 @@ public class MainActivity extends Activity {
         look.addView(crow);
 content.addView(look);
 
-        content.addView(Ui.section(this, "时序"));
-        LinearLayout tim = Ui.card(this);
-        tim.addView(slider("点击按住时长", "太短游戏不认，太长会变成长按", 8, 120, Cfg.tapMs(this), 28, "ms",
-                new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "tap_ms", v); } }));
-        tim.addView(divider());
-        tim.addView(slider("连点间隔", "连点模式下两次点击的间隔", 35, 300, Cfg.repeatMs(this), 90, "ms",
-                new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "rep_ms", v); } }));
-        tim.addView(divider());
-        tim.addView(slider("丢键看门狗", "这么久没收到按键就自动全部松开", 20, 300, Cfg.watchdogSec(this), 90, "s",
-                new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "dog_s", v); } }));
-        tim.addView(divider());
-        tim.addView(slider("多键重建间隔", "同时按多个键时先松再按的空隙；组合键失灵就调大，移动中按技能会停一下就调小", 0, 60, Cfg.rebuildMs(this), 0, "ms",
-                new IntCb() { @Override public void on(int v) { Cfg.setInt(MainActivity.this, "rebuild_ms", v); } }));
-        content.addView(tim);
-
-        LinearLayout note = Ui.card(this);
-        note.setBackground(Ui.round(0xFFFFF8EA, 18, this, 0xFFF0DFBC, 1));
-        TextView nt = Ui.text(this, "关于多键同时按住", 13, 0xFF7A5A12, true);
-        TextView ns = Ui.text(this, "单键的按住/松开是精确的。两个键叠在一起时，Android 无障碍注入必须先取消手势再重按，先按住的键会有一次极短的中断——这是系统限制，不是键位的锅。",
-                10.5f, 0xFF8A6A1F, false);
-        ns.setLineSpacing(Ui.dp(this, 3), 1f);
-        note.addView(nt);
-        note.addView(ns);
-        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
-        nlp.topMargin = Ui.dp(this, 12);
-        content.addView(note, nlp);
-
-        content.addView(Ui.section(this, "按住保持"));
-        LinearLayout hold = Ui.card(this);
-        hold.addView(Ui.text(this, "长按超过 60 秒时怎么续接", 13, Ui.INK, true));
-        TextView hs = Ui.text(this, "续接式最稳；个别平板/鸿蒙设备如果松手不灵，再换 60 秒长笔画。", 10, Ui.FAINT, false);
-        hs.setPadding(0, Ui.dp(this, 3), 0, Ui.dp(this, 10));
-        hs.setLineSpacing(Ui.dp(this, 2), 1f);
-        hold.addView(hs);
-        LinearLayout chips = Ui.row(this);
-        final TextView a = styleChip("续接（推荐）", Cfg.holdStyle(this) == 0);
-        final TextView b = styleChip("60 秒长笔画（实验）", Cfg.holdStyle(this) == 1);
-        b.setTextColor(Ui.FAINT);
-        chips.addView(a, new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1);
-        blp.leftMargin = Ui.dp(this, 8);
-        chips.addView(b, blp);
-        a.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Cfg.setInt(MainActivity.this, "hold_style", 0);
-                a.setTextColor(Color.WHITE); a.setBackground(Ui.accentGrad(MainActivity.this, 12));
-                b.setTextColor(Ui.SUB); b.setBackground(Ui.round(Ui.LAV, 12, MainActivity.this, 0, 0));
-            }
-        });
-        b.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Cfg.setInt(MainActivity.this, "hold_style", 1);
-                b.setTextColor(Color.WHITE); b.setBackground(Ui.accentGrad(MainActivity.this, 12));
-                a.setTextColor(Ui.SUB); a.setBackground(Ui.round(Ui.LAV, 12, MainActivity.this, 0, 0));
-            }
-        });
-        hold.addView(chips);
-        content.addView(hold);
-
-        content.addView(Ui.section(this, "服务"));
-        LinearLayout svc = Ui.card(this);
-        LinearLayout arow = Ui.row(this);
-        arow.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        arow.addView(Ui.text(this, "无障碍服务", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        arow.addView(Ui.pill(this, a11yOn() ? "已开启" : "未开启", a11yOn() ? Ui.GREEN : Ui.AMBER,
-                a11yOn() ? Ui.GREEN_BG : Ui.AMBER_BG));
-        arow.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); } catch (Throwable ignored) {}
-            }
-        });
-        svc.addView(arow);
-        TextView guide = Ui.text(this, "无障碍不能程序化开启 → 发一条通知提醒我去开", 12, Ui.ACCENT, true);
-        guide.setPadding(0, Ui.dp(this, 10), 0, 0);
-        guide.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (notifOn()) Notif.guideA11y(MainActivity.this);
-                else Notif.toast(MainActivity.this, "先开启通知权限");
-            }
-        });
-        svc.addView(guide);
-        content.addView(svc);
+        content.addView(Ui.section(this, "已配对的设备"));
+        content.addView(pairedDevicesCard());
 
         content.addView(Ui.section(this, "提醒"));
         LinearLayout warn = Ui.card(this);
@@ -2057,7 +2134,7 @@ content.addView(look);
             @Override public void onClick(View v) { showChangelog(); }
         }));
         more.addView(divider());
-        more.addView(moreRow("卡键解决", "对账 / 兜底释放 / 防抖 / 状态转储", new View.OnClickListener() {
+        more.addView(moreRow("卡键解决", "对账 / 兜底释放 / 防抖 / 时序 / 按住保持 / 状态转储", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, StuckActivity.class));
             }

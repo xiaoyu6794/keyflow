@@ -196,21 +196,22 @@ public class AppKeysActivity extends ZoomActivity {
         listCol.removeAllViews();
         List<MapItem> items = new ArrayList<>();
         for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
-            if (targets(m)) items.add(m);
+            if (!targets(m)) continue;
+            if (m.kind == MapItem.KIND_WHEEL) continue;
+            if (m.kind != MapItem.KIND_KEY || m.dir > 0) continue;
+            items.add(m);
         }
+        boolean hasWheel = wheelFor() != null;
+        int shown = items.size() + (hasWheel ? 1 : 0);
         if (countView != null) {
-            countView.setText(items.size() + " 个键位 · " + (pkg.length() == 0 ? "所有应用" : "只在这个应用")
+            countView.setText(shown + " 个键位 · " + (pkg.length() == 0 ? "所有应用" : "只在这个应用")
                     + " · " + Cfg.activeLayout(this, pkg));
         }
         listCol.addView(layoutBar());
-        listCol.addView(wheelCard());
-        View gap = new View(this);
-        gap.setLayoutParams(new LinearLayout.LayoutParams(1, Ui.dp(this, 10)));
-        listCol.addView(gap);
         listCol.addView(viewCard());
 
-        listCol.addView(Ui.section(this, "键位 " + (items.isEmpty() ? "" : "· " + items.size())));
+        listCol.addView(Ui.section(this, "键位 " + (shown == 0 ? "" : "· " + shown)));
+        listCol.addView(wheelRow());
         if (items.isEmpty()) {
             LinearLayout empty = Ui.card(this);
             empty.setGravity(Gravity.CENTER);
@@ -302,15 +303,21 @@ public class AppKeysActivity extends ZoomActivity {
         card.setLayoutParams(lp);
 
         LinearLayout head = Ui.row(this);
-        head.addView(Ui.text(this, "键位方案", 15, Ui.INK, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(Ui.text(this, "长按方案可复制 / 重命名 / 删除", 9.5f, Ui.FAINT, false));
+        head.addView(Ui.text(this, "键位方案", 15, Ui.INK, true));
+        TextView hint = Ui.text(this, "长按方案可复制 / 重命名 / 删除", 9.5f, Ui.FAINT, false);
+        hint.setSingleLine(true);
+        hint.setEllipsize(TextUtils.TruncateAt.END);
+        hint.setGravity(Gravity.END);
+        head.addView(hint, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(head);
 
+        LinearLayout chipRow = Ui.row(this);
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
+        hs.setClipChildren(true);
+        hs.setClipToPadding(true);
         LinearLayout chips = Ui.row(this);
-        chips.setPadding(0, Ui.dp(this, 8), Ui.dp(this, 6), 0);
+        chips.setPadding(0, Ui.dp(this, 8), 0, 0);
         final String act = Cfg.activeLayout(this, pkg);
         for (final String name : Cfg.layouts(this, pkg)) {
             boolean on = name.equals(act);
@@ -333,15 +340,19 @@ public class AppKeysActivity extends ZoomActivity {
             });
             chips.addView(chip, clp);
         }
+        chipRow.addView(hs, new LinearLayout.LayoutParams(0, -2, 1));
         TextView add = Ui.pill(this, "＋ 新方案", 0xFF3F6FE0, 0xFFEAEDFF);
         add.setTextSize(12);
         add.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { newLayout(); }
         });
-        chips.addView(add);
         hs.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
-        card.addView(hs);
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-2, -2);
+        addLp.leftMargin = Ui.dp(this, 6);
+        addLp.topMargin = Ui.dp(this, 8);
+        chipRow.addView(add, addLp);
+        card.addView(chipRow);
         return card;
     }
 
@@ -423,56 +434,41 @@ public class AppKeysActivity extends ZoomActivity {
                 .show();
     }
 
-    private View wheelCard() {
+    private View wheelRow() {
         final MapItem w = wheelFor();
         LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 8);
+        card.setLayoutParams(lp);
         LinearLayout row = Ui.row(this);
         row.addView(Ui.keyBadge(this, "摇", Ui.ACCENT, 42, 14));
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
-        TextView t = Ui.text(this, "摇杆", 15, Ui.INK, true);
-        String where = w != null && w.positioned() ? (w.x + ", " + w.y) : "未设置中心";
-        TextView s = Ui.text(this, where, 10, w != null && w.positioned() ? Ui.SUB : Ui.AMBER, false);
-        s.setPadding(0, Ui.dp(this, 2), 0, 0);
-        col.addView(t);
-        col.addView(s);
+        col.addView(Ui.text(this, "摇杆", 15, Ui.INK, true));
+        LinearLayout subRow = Ui.row(this);
+        subRow.setPadding(0, Ui.dp(this, 3), 0, 0);
+        if (w == null) {
+            subRow.addView(Ui.pill(this, "未设置", Ui.AMBER, Ui.AMBER_BG));
+            subRow.addView(Ui.text(this, "  点这里添加摇杆", 10, Ui.AMBER, false));
+        } else {
+            subRow.addView(Ui.pill(this, "摇杆", 0xFF3F6FE0, 0xFFEAEDFF));
+            String where = w.positioned() ? w.x + ", " + w.y : "未定位";
+            subRow.addView(Ui.text(this, "  " + where, 10, w.positioned() ? Ui.SUB : Ui.AMBER, false));
+        }
+        col.addView(subRow);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         Ico arrow = new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6);
         row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(this, 15), Ui.dp(this, 15)));
         card.addView(row);
-
-        LinearLayout chips = Ui.row(this);
-        chips.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        for (int d = 1; d <= 4; d++) {
-            MapItem k = dirKey(d);
-            String label = dirName(d) + " " + (k == null ? "—" : k.title());
-            TextView chip = Ui.pill(this, label,
-                    k == null ? 0xFFA16207 : 0xFF3F6FE0,
-                    k == null ? Ui.AMBER_BG : 0xFFEAEDFF);
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-            clp.rightMargin = Ui.dp(this, 5);
-            chips.addView(chip, clp);
-        }
-        card.addView(chips);
-
-        LinearLayout btns = Ui.row(this);
-        TextView set = Ui.button(this, "设置中心", true, 44);
-        set.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openWheel(); }
-        });
-        TextView auto = Ui.button(this, "自动识别方向", false, 44);
-        auto.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { autoTagDirs(); }
-        });
-        LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
-        LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1f);
-        l2.leftMargin = Ui.dp(this, 8);
-        btns.addView(set, l1);
-        btns.addView(auto, l2);
-        card.addView(btns);
-
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openWheel(); }
+        });
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                if (w != null) askDelete(w);
+                return true;
+            }
         });
         return card;
     }
@@ -607,7 +603,7 @@ public class AppKeysActivity extends ZoomActivity {
     private void autoTagDirs() {
         MapItem w = wheelFor();
         if (w == null) {
-            Notif.toast(this, "先设置摇杆中心");
+            Notif.toast(this, "先设置摇杆位置");
             return;
         }
         w.ku = KeyEvent.KEYCODE_W;

@@ -607,7 +607,7 @@ public class EditActivity extends ZoomActivity {
         alp.topMargin = Ui.dp(this, 10);
         card.addView(auto, alp);
 
-        TextView hint = Ui.text(this, "点任意一行可以手动指定用哪个键；自动识别只认 W/A/S/D 和方向键。没建过的方向键会自动补到键位里，之后可以在键位里定位/调整。", 10, Ui.FAINT, false);
+        TextView hint = Ui.text(this, "点任意一行可以手动指定用哪个键；自动识别只认 W/A/S/D 和方向键。方向键会自动补到配置里，不会显示在键位列表。", 10, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 6), 0, 0);
         card.addView(hint);
         return card;
@@ -930,7 +930,7 @@ public class EditActivity extends ZoomActivity {
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
         final boolean drag = mode == MapItem.MODE_DRAG;
-        String posTitle = kind == MapItem.KIND_WHEEL ? "摇杆中心"
+        String posTitle = kind == MapItem.KIND_WHEEL ? "摇杆位置"
                 : (kind == MapItem.KIND_VIEW ? "视野中心"
                 : (kind == MapItem.KIND_JOY ? "圆心位置" : (drag ? "起点 / 终点" : "屏幕位置")));
         col.addView(Ui.text(this, posTitle, 13, Ui.INK, true));
@@ -944,6 +944,9 @@ public class EditActivity extends ZoomActivity {
         go.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
         row.addView(go);
         card.addView(row);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { goPosition(); }
+        });
         go.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { goPosition(); }
         });

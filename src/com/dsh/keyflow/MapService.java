@@ -21,7 +21,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import rikka.shizuku.Shizuku;
 import rikka.shizuku.ShizukuBinderWrapper;
@@ -126,6 +125,7 @@ public class MapService extends AccessibilityService {
             if (Intent.ACTION_SCREEN_OFF.equals(a)) {
                 Diag.add("屏幕关闭，松开全部");
                 resetFgRetry();
+                applyForegroundUnknown("screen-off", 0);
                 releaseAll();
             } else if (Intent.ACTION_SCREEN_ON.equals(a) || Intent.ACTION_USER_PRESENT.equals(a)) {
                 startForegroundTracking();
@@ -423,23 +423,45 @@ public class MapService extends AccessibilityService {
     // 所以只在 kf-foreground 线程做，onKeyEvent 里绝不调用 getWindows/getRoot。
     private static final long FG_DEBOUNCE_MS = 150L;
     private static final long FG_STALE_MS = 5000L;
-    private static final long FG_USAGE_LOOKBACK_MS = 60L * 60L * 1000L;
+    private static final long FG_USAGE_LOOKBACK_MS = 5L * 60L * 1000L;
+    private static final long FG_USAGE_MAX_AGE_MS = 60L * 1000L;
+    /** Android 14 常把 launcher 上报成最新 ACTIVITY_RESUMED：launcher 事件只认 3 秒内。 */
+    private static final long FG_USAGE_HOME_MAX_AGE_MS = 3L * 1000L;
     private static final long FG_UNKNOWN_LOG_MS = 8000L;
+    /** 连续拿不到前台超过这个时长才转 UNKNOWN，短于它就是普通切换抖动、保留旧值。 */
+    private static final long FG_UNKNOWN_AFTER_MS = 1500L;
     private static final long[] FG_RETRY_DELAYS = {500L, 1000L, 2000L, 4000L, 5000L};
+    private static final int FG_KNOWN_WINDOWS_MAX = 64;
+    /** 只用于映射判定的哨兵：让 UNKNOWN 时仍能匹配「全部应用」的默认键位。 */
+    private static final String FG_UNKNOWN_MAP = "\u0000unknown";
 
     private volatile String fgEventPkg = "";
     private volatile String fgEventClass = "";
     private volatile long fgEventAt = 0;
+    private volatile int fgEventKind = 0;   // 0 无、1 应用、2 桌面、3 键流 Activity
+    private volatile int fgEventWinId = -1;
+    /** 窗口 ID -> 包名（LRU）。窗口 ID 在系统运行期间不会复用；根节点暂时拿不到时靠它。 */
+    private final LinkedHashMap<Integer, String> fgKnownWindows =
+            new LinkedHashMap<Integer, String>(16, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<Integer, String> eldest) {
+                    return size() > FG_KNOWN_WINDOWS_MAX;
+                }
+            };
     private volatile long fgProbeAt = 0;
     private volatile long fgScheduledAt = 0;
     private volatile long fgProbeMs = 0;
     private volatile String fgSource = "";
     private volatile int fgWinCount = 0;
     private volatile int fgWinNullRoot = 0;
+    private volatile long lastPkgWall = 0;
+    private volatile boolean fgUnknown = true;
+    private volatile long fgUnknownSince = 0;
+    private long usageRevokedAt = 0;
+    private volatile boolean fgRefreshPending = false;
+    private volatile boolean fgPending = false;
     private long fgUnknownLogAt = 0;
     private int fgRetryAttempt = 0;
 
-    private final AtomicInteger fgGen = new AtomicInteger();
     private HandlerThread fgThread;
     private Handler fgHandler;
     private volatile boolean destroyed = false;
@@ -453,13 +475,25 @@ public class MapService extends AccessibilityService {
 
     private final Runnable fgRefresh = new Runnable() {
         @Override public void run() {
-            fgRunning = true;
+            synchronized (MapService.this) {
+                fgRefreshPending = false;
+                if (fgRunning) { fgPending = true; return; }
+                fgRunning = true;
+                fgPending = false;
+            }
             try {
                 probeForeground();
             } catch (Throwable t) {
                 Diag.add("[ForegroundResolve] 刷新异常 " + t);
             } finally {
-                fgRunning = false;
+                boolean again;
+                synchronized (MapService.this) {
+                    fgRunning = false;
+                    again = fgPending && !destroyed;
+                    fgPending = false;
+                }
+                // 查询期间来了新的事件：本轮结果照常应用，随后再按最新窗口状态核对一次。
+                if (again) requestForegroundRefresh("pending", 0);
             }
         }
     };
@@ -483,15 +517,30 @@ public class MapService extends AccessibilityService {
         }
     }
 
-    /** 请求一次后台前台核对；delay > 0 用于窗口事件防抖。 */
+    /** 请求一次后台前台核对；delay > 0 用于窗口事件防抖。多次请求合并，不取消进行中的查询。 */
     private void requestForegroundRefresh(String why, long delay) {
         Handler fh = ensureFgHandler();
         if (fh == null) return;
-        fgGen.incrementAndGet();
-        fgScheduledAt = SystemClock.uptimeMillis();
-        fh.removeCallbacks(fgRefresh);
-        if (delay <= 0) fh.post(fgRefresh);
-        else fh.postDelayed(fgRefresh, delay);
+        boolean post = false;
+        synchronized (this) {
+            fgScheduledAt = SystemClock.uptimeMillis();
+            if (fgRunning) {
+                fgPending = true;
+                return;
+            }
+            if (!fgRefreshPending) {
+                fgRefreshPending = true;
+                post = true;
+            } else if (delay <= 0L) {
+                // 已经排队的防抖刷新，遇到立即刷新就提前执行
+                fh.removeCallbacks(fgRefresh);
+                post = true;
+            }
+        }
+        if (post) {
+            if (delay <= 0L) fh.post(fgRefresh);
+            else fh.postDelayed(fgRefresh, delay);
+        }
     }
 
     /** 锁屏/解锁期间不猜测前台；解锁或亮屏后由广播重新开始。 */
@@ -513,8 +562,9 @@ public class MapService extends AccessibilityService {
 
     private void scheduleFgRetry() {
         if (destroyed || !userUnlocked()) return;
-        if (fgRetryAttempt >= FG_RETRY_DELAYS.length) return;
-        long delay = FG_RETRY_DELAYS[fgRetryAttempt++];
+        int idx = Math.min(fgRetryAttempt, FG_RETRY_DELAYS.length - 1);
+        if (fgRetryAttempt < FG_RETRY_DELAYS.length) fgRetryAttempt++;
+        long delay = FG_RETRY_DELAYS[idx];
         h.removeCallbacks(fgRetryTask);
         h.postDelayed(fgRetryTask, delay);
     }
@@ -522,6 +572,7 @@ public class MapService extends AccessibilityService {
     private void startForegroundTracking() {
         destroyed = false;
         resetFgRetry();
+        checkUsageGrant();
         if (!userUnlocked()) {
             Diag.add("[ForegroundResolve] 等待解锁后开始");
             return;
@@ -530,9 +581,34 @@ public class MapService extends AccessibilityService {
         requestForegroundRefresh("service", 0);
     }
 
+    /**
+     * 使用情况访问是可选兜底；MIUI/HyperOS 等会静默回收该权限、用户无感知。
+     * 曾授予过、现在没了 → 限频提示一次，引导重新授权，而不是静默降级。
+     */
+    private void checkUsageGrant() {
+        boolean has = FgAccess.usageAccess(this);
+        if (has) {
+            if (!Cfg.sp(this).getBoolean("usage_granted", false)) {
+                Cfg.setBool(this, "usage_granted", true);
+            }
+            return;
+        }
+        if (!Cfg.sp(this).getBoolean("usage_granted", false)) return;   // 从未授予，不打扰
+        long now = System.currentTimeMillis();
+        if (now - usageRevokedAt < 24L * 60L * 60L * 1000L) return;      // 24h 限频
+        usageRevokedAt = now;
+        Notif.toast(this, "使用情况访问权限被系统回收，前台识别可能不准；去 设置 → 更多 → 前台识别增强 重新授权");
+        Diag.add("[ForegroundResolve] 使用情况访问权限被回收");
+    }
+
     private void stopForegroundTracking() {
         destroyed = true;
         resetFgRetry();
+        synchronized (this) {
+            fgRefreshPending = false;
+            fgPending = false;
+            fgRunning = false;
+        }
         Handler fh = fgHandler;
         fgHandler = null;
         if (fh != null) {
@@ -550,6 +626,11 @@ public class MapService extends AccessibilityService {
         if (s == null || s.length() == 0) return true;
         if (isSelf(s) || isHome(s) || noisePkg(s)) return true;
         if (s.equals("com.android.systemui") || s.startsWith("com.android.systemui.")) return true;
+        if (s.equals("com.android.permissioncontroller")
+                || s.equals("com.google.android.permissioncontroller")
+                || s.equals("com.android.packageinstaller")
+                || s.equals("com.google.android.packageinstaller")
+                || s.equals("com.android.certinstaller")) return true;
         String l = s.toLowerCase();
         return l.contains("inputmethod") || l.contains(".ime") || l.endsWith(".input")
                 || l.startsWith("com.baidu.input") || l.startsWith("com.sohu.input")
@@ -567,19 +648,51 @@ public class MapService extends AccessibilityService {
         }
     }
 
+    private String knownFgWindow(int windowId) {
+        if (windowId < 0) return "";
+        synchronized (fgKnownWindows) {
+            String p = fgKnownWindows.get(windowId);
+            return p == null ? "" : p;
+        }
+    }
+
+    private void rememberFgWindow(int windowId, String pkg) {
+        if (windowId < 0 || pkg == null || pkg.length() == 0) return;
+        synchronized (fgKnownWindows) { fgKnownWindows.put(windowId, pkg); }
+    }
+
+    private static int fgWindowPriority(AccessibilityWindowInfo w) {
+        try { if (w.isFocused()) return 0; } catch (Throwable ignored) {}
+        try { if (w.isActive()) return 1; } catch (Throwable ignored) {}
+        return 2;
+    }
+
+    private static int fgWindowLayer(AccessibilityWindowInfo w) {
+        try { return w.getLayer(); } catch (Throwable t) { return 0; }
+    }
+
+    private static final class FgUsage {
+        int kind = 0;   // 1 应用、2 桌面、3 键流
+        String pkg = "";
+        long ts = -1;
+    }
+
     /** 后台兜底：UsageStats 最近一小时内最后一条前台事件（需要用户授予使用情况访问权限）。 */
-    private String usageFg() {
-        if (!FgAccess.usageAccess(this)) return "";
+    private FgUsage usageFg() {
+        FgUsage out = new FgUsage();
+        if (!FgAccess.usageAccess(this)) return out;
         try {
             android.app.usage.UsageStatsManager us = (android.app.usage.UsageStatsManager)
                     getSystemService(Context.USAGE_STATS_SERVICE);
-            if (us == null) return "";
+            if (us == null) return out;
             long now = System.currentTimeMillis();
             android.app.usage.UsageEvents ev = us.queryEvents(now - FG_USAGE_LOOKBACK_MS, now);
-            if (ev == null) return "";
+            if (ev == null) return out;
             android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
             String best = "";
             long bestTs = -1;
+            int homeKind = 0;
+            long homeTs = -1;
             while (ev.hasNextEvent()) {
                 ev.getNextEvent(e);
                 int t = e.getEventType();
@@ -588,12 +701,31 @@ public class MapService extends AccessibilityService {
                 String p = e.getPackageName();
                 if (p == null || p.length() == 0) continue;
                 long ts = e.getTimeStamp();
-                if (ts >= bestTs) { bestTs = ts; best = p; }
+                if (isHome(p)) {
+                    // launcher 常被误报成最新前台：只认 3 秒内的，否则丢弃，避免回退到旧桌面。
+                    if (now - ts <= FG_USAGE_HOME_MAX_AGE_MS && ts > homeTs) { homeTs = ts; homeKind = 2; }
+                } else if (isSelf(p)) {
+                    if (now - ts <= FG_USAGE_HOME_MAX_AGE_MS && ts > homeTs) { homeTs = ts; homeKind = 3; }
+                } else if (!fgNoise(p)) {
+                    if (ts >= bestTs) { bestTs = ts; best = p; }
+                }
             }
-            return best;
+            // 太旧的前台事件不能当成「当前前台」：只认最近 FG_USAGE_MAX_AGE_MS 内的结果，
+            // 否则服务被杀后很久再回来，会把早就退出的应用误判成还在前台。
+            if (bestTs > 0 && now - bestTs > FG_USAGE_MAX_AGE_MS) bestTs = -1;
+            if (homeTs > 0 && now - homeTs > FG_USAGE_MAX_AGE_MS) homeTs = -1;
+            if (homeTs > bestTs && homeTs > 0) {
+                out.kind = homeKind;
+                out.ts = homeTs;
+            } else if (bestTs > 0) {
+                out.kind = 1;
+                out.pkg = best;
+                out.ts = bestTs;
+            }
         } catch (Throwable t) {
-            return "";
+            return out;
         }
+        return out;
     }
 
     /** 有 Shizuku 时，后台用 shell 身份读一次任务栈，作为无障碍窗口拿不到包名时的兜底。 */
@@ -646,66 +778,115 @@ public class MapService extends AccessibilityService {
     }
 
     /**
-     * 一次前台采集：活动根节点/窗口 → 确认桌面 → Shizuku 任务栈 → 最近事件线索
-     * → 其他可见应用窗口 → UsageStats（缓存为空时）→ 保留上一次结果。
-     * 只有在确认桌面或键流自己的 Activity 时才清空，窗口根节点为空时绝不猜“只有自己”。
+     * 一次前台采集：窗口列表里焦点应用窗口 → 活动应用窗口 → 最上层应用窗口；
+     * 拿不到时再问 rootInActiveWindow → Shizuku 任务栈 → 事件线索 → UsageStats
+     * → 保留上一次结果并继续重试。
+     * 迟到/已关闭窗口的事件（窗口 ID 对不上当前焦点窗口）不采信。
      */
     private void probeForeground() {
         if (destroyed || !userUnlocked()) return;
-        final int gen = fgGen.get();
+        refreshHomeIfStale();
         final long started = SystemClock.uptimeMillis();
         fgProbeAt = started;
-        String rootPkg = "";
-        try {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root != null) {
-                CharSequence p = root.getPackageName();
-                if (p != null) rootPkg = p.toString();
-            }
-        } catch (Throwable ignored) {}
+        final String hint = fgEventPkg == null ? "" : fgEventPkg;
+        final String hintClass = fgEventClass == null ? "" : fgEventClass;
+        final int hintKind = fgEventKind;
+        final int hintWin = fgEventWinId;
+        final long hintAge = fgEventAt > 0 ? started - fgEventAt : -1L;
 
         String result = null;
         String source = "";
-        String hint = fgEventPkg == null ? "" : fgEventPkg;
-        String hintClass = fgEventClass == null ? "" : fgEventClass;
+        String rootPkg = "";
+        int rootWinId = -1;
+        int totalApp = 0, nullRoot = 0;
+        boolean sawSelf = false;
 
-        // 1) 活动窗口根节点。桌面清空；自己/输入法/系统 UI 是噪声，继续往下找。
-        if (rootPkg.length() > 0) {
-            if (isHome(rootPkg)) { result = ""; source = "root-home"; }
-            else if (!isSelf(rootPkg) && !fgNoise(rootPkg)) { result = rootPkg; source = "root"; }
+        List<AccessibilityWindowInfo> ws = null;
+        try { ws = getWindows(); } catch (Throwable ignored) {}
+
+        if (ws != null && !ws.isEmpty()) {
+            List<AccessibilityWindowInfo> apps = new ArrayList<>();
+            for (AccessibilityWindowInfo w : ws) {
+                if (w == null) continue;
+                int type;
+                try { type = w.getType(); } catch (Throwable t) { continue; }
+                if (type != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                totalApp++;
+                apps.add(w);
+            }
+            if (!apps.isEmpty()) {
+                int bestPrio = 2;
+                for (AccessibilityWindowInfo w : apps) {
+                    int p = fgWindowPriority(w);
+                    if (p < bestPrio) bestPrio = p;
+                }
+                List<AccessibilityWindowInfo> tier = new ArrayList<>();
+                for (AccessibilityWindowInfo w : apps) {
+                    if (fgWindowPriority(w) == bestPrio) tier.add(w);
+                }
+                java.util.Collections.sort(tier, new java.util.Comparator<AccessibilityWindowInfo>() {
+                    @Override public int compare(AccessibilityWindowInfo a, AccessibilityWindowInfo b) {
+                        int la = fgWindowLayer(a), lb = fgWindowLayer(b);
+                        return la == lb ? 0 : (la < lb ? 1 : -1);   // 图层高的在前
+                    }
+                });
+                for (AccessibilityWindowInfo w : tier) {
+                    int id;
+                    try { id = w.getId(); } catch (Throwable t) { id = -1; }
+                    String pkg = "";
+                    // 事件线索只用于当前窗口列表里确实聚焦/活动的同一个窗口（窗口 ID 必须对得上）。
+                    if (bestPrio <= 1 && hintKind == 1 && hintWin >= 0 && hintWin == id) {
+                        pkg = hint;
+                    }
+                    if (pkg.length() == 0) pkg = knownFgWindow(id);
+                    if (pkg.length() == 0) {
+                        String rp = winPkg(w);
+                        if (rp != null && rp.length() > 0) {
+                            pkg = rp;
+                        } else {
+                            nullRoot++;
+                        }
+                    }
+                    if (pkg.length() == 0) continue;
+                    rememberFgWindow(id, pkg);
+                    if (isHome(pkg)) {
+                        result = "";
+                        source = bestPrio == 0 ? "win-focused-home" : (bestPrio == 1 ? "win-active-home" : "win-home");
+                        break;
+                    }
+                    if (isSelf(pkg)) {
+                        sawSelf = true;
+                        result = "";
+                        source = bestPrio == 0 ? "win-focused-self" : "win-self";
+                        break;
+                    }
+                    if (fgNoise(pkg)) continue;
+                    result = pkg;
+                    source = bestPrio == 0 ? "win-focused" : (bestPrio == 1 ? "win-active" : "win-top");
+                    break;
+                }
+            }
         }
 
-        int totalApp = 0, nullRoot = 0;
-        String activeApp = null, topApp = null, activeHome = null;
-        boolean sawSelf = false;
+        // 2) 活动根节点兜底（窗口列表为空或拿不到时）。
         if (result == null) {
             try {
-                List<AccessibilityWindowInfo> ws = getWindows();
-                if (ws != null) {
-                    for (AccessibilityWindowInfo w : ws) {
-                        if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
-                        totalApp++;
-                        String s = winPkg(w);
-                        if (s == null || s.length() == 0) { nullRoot++; continue; }
-                        if (isHome(s)) {
-                            if (w.isActive() || w.isFocused()) activeHome = s;
-                            continue;
-                        }
-                        if (isSelf(s)) {
-                            sawSelf = true;
-                            continue;
-                        }
-                        if (fgNoise(s)) continue;
-                        if ((w.isActive() || w.isFocused()) && activeApp == null) activeApp = s;
-                        if (topApp == null) topApp = s;
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null) {
+                    CharSequence p = root.getPackageName();
+                    if (p != null) rootPkg = p.toString();
+                    try { rootWinId = root.getWindowId(); } catch (Throwable ignored) {}
+                    if (rootPkg.length() > 0) {
+                        rememberFgWindow(rootWinId, rootPkg);
+                        if (isHome(rootPkg)) { result = ""; source = "root-home"; }
+                        else if (isSelf(rootPkg)) { sawSelf = true; result = ""; source = "root-self"; }
+                        else if (!fgNoise(rootPkg)) { result = rootPkg; source = "root"; }
                     }
                 }
             } catch (Throwable ignored) {}
-            if (activeApp != null) { result = activeApp; source = "win-active"; }
-            else if (activeHome != null) { result = ""; source = "win-home"; }
         }
 
-        // 2) Shizuku 任务栈：只在前面没有活动结果时调用；自己/桌面都算明确结果。
+        // 3) Shizuku 任务栈：只在前面没有活动结果时调用；自己/桌面都算明确结果。
         if (result == null) {
             String s = shizukuFg();
             if (s.length() > 0) {
@@ -715,21 +896,47 @@ public class MapService extends AccessibilityService {
             }
         }
 
-        // 3) 最近一次窗口切换事件的包名。类名不要求含 Activity，Unity/原生游戏也能记下。
-        if (result == null && hint.length() > 0) {
-            if (isHome(hint)) { result = ""; source = "hint-home"; }
-            else if (!isSelf(hint) && !fgNoise(hint)) { result = hint; source = "hint"; }
+        // 4) 事件线索兜底：窗口必须还存在且聚焦/活动，或与活动根节点是同一个窗口。
+        if (result == null && hintKind != 0) {
+            boolean sameWindow = false, pos = false;
+            if (ws != null) {
+                for (AccessibilityWindowInfo w : ws) {
+                    if (w == null) continue;
+                    int id;
+                    try { id = w.getId(); } catch (Throwable t) { continue; }
+                    if (id != hintWin) continue;
+                    try {
+                        if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) break;
+                        pos = w.isFocused() || w.isActive();
+                        sameWindow = true;
+                    } catch (Throwable ignored) {}
+                    break;
+                }
+            }
+            boolean valid = sameWindow && pos;
+            boolean sameRoot = rootWinId >= 0 && rootWinId == hintWin;
+            if (!valid && sameRoot) {
+                if (hintKind == 1 && hint.length() > 0 && hint.equals(rootPkg)) valid = true;
+                else if (hintKind == 2 && isHome(rootPkg)) valid = true;
+                else if (hintKind == 3 && isSelf(rootPkg)) valid = true;
+            }
+            if (valid) {
+                if (hintKind == 1) { result = hint; source = "hint"; }
+                else if (hintKind == 2) { result = ""; source = "hint-home"; }
+                else { result = ""; source = "hint-self"; }
+            }
         }
 
-        // 4) 其他可见应用窗口（非活动窗口的 root 可能为 null，所以只作低优先级兜底）。
-        if (result == null && topApp != null) { result = topApp; source = "win-top"; }
-
-        // 5) UsageStats：需授权；只在缓存为空（冷启动/刚清空）时兜底。
-        if (result == null && (lastPkg == null || lastPkg.length() == 0)) {
-            String u = usageFg();
-            if (u.length() > 0) {
-                if (isHome(u) || isSelf(u)) { result = ""; source = isHome(u) ? "usage-home" : "usage-self"; }
-                else if (!fgNoise(u)) { result = u; source = "usage"; }
+        // 5) UsageStats：需授权；缓存为空或这条前台事件比当前结果更新时兜底。
+        if (result == null) {
+            FgUsage u = usageFg();
+            if (u.kind != 0) {
+                boolean cacheEmpty = lastPkg == null || lastPkg.length() == 0;
+                if (cacheEmpty || u.ts > lastPkgWall) {
+                    if (u.kind == 1 && u.pkg.length() > 0 && !fgNoise(u.pkg)) { result = u.pkg; source = "usage"; }
+                    else if (u.kind == 2) { result = ""; source = "usage-home"; }
+                    else if (u.kind == 3) { result = ""; source = "usage-self"; }
+                }
             }
         }
 
@@ -741,24 +948,25 @@ public class MapService extends AccessibilityService {
         final String finalHintClass = hintClass;
         final int finalTotalApp = totalApp, finalNullRoot = nullRoot;
         final boolean finalSawSelf = sawSelf;
-        final long finalEventAge = fgEventAt > 0 ? started - fgEventAt : -1L;
+        final long finalEventAge = hintAge;
         fgProbeAt = SystemClock.uptimeMillis();
         fgProbeMs = elapsed;
         fgWinCount = finalTotalApp;
         fgWinNullRoot = finalNullRoot;
         fgSource = finalSource;
 
-        if (gen != fgGen.get()) return;
         h.post(new Runnable() {
             @Override public void run() {
-                if (destroyed || gen != fgGen.get() || I != MapService.this) return;
+                if (destroyed || I != MapService.this) return;
                 if (finalResult == null) {
-                    if (lastPkg == null || lastPkg.length() == 0) scheduleFgRetry();
-                    else resetFgRetry();
+                    scheduleFgRetry();
                     long now = SystemClock.uptimeMillis();
-                    if (now - fgUnknownLogAt > FG_UNKNOWN_LOG_MS) {
+                    if (fgUnknownSince == 0) fgUnknownSince = now;
+                    if (now - fgUnknownSince >= FG_UNKNOWN_AFTER_MS) {
+                        applyForegroundUnknown("resolve", elapsed);
+                    } else if (now - fgUnknownLogAt > FG_UNKNOWN_LOG_MS) {
                         fgUnknownLogAt = now;
-                        Diag.add("[ForegroundResolve] 暂未取到，沿用 "
+                        Diag.add("[ForegroundResolve] 暂未取到，抖动窗口内保留 "
                                 + (lastPkg == null || lastPkg.length() == 0 ? "空" : lastPkg)
                                 + "（" + elapsed + "ms · 窗口 " + finalTotalApp + "/空根 " + finalNullRoot
                                 + " · 根=" + (finalRoot.length() == 0 ? "空" : finalRoot)
@@ -776,7 +984,7 @@ public class MapService extends AccessibilityService {
         });
     }
 
-    /** 事件入口：记录事件线索；已配置应用/桌面/键流主界面立即生效，后台再核对。 */
+    /** 事件入口：只记录线索（带窗口 ID），后台核对窗口焦点后再生效；不在这里查窗口。 */
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null) return;
         int type = event.getEventType();
@@ -794,44 +1002,47 @@ public class MapService extends AccessibilityService {
         if (s == null || s.length() == 0) return;
         CharSequence cn = event.getClassName();
         String c = cn == null ? "" : cn.toString();
+        int winId = -1;
+        try { winId = event.getWindowId(); } catch (Throwable ignored) {}
         long now = SystemClock.uptimeMillis();
+        int kind;
+        String stored;
         if (isHome(s)) {
-            fgEventPkg = "";
-            fgEventClass = c;
-            fgEventAt = now;
-            applyForegroundNow("", "event-home");
-            requestForegroundRefresh("event-home", FG_DEBOUNCE_MS);
-            return;
-        }
-        if (isSelf(s)) {
+            kind = 2;
+            stored = "";
+        } else if (isSelf(s)) {
             // 只有键流自己的 Activity 才是真的切到了键流界面；悬浮球/面板等窗口事件不能清空游戏。
-            if (c.contains("Activity")) {
-                fgEventPkg = "";
-                fgEventClass = c;
-                fgEventAt = now;
-                applyForegroundNow("", "event-self");
+            if (!c.contains("Activity")) {
+                requestForegroundRefresh("event-self", FG_DEBOUNCE_MS);
+                return;
             }
-            requestForegroundRefresh("event-self", FG_DEBOUNCE_MS);
-            return;
-        }
-        if (fgNoise(s)) {
+            kind = 3;
+            stored = "";
+        } else if (fgNoise(s)) {
             requestForegroundRefresh("event-noise", FG_DEBOUNCE_MS);
             return;
+        } else {
+            kind = 1;
+            stored = s;
         }
-        fgEventPkg = s;
+        fgEventKind = kind;
+        fgEventPkg = stored;
         fgEventClass = c;
+        fgEventWinId = winId;
         fgEventAt = now;
-        if (hasConfig(s)) applyForegroundNow(s, "event");
         requestForegroundRefresh("event", FG_DEBOUNCE_MS);
     }
 
     /** 主线程应用结果；只有真的变了才通知 Life / 悬浮层。 */
     private void applyForegroundResult(String pkg, String source, long elapsedMs) {
         if (destroyed || I != MapService.this) return;
+        fgUnknown = false;
+        fgUnknownSince = 0;
         String next = pkg == null ? "" : pkg;
         String prev = lastPkg == null ? "" : lastPkg;
         boolean changed = !next.equals(prev);
         lastPkg = next;
+        lastPkgWall = System.currentTimeMillis();
         Diag.lastFg = next.length() == 0 ? "—" : next;
         resetFgRetry();
         if (!changed) return;
@@ -845,17 +1056,24 @@ public class MapService extends AccessibilityService {
         }
     }
 
-    /** 事件里的本轮前台先立即生效，后台核对后再纠正/兜底。 */
-    private void applyForegroundNow(String pkg, String source) {
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            h.post(new Runnable() {
-                @Override public void run() { applyForegroundNow(pkg, source); }
-            });
-            return;
-        }
+    /**
+     * 识别失败（权限缺失 / 锁屏 / 窗口空 / 服务异常）时进入 UNKNOWN：
+     * 用哨兵值替换前台，禁用依赖前台的映射，回退到「全部应用」默认键位，
+     * 绝不清空后静默沿用上一次的旧应用。
+     */
+    private void applyForegroundUnknown(String reason, long elapsedMs) {
         if (destroyed || I != MapService.this) return;
-        fgGen.incrementAndGet();
-        applyForegroundResult(pkg, source, 0);
+        fgUnknown = true;
+        String prev = lastPkg == null ? "" : lastPkg;
+        if (prev.equals(FG_UNKNOWN_MAP)) return;   // 已在 UNKNOWN，不重复通知
+        lastPkg = FG_UNKNOWN_MAP;
+        lastPkgWall = System.currentTimeMillis();
+        Diag.lastFg = "?";
+        Diag.add("[ForegroundResolve] UNKNOWN（" + reason + "）→ 禁用前台映射，回退「全部应用」默认"
+                + "（" + elapsedMs + "ms）");
+        if (OverlayService.I != null) {
+            try { OverlayService.I.onForegroundMaybeChanged(""); } catch (Throwable ignored) {}
+        }
     }
 
     /** 自己、系统界面这些不算"正在玩的游戏"。 */
@@ -878,17 +1096,33 @@ public class MapService extends AccessibilityService {
 
     /** 桌面 launcher 的包名缓存：在桌面也算「不在任何应用里」。 */
     private volatile String homePkg = null;
+    private volatile long homeResolvedAt = 0;
 
-    private String homePackage() {
-        if (homePkg != null) return homePkg;
+    private String resolveHomePkg() {
         try {
             Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
             android.content.pm.ResolveInfo ri = getPackageManager()
                     .resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
-            if (ri != null && ri.activityInfo != null) homePkg = ri.activityInfo.packageName;
+            if (ri != null && ri.activityInfo != null) return ri.activityInfo.packageName;
         } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private String homePackage() {
+        if (homePkg != null) return homePkg;
+        homePkg = resolveHomePkg();
+        homeResolvedAt = SystemClock.uptimeMillis();
         if (homePkg == null) homePkg = "";
         return homePkg;
+    }
+
+    /** 换桌面后旧缓存会失效：每 60 秒重新解析一次默认 launcher，成本极低。 */
+    private void refreshHomeIfStale() {
+        long now = SystemClock.uptimeMillis();
+        if (now - homeResolvedAt < 60_000L) return;
+        homeResolvedAt = now;
+        String h = resolveHomePkg();
+        if (h.length() > 0) homePkg = h;
     }
 
     private boolean isSelf(String pkg) {
@@ -924,7 +1158,10 @@ public class MapService extends AccessibilityService {
     public static String fgStatic() {
         MapService s = I;
         if (s == null) return "";
-        try { return s.foreground(); } catch (Throwable t) { return ""; }
+        try {
+            String r = s.foreground();
+            return FG_UNKNOWN_MAP.equals(r) ? "" : r;
+        } catch (Throwable t) { return ""; }
     }
 
     private MapItem resolve(int code, String fg) {
@@ -1588,7 +1825,8 @@ public class MapService extends AccessibilityService {
         }
 
         // 目标点：有定位的键位就用键位坐标，没有就用圆心 ∓ 默认半径
-        int R = 170;
+        MapItem wl = wheelItem();
+        int R = wl != null ? wl.wheelRadiusPx() : 170;
         int xL = left != null ? px(left) : cx - R;
         int xR = right != null ? px(right) : cx + R;
         int yU = up != null ? py(up) : cy - R;
@@ -1983,7 +2221,7 @@ public class MapService extends AccessibilityService {
 
     public String diagText() {
         return "服务  " + (I == null ? "未连接" : "已连接")
-                + "\n前台  " + safe(foreground())
+                + "\n前台  " + (fgUnknown ? "unknown" : safe(foreground()))
                 + "  [" + safe(fgSource) + " · " + fgProbeMs + "ms · 窗口 "
                 + fgWinCount + "/空根 " + fgWinNullRoot + "]"
                 + "\n活动键  " + down.size()

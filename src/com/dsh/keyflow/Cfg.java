@@ -250,7 +250,27 @@ public final class Cfg {
 
     public static void remove(Context c, int id) {
         List<MapItem> list = items(c);
-        for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).id == id) list.remove(i);
+        MapItem gone = null;
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).id == id) {
+                gone = list.remove(i);
+                break;
+            }
+        }
+        // 方向键是摇杆的内部键位，删掉摇杆时一并清掉，避免它们藏在列表外继续生效。
+        if (gone != null && gone.kind == MapItem.KIND_WHEEL) {
+            String scope = normPkgs(gone.pkgs);
+            String lay = (gone.layout == null || gone.layout.length() == 0)
+                    ? DEFAULT_LAYOUT : gone.layout;
+            for (int i = list.size() - 1; i >= 0; i--) {
+                MapItem m = list.get(i);
+                if (m.kind != MapItem.KIND_KEY || m.dir <= 0) continue;
+                String ml = (m.layout == null || m.layout.length() == 0) ? DEFAULT_LAYOUT : m.layout;
+                if (!lay.equals(ml) || !scope.equals(normPkgs(m.pkgs))) continue;
+                int code = gone.dirKey(m.dir);
+                if (code >= 0 && m.keyCode == code) list.remove(i);
+            }
+        }
         saveItems(c, list);
     }
 
