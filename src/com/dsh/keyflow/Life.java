@@ -1,6 +1,7 @@
 package com.dsh.keyflow;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.Intent;
 import android.provider.Settings;
@@ -27,6 +28,19 @@ public final class Life {
 
     public static synchronized void onStop(Context c) {
         if (started > 0) started--;
+        MapService.refreshForegroundLater("app-stop", 300);
+    }
+
+    /** 「隐藏后台」：把键流的任务从最近任务/系统后台列表里排除。 */
+    public static void applyHideRecents(Context c) {
+        try {
+            ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return;
+            boolean hide = Cfg.sp(c).getBoolean("hide_recents", false);
+            for (ActivityManager.AppTask t : am.getAppTasks()) {
+                try { t.setExcludeFromRecents(hide); } catch (Throwable ignored) {}
+            }
+        } catch (Throwable ignored) {}
     }
 
     /** 配置过的应用来到前台：按设置自动把悬浮定位球开起来。 */

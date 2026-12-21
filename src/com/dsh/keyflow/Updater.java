@@ -203,13 +203,9 @@ public final class Updater {
         String msg = "当前版本 v" + cur + "，GitHub 上是 " + info.tag + "。";
         if (notes.length() > 0) msg += "\n\n" + notes;
         msg += "\n\n点「去更新」打开下载页，下载安装包后覆盖安装即可，键位配置不会丢。";
-        new AlertDialog.Builder(a)
-                .setTitle("发现新版本 " + info.tag)
-                .setMessage(msg)
-                .setPositiveButton("去更新", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { openUrl(a, url); }
-                })
-                .setNegativeButton("以后再说", null)
-                .show();
+        KfDialog.message(a, false, "发现新版本 " + info.tag, msg,
+                "去更新", new KfDialog.Action() {
+                    @Override public void run() { openUrl(a, url); }
+                }, "以后再说", null);
     }
 }

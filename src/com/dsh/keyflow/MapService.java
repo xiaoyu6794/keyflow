@@ -21,6 +21,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import rikka.shizuku.Shizuku;
 import rikka.shizuku.ShizukuBinderWrapper;
@@ -34,6 +36,34 @@ public class MapService extends AccessibilityService {
     public static volatile KeyCapture capture;
     /** 连续捕获：悬浮窗「连续配置」时，每按一个键都会回调，直到置空。 */
     public static volatile KeyCapture liveCapture;
+    /** 最近一次物理按键来自哪个输入设备（蓝牙键盘/手柄）；用于给键位标注设备。 */
+    public static volatile int lastKeyDeviceId = -1;
+    public static volatile String lastKeyDeviceName = "";
+    public static volatile boolean lastKeyDeviceIsMouse = false;
+
+    public static void noteKeyDevice(KeyEvent e) {
+        if (e == null) return;
+        int id = e.getDeviceId();
+        if (id <= 0) return;
+        lastKeyDeviceId = id;
+        String name = "";
+        try {
+            android.view.InputDevice d = android.view.InputDevice.getDevice(id);
+            if (d != null) name = d.getName();
+        } catch (Throwable ignored) {}
+        if (name == null) name = "";
+        lastKeyDeviceName = name;
+        lastKeyDeviceIsMouse = false;
+    }
+
+    /** 鼠标按键事件是合成 KeyEvent，没有设备号；单独记下真实鼠标设备。 */
+    public static void noteMouseDevice(int id, String name) {
+        lastKeyDeviceId = id > 0 ? id : -1;
+        String n = name == null ? "" : name.trim();
+        if (n.length() == 0) n = "鼠标";
+        lastKeyDeviceName = n;
+        lastKeyDeviceIsMouse = true;
+    }
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<Integer, MapItem> down = new LinkedHashMap<>();
@@ -350,6 +380,7 @@ public class MapService extends AccessibilityService {
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         I = this;
+        resetForegroundForReconnect();
         Diag.service = "已连接";
         Diag.add("触点分配 PIVOT_ID=-1 JOY_ID=-1 MOUSE_ID=-2 JOY_TOUCH_ID=-3 已生效");
         Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
@@ -428,6 +459,8 @@ public class MapService extends AccessibilityService {
     /** Android 14 常把 launcher 上报成最新 ACTIVITY_RESUMED：launcher 事件只认 3 秒内。 */
     private static final long FG_USAGE_HOME_MAX_AGE_MS = 3L * 1000L;
     private static final long FG_UNKNOWN_LOG_MS = 8000L;
+    /** dumpsys window 较贵：事件驱动时缓存 0.5 秒，避免高频轮询。 */
+    private static final long FG_SHIZUKU_CACHE_MS = 500L;
     /** 连续拿不到前台超过这个时长才转 UNKNOWN，短于它就是普通切换抖动、保留旧值。 */
     private static final long FG_UNKNOWN_AFTER_MS = 1500L;
     private static final long[] FG_RETRY_DELAYS = {500L, 1000L, 2000L, 4000L, 5000L};
@@ -459,6 +492,8 @@ public class MapService extends AccessibilityService {
     private long usageRevokedAt = 0;
     private volatile boolean fgRefreshPending = false;
     private volatile boolean fgPending = false;
+    private volatile long shizukuDumpsysAt = 0;
+    private volatile String shizukuDumpsysPkg = "";
     private long fgUnknownLogAt = 0;
     private int fgRetryAttempt = 0;
 
@@ -581,6 +616,27 @@ public class MapService extends AccessibilityService {
         requestForegroundRefresh("service", 0);
     }
 
+    /** 服务重连（包括被系统回收后重新绑定）时清掉旧会话缓存，重新从真实窗口开始识别。 */
+    private void resetForegroundForReconnect() {
+        lastPkg = "";
+        lastPkgWall = 0;
+        curFg = "";
+        fgUnknown = true;
+        fgUnknownSince = 0;
+        fgSource = "";
+        fgProbeAt = 0;
+        fgWinCount = 0;
+        fgWinNullRoot = 0;
+        fgEventPkg = "";
+        fgEventClass = "";
+        fgEventAt = 0;
+        fgEventKind = 0;
+        fgEventWinId = -1;
+        shizukuDumpsysAt = 0;
+        shizukuDumpsysPkg = "";
+        synchronized (fgKnownWindows) { fgKnownWindows.clear(); }
+    }
+
     /**
      * 使用情况访问是可选兜底；MIUI/HyperOS 等会静默回收该权限、用户无感知。
      * 曾授予过、现在没了 → 限频提示一次，引导重新授权，而不是静默降级。
@@ -597,7 +653,7 @@ public class MapService extends AccessibilityService {
         long now = System.currentTimeMillis();
         if (now - usageRevokedAt < 24L * 60L * 60L * 1000L) return;      // 24h 限频
         usageRevokedAt = now;
-        Notif.toast(this, "使用情况访问权限被系统回收，前台识别可能不准；去 设置 → 更多 → 前台识别增强 重新授权");
+        Notif.toast(this, "使用情况访问权限被系统回收，前台识别可能不准；去 设置 → 更多 → 后台保活与前台识别 重新授权");
         Diag.add("[ForegroundResolve] 使用情况访问权限被回收");
     }
 
@@ -680,7 +736,10 @@ public class MapService extends AccessibilityService {
     /** 后台兜底：UsageStats 最近一小时内最后一条前台事件（需要用户授予使用情况访问权限）。 */
     private FgUsage usageFg() {
         FgUsage out = new FgUsage();
-        if (!FgAccess.usageAccess(this)) return out;
+        if (!FgAccess.usageAccess(this)) {
+            checkUsageGrant();
+            return out;
+        }
         try {
             android.app.usage.UsageStatsManager us = (android.app.usage.UsageStatsManager)
                     getSystemService(Context.USAGE_STATS_SERVICE);
@@ -728,7 +787,81 @@ public class MapService extends AccessibilityService {
         return out;
     }
 
-    /** 有 Shizuku 时，后台用 shell 身份读一次任务栈，作为无障碍窗口拿不到包名时的兜底。 */
+    private static final Pattern SHIZUKU_PKG_ACT = Pattern.compile(
+            "\\b([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
+
+    /**
+     * 最高优先级：Shizuku shell 读取 dumpsys window 的 mCurrentFocus / mFocusedApp。
+     * 事件到来时缓存失效；无事件时最多 500ms 查一次，不做高频轮询。
+     */
+    private String shizukuDumpsysFg() {
+        try {
+            if (!Shizuku.pingBinder()) return "";
+            if (Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) return "";
+            long now = SystemClock.uptimeMillis();
+            if (now - shizukuDumpsysAt < FG_SHIZUKU_CACHE_MS && shizukuDumpsysAt >= fgEventAt) {
+                return shizukuDumpsysPkg;
+            }
+            shizukuDumpsysAt = now;
+            String out = ShizukuActivation.runShell(
+                    "dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp'", 900L);
+            String pkg = parseDumpsysWindow(out);
+            shizukuDumpsysPkg = pkg;
+            return pkg;
+        } catch (Throwable t) {
+            long now = SystemClock.uptimeMillis();
+            if (!loggedShFgErr || now - shFgErrAt > 30000L) {
+                loggedShFgErr = true;
+                shFgErrAt = now;
+                Diag.add("Shizuku dumpsys 前台查询失败 " + t.getClass().getSimpleName()
+                        + (t.getMessage() == null ? "" : ": " + t.getMessage()));
+            }
+            return "";
+        }
+    }
+
+    private String parseDumpsysWindow(String out) {
+        if (out == null || out.length() == 0) return "";
+        String focus = "";
+        String app = "";
+        for (String line : out.split("\\r?\\n")) {
+            if (line.contains("mCurrentFocus=")) {
+                String p = pkgInDumpsysLine(line);
+                if (p.length() > 0) focus = p;
+            } else if (line.contains("mFocusedApp=")) {
+                String p = pkgInDumpsysLine(line);
+                if (p.length() > 0) app = p;
+            }
+        }
+        if (focus.length() > 0 && !dumpsysNoise(focus)) return focus;
+        if (app.length() > 0 && !dumpsysNoise(app)) return app;
+        if (focus.length() > 0) return focus;
+        return app;
+    }
+
+    private static String pkgInDumpsysLine(String line) {
+        if (line == null) return "";
+        Matcher m = SHIZUKU_PKG_ACT.matcher(line);
+        String last = "";
+        while (m.find()) last = m.group(1);
+        return last;
+    }
+
+    private boolean dumpsysNoise(String s) {
+        if (s == null || s.length() == 0) return true;
+        if (s.equals("android") || s.startsWith("com.android.systemui")) return true;
+        if (s.equals("com.android.permissioncontroller")
+                || s.equals("com.google.android.permissioncontroller")
+                || s.equals("com.android.packageinstaller")
+                || s.equals("com.google.android.packageinstaller")
+                || s.equals("com.android.certinstaller")) return true;
+        String l = s.toLowerCase();
+        return l.contains("inputmethod") || l.contains(".ime") || l.endsWith(".input")
+                || l.startsWith("com.baidu.input") || l.startsWith("com.sohu.input")
+                || l.startsWith("com.google.android.inputmethod");
+    }
+
+    /** 有 Shizuku 时，后台用 shell 身份读一次任务栈；dumpsys 不可用时的第二 Shizuku 兜底。 */
     private String shizukuFg() {
         try {
             if (!Shizuku.pingBinder()) return "";
@@ -778,9 +911,10 @@ public class MapService extends AccessibilityService {
     }
 
     /**
-     * 一次前台采集：窗口列表里焦点应用窗口 → 活动应用窗口 → 最上层应用窗口；
-     * 拿不到时再问 rootInActiveWindow → Shizuku 任务栈 → 事件线索 → UsageStats
-     * → 保留上一次结果并继续重试。
+     * 一次前台采集，优先级：
+     * 1) Shizuku dumpsys window（最高可靠性）→
+     * 2) 无障碍窗口列表焦点/活动/最上层 → rootInActiveWindow →
+     * 3) 无障碍事件线索 → Shizuku 任务栈 → UsageStats（最后兜底）。
      * 迟到/已关闭窗口的事件（窗口 ID 对不上当前焦点窗口）不采信。
      */
     private void probeForeground() {
@@ -801,10 +935,20 @@ public class MapService extends AccessibilityService {
         int totalApp = 0, nullRoot = 0;
         boolean sawSelf = false;
 
-        List<AccessibilityWindowInfo> ws = null;
-        try { ws = getWindows(); } catch (Throwable ignored) {}
+        // 1) Shizuku dumpsys window：已授权时作为最高优先级主通道。
+        String sd = shizukuDumpsysFg();
+        if (sd.length() > 0) {
+            if (isHome(sd)) { result = ""; source = "shizuku-dumpsys-home"; }
+            else if (isSelf(sd)) { sawSelf = true; result = ""; source = "shizuku-dumpsys-self"; }
+            else if (!fgNoise(sd)) { result = sd; source = "shizuku-dumpsys"; }
+        }
 
-        if (ws != null && !ws.isEmpty()) {
+        List<AccessibilityWindowInfo> ws = null;
+        if (result == null) {
+            try { ws = getWindows(); } catch (Throwable ignored) {}
+        }
+
+        if (result == null && ws != null && !ws.isEmpty()) {
             List<AccessibilityWindowInfo> apps = new ArrayList<>();
             for (AccessibilityWindowInfo w : ws) {
                 if (w == null) continue;
@@ -993,6 +1137,7 @@ public class MapService extends AccessibilityService {
         if (!userUnlocked()) return;
         resetFgRetry();
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            shizukuDumpsysAt = 0;
             requestForegroundRefresh("windows", FG_DEBOUNCE_MS);
             return;
         }
@@ -1152,7 +1297,16 @@ public class MapService extends AccessibilityService {
     public static void refreshForeground(String why) {
         MapService s = I;
         if (s == null) return;
+        s.shizukuDumpsysAt = 0;
         try { s.requestForegroundRefresh(why, 0); } catch (Throwable ignored) {}
+    }
+
+    /** 页面离开键流（回到游戏）后补一次延迟核对，避免漏掉窗口事件时一直显示键流自己。 */
+    public static void refreshForegroundLater(String why, long delayMs) {
+        MapService s = I;
+        if (s == null) return;
+        s.shizukuDumpsysAt = 0;
+        try { s.requestForegroundRefresh(why, Math.max(0L, delayMs)); } catch (Throwable ignored) {}
     }
 
     public static String fgStatic() {
@@ -1177,6 +1331,7 @@ public class MapService extends AccessibilityService {
 
     @Override protected boolean onKeyEvent(KeyEvent event) {
         if (event == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) noteKeyDevice(event);
         int code = event.getKeyCode();
         int action = event.getAction();
         long now = SystemClock.uptimeMillis();
@@ -1211,6 +1366,17 @@ public class MapService extends AccessibilityService {
             curFg = fg;
             if (comboDown(code, fg)) return true;
             MapItem it = resolve(code, fg);
+            // 旧版本没有记录设备：第一次实际用这个键位时补上当前输入设备，方便列表按设备区分。
+            boolean needDevice = it != null && lastKeyDeviceName != null
+                    && lastKeyDeviceName.length() > 0
+                    && ((it.deviceName == null || it.deviceName.length() == 0)
+                    || (lastKeyDeviceIsMouse && !lastKeyDeviceName.equals(it.deviceName)));
+            if (needDevice) {
+                it.deviceId = lastKeyDeviceId;
+                it.deviceName = lastKeyDeviceName;
+                it.deviceIsMouse = lastKeyDeviceIsMouse;
+                try { Cfg.upsert(this, it); } catch (Throwable ignored) {}
+            }
             MapItem vw = viewItem();
             MapItem wl = wheelItem();
             int d = 0, src = 0;
@@ -2164,11 +2330,16 @@ public class MapService extends AccessibilityService {
 
     /** 接管鼠标时收到鼠标按键：当成一次普通按键走同一套映射。 */
     public void mouseButton(int code, boolean down) {
+        mouseButton(code, down, -1, "鼠标");
+    }
+
+    public void mouseButton(int code, boolean down, int deviceId, String deviceName) {
         if (code == 0) return;
         if (down) {
             lastMouseCode = code;
             lastMouseAt = SystemClock.uptimeMillis();
             mousePressCount++;
+            noteMouseDevice(deviceId, deviceName);
         }
         try {
             onKeyEvent(new KeyEvent(down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, code));

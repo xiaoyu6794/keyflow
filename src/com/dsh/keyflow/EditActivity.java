@@ -117,6 +117,8 @@ public class EditActivity extends ZoomActivity {
         root.addView(topBar());
 
         ScrollView sc = new ScrollView(this);
+        sc.setClipChildren(true);
+        sc.setClipToPadding(true);
         LinearLayout content = Ui.col(this);
         int sp = Ui.sidePad(this);
         content.setPadding(sp, Ui.dp(this, 4), sp, Ui.dp(this, 24));
@@ -167,6 +169,8 @@ public class EditActivity extends ZoomActivity {
     private View topBar() {
         LinearLayout bar = Ui.row(this);
         bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+        bar.setBackground(Ui.bg(this));
+        bar.setElevation(Ui.dp(this, 2));
         Ico back = new Ico(this, Ico.BACK);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
         back.setLayoutParams(blp);
@@ -634,14 +638,11 @@ public class EditActivity extends ZoomActivity {
             MapItem m = keys.get(i);
             names[i + 1] = m.title() + "   " + (m.positioned() ? m.x + ", " + m.y : "未定位");
         }
-        new AlertDialog.Builder(this)
-                .setTitle("「" + dirName(d) + "」用哪个键")
-                .setItems(names, new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface dlg, int which) {
-                        assignDir(d, which == 0 ? null : keys.get(which - 1));
-                    }
-                })
-                .show();
+        KfDialog.items(this, false, "「" + dirName(d) + "」用哪个键", names, new KfDialog.OnItem() {
+            @Override public void onItem(int which) {
+                assignDir(d, which == 0 ? null : keys.get(which - 1));
+            }
+        }, "取消");
     }
 
     private void assignDir(int d, MapItem key) {
@@ -1202,6 +1203,9 @@ public class EditActivity extends ZoomActivity {
             @Override public void onKeys(int[] keys, int combo, int md, int th) {
                 if (keys == null || keys.length == 0) return;
                 item.keyCode = keys[0];
+                item.deviceId = MapService.lastKeyDeviceId;
+                item.deviceName = MapService.lastKeyDeviceName;
+                item.deviceIsMouse = MapService.lastKeyDeviceIsMouse;
                 mode = md;
                 item.trigHold = th;
                 if (keys.length >= 2) {
@@ -1318,17 +1322,14 @@ public class EditActivity extends ZoomActivity {
     }
 
     private void askDelete() {
-        new AlertDialog.Builder(this)
-                .setTitle("删除「" + item.title() + "」？")
-                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
+        KfDialog.message(this, false, "删除「" + item.title() + "」？", null,
+                "删除", new KfDialog.Action() {
+                    @Override public void run() {
                         Cfg.remove(EditActivity.this, item.id);
                         if (MapService.I != null) MapService.I.reload();
                         finish();
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                }, "取消", null);
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -1587,6 +1588,7 @@ public class EditActivity extends ZoomActivity {
 
         @Override public boolean dispatchKeyEvent(KeyEvent e) {
             if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                MapService.noteKeyDevice(e);
                 int code = e.getKeyCode();
                 if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
                     dismiss();

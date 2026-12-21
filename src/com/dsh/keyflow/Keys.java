@@ -17,6 +17,11 @@ public final class Keys {
         return code <= M_LEFT && code >= M_FORWARD;
     }
 
+    public static boolean isGamepad(int code) {
+        return (code >= KeyEvent.KEYCODE_BUTTON_A && code <= KeyEvent.KEYCODE_BUTTON_MODE)
+                || (code >= KeyEvent.KEYCODE_BUTTON_1 && code <= KeyEvent.KEYCODE_BUTTON_16);
+    }
+
     /** 从指针事件里认出鼠标按键（点上面那个输入框就行）；认不出返回 0。 */
     public static int codeOfEvent(android.view.MotionEvent e) {
         if (e == null) return 0;

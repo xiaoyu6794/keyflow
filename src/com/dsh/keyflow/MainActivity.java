@@ -11,6 +11,7 @@ import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
 import android.content.Context;
 import android.content.Intent;
+import android.content.ComponentName;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
@@ -21,6 +22,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -71,6 +73,8 @@ public class MainActivity extends Activity {
     private volatile int flowSeq = 0;
     private String activeFlow = "";
     private Dialog actDialog;
+    private Dialog keepDialog;
+    private Dialog checklistDialog;
 
     private final Shizuku.OnRequestPermissionResultListener shizukuPermissionListener =
             new Shizuku.OnRequestPermissionResultListener() {
@@ -168,6 +172,18 @@ public class MainActivity extends Activity {
                     : "无障碍服务没开启，键位不会生效");
         }
         render();
+        MapService.refreshForeground("resume");
+        Life.applyHideRecents(this);
+        if (keepDialog != null && keepDialog.isShowing()) {
+            keepDialog.dismiss();
+            keepDialog = null;
+            showKeepAliveGuide();
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !notifOn()
+                && !Cfg.sp(this).getBoolean("notif_asked", false)) {
+            Cfg.setBool(this, "notif_asked", true);
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+        }
         if (awaitingUsage) {
             awaitingUsage = false;
             MapService.refreshForeground("usage-access");
@@ -636,12 +652,11 @@ public class MainActivity extends Activity {
         });
         card.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("删除「" + (pkg.length() == 0 ? "全部应用" : appLabel(pkg)) + "」的所有键位？")
-                        .setMessage("只删这个应用下的键位，其他应用不受影响。")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                KfDialog.message(MainActivity.this, false,
+                        "删除「" + (pkg.length() == 0 ? "全部应用" : appLabel(pkg)) + "」的所有键位？",
+                        "只删这个应用下的键位，其他应用不受影响。",
+                        "删除", new KfDialog.Action() {
+                            @Override public void run() {
                                 List<MapItem> all = Cfg.items(MainActivity.this);
                                 for (int i = all.size() - 1; i >= 0; i--) {
                                     if (Cfg.inPkg(all.get(i), pkg)) all.remove(i);
@@ -651,8 +666,7 @@ public class MainActivity extends Activity {
                                 if (MapService.I != null) MapService.I.reload();
                                 render();
                             }
-                        })
-                        .show();
+                        }, "取消", null);
                 return true;
             }
         });
@@ -1730,17 +1744,15 @@ public class MainActivity extends Activity {
     }
 
     private void askDelete(final MapItem m) {
-        new AlertDialog.Builder(this)
-                .setTitle("删除「" + m.title() + "」？")
-                .setMessage("删除后这个按键就不会再映射了。")
-                .setNegativeButton("取消", null)
-                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
+        KfDialog.message(this, false, "删除「" + m.title() + "」？",
+                "删除后这个按键就不会再映射了。",
+                "删除", new KfDialog.Action() {
+                    @Override public void run() {
                         Cfg.remove(MainActivity.this, m.id);
                         if (MapService.I != null) MapService.I.reload();
                         render();
                     }
-                }).show();
+                }, "取消", null);
     }
 
     // ---------------- 悬浮窗页 ----------------
@@ -2140,18 +2152,10 @@ content.addView(look);
             }
         }));
         more.addView(divider());
-        more.addView(moreRow("前台识别增强",
-                "使用情况访问：" + (FgAccess.usageAccess(this) ? "已开启" : "未开启（可选兜底）"),
+        more.addView(moreRow("后台保活与前台识别",
+                "电池优化 / 使用情况访问 / 无障碍 / 隐藏后台 / 白名单",
                 new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        awaitingUsage = true;
-                        try {
-                            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
-                        } catch (Throwable t) {
-                            awaitingUsage = false;
-                            Notif.toast(MainActivity.this, "打不开使用情况访问设置");
-                        }
-                    }
+                    @Override public void onClick(View v) { showKeepAliveGuide(); }
                 }));
         more.addView(divider());
         more.addView(moreRow("诊断", "键盘高亮、外设、注入结果、触摸测试", new View.OnClickListener() {
@@ -2162,41 +2166,308 @@ content.addView(look);
         content.addView(more);
     }
 
+    private void openUsageAccessSettings() {
+        awaitingUsage = true;
+        try {
+            startActivity(FgAccess.usageSettingsIntent(this));
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            } catch (Throwable t2) {
+                awaitingUsage = false;
+                Notif.toast(this, "打不开使用情况访问设置");
+            }
+        }
+    }
+
+    private boolean batteryIgnoring() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void openBatterySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Throwable t2) {
+                openAppDetailsSettings();
+            }
+        }
+    }
+
+    private void openAppDetailsSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            Notif.toast(this, "打不开应用详情");
+        }
+    }
+
+    private void openAutoStartSettings() {
+        String[][] list = {
+                {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+                {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+                {"com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"},
+                {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"},
+                {"com.meizu.safe", "com.meizu.safe.permission.SmartBackgroundAppActivity"},
+                {"com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"}
+        };
+        for (String[] p : list) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new ComponentName(p[0], p[1]));
+                startActivity(i);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        openAppDetailsSettings();
+    }
+
+    private void showKeepAliveGuide() {
+        if (keepDialog != null && keepDialog.isShowing()) {
+            try { keepDialog.dismiss(); } catch (Throwable ignored) {}
+            keepDialog = null;
+        }
+        LinearLayout card = Ui.col(this);
+        card.setBackground(Ui.round(Ui.CARD, 26, this, Ui.LINE, 1));
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 12));
+        card.addView(Ui.text(this, "后台保活与前台识别", 18, Ui.INK, true));
+        TextView sub = Ui.text(this, "从最近任务删掉键流后，系统可能杀掉悬浮窗服务。\n当前设备：" + Build.MANUFACTURER + " " + Build.MODEL, 10.5f, Ui.FAINT, false);
+        sub.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8));
+        sub.setLineSpacing(Ui.dp(this, 2), 1f);
+        card.addView(sub);
+
+        addKeepSwitchRow(card, "电池优化", batteryIgnoring() ? "已忽略电池优化" : "可能限制后台，打开后设为无限制",
+                batteryIgnoring(), new Runnable() {
+                    @Override public void run() { openBatterySettings(); }
+                });
+        card.addView(divider());
+        addKeepPrefSwitchRow(card, "隐藏后台",
+                "开启后系统后台/最近任务中看不到键流应用",
+                Cfg.sp(this).getBoolean("hide_recents", false), "hide_recents", new Runnable() {
+                    @Override public void run() { Life.applyHideRecents(MainActivity.this); }
+                });
+        card.addView(divider());
+        addKeepSwitchRow(card, "使用情况访问",
+                FgAccess.usageAccess(this) ? "已开启（前台识别兜底）" : "未开启",
+                FgAccess.usageAccess(this), new Runnable() {
+                    @Override public void run() { openUsageAccessSettings(); }
+                });
+        card.addView(divider());
+        addKeepSwitchRow(card, "无障碍服务",
+                a11yOn() ? "已开启（窗口状态变化主通道）" : "未开启，按键映射无法工作",
+                a11yOn(), new Runnable() {
+                    @Override public void run() { Notif.guideA11y(MainActivity.this); }
+                });
+        card.addView(divider());
+        ShizukuActivation.State st = ShizukuActivation.state(this);
+        String shizukuSub;
+        if (st == ShizukuActivation.State.READY) shizukuSub = "已授权（dumpsys window 高优先级可用）";
+        else if (st == ShizukuActivation.State.NO_PERMISSION) shizukuSub = "未授权";
+        else if (st == ShizukuActivation.State.NOT_RUNNING) shizukuSub = "Shizuku 服务未启动";
+        else if (st == ShizukuActivation.State.NOT_INSTALLED) shizukuSub = "未安装（可选）";
+        else shizukuSub = "Shizuku 版本过低";
+        addKeepSwitchRow(card, "Shizuku 授权", shizukuSub,
+                st == ShizukuActivation.State.READY, new Runnable() {
+                    @Override public void run() {
+                        if (keepDialog != null) {
+                            try { keepDialog.dismiss(); } catch (Throwable ignored) {}
+                            keepDialog = null;
+                        }
+                        showActivationDialog();
+                    }
+                });
+        card.addView(divider());
+
+        addKeepLinkRow(card, "自启动 / 后台弹出 / 最近任务",
+                "系统不提供读取接口；点这里去厂商设置手动允许，并锁定最近任务", new Runnable() {
+                    @Override public void run() { openAutoStartSettings(); }
+                });
+        card.addView(divider());
+        addKeepLinkRow(card, "应用详情", "最近任务白名单、自启动等系统设置入口", new Runnable() {
+            @Override public void run() { openAppDetailsSettings(); }
+        });
+        card.addView(divider());
+        addKeepLinkRow(card, "查看排查清单", "悬浮窗服务、权限、ROM 白名单排查步骤", new Runnable() {
+            @Override public void run() { showKeepAliveChecklist(); }
+        });
+
+        TextView close = Ui.text(this, "关闭", 13, Ui.ACCENT, true);
+        close.setGravity(Gravity.END);
+        close.setPadding(0, Ui.dp(this, 12), 0, 0);
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (keepDialog != null) keepDialog.dismiss();
+            }
+        });
+        card.addView(close);
+
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(card);
+        d.setContentView(sv);
+        d.setCanceledOnTouchOutside(true);
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface dialog) {
+                if (keepDialog == d) keepDialog = null;
+            }
+        });
+        d.show();
+        styleKeepDialog(d);
+        keepDialog = d;
+    }
+
+    private void styleKeepDialog(Dialog d) {
+        try {
+            Window w = d.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                int max = Ui.dp(this, 430);
+                int width = Math.min(max, getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 28));
+                w.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+                w.setDimAmount(0.45f);
+                w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void addKeepSwitchRow(LinearLayout card, String title, String sub, boolean checked,
+                                  final Runnable open) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, title, 13.5f, Ui.INK, true));
+        TextView s = Ui.text(this, sub, 10, Ui.FAINT, false);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        s.setLineSpacing(Ui.dp(this, 2), 1f);
+        col.addView(s);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        final Switch sw = new Switch(this);
+        Ui.tintSwitch(sw);
+        sw.setChecked(checked);
+        // 开关只反映系统里的真实状态；点击整行去系统设置，未改变系统设置时返回仍是原状态。
+        sw.setClickable(false);
+        sw.setFocusable(false);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (open != null) open.run(); }
+        });
+        row.addView(sw, new LinearLayout.LayoutParams(-2, -2));
+        card.addView(row);
+    }
+
+    private void addKeepPrefSwitchRow(LinearLayout card, String title, String sub,
+                                      boolean checked, final String prefKey, final Runnable onChange) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, title, 13.5f, Ui.INK, true));
+        TextView s = Ui.text(this, sub, 10, Ui.FAINT, false);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        s.setLineSpacing(Ui.dp(this, 2), 1f);
+        col.addView(s);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        final Switch sw = new Switch(this);
+        Ui.tintSwitch(sw);
+        sw.setChecked(checked);
+        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                Cfg.setBool(MainActivity.this, prefKey, on);
+                if (onChange != null) onChange.run();
+            }
+        });
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sw.setChecked(!sw.isChecked()); }
+        });
+        row.addView(sw, new LinearLayout.LayoutParams(-2, -2));
+        card.addView(row);
+    }
+
+    private void addKeepLinkRow(LinearLayout card, String title, String sub, final Runnable open) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, title, 13.5f, Ui.INK, true));
+        TextView s = Ui.text(this, sub, 10, Ui.FAINT, false);
+        s.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(s);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6),
+                new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (open != null) open.run(); }
+        });
+        card.addView(row);
+    }
+
+    private void showKeepAliveChecklist() {
+        String msg = "1. 确认悬浮窗服务存活：\n"
+                + "   设置 → 应用 → 键流 → 运行中，或 adb shell dumpsys activity services | grep com.dsh.keyflow\n\n"
+                + "2. 设置 → 更多 → 后台保活与前台识别：确认使用情况访问仍已开启（部分 ROM 杀进程后会回收）。\n\n"
+                + "3. Android 13+ 允许通知：常驻通知被禁用时前台服务更容易被系统回收。\n\n"
+                + "4. 国产 ROM 白名单：自启动、电池优化无限制、后台弹出界面、悬浮窗、最近任务锁定/清理白名单。\n\n"
+                + "5. 仍识别不到：在游戏里打开一次悬浮窗，或重新打开键流；仍不行可导出诊断。";
+        LinearLayout card = Ui.col(this);
+        card.setBackground(Ui.round(Ui.CARD, 26, this, Ui.LINE, 1));
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 12));
+        card.addView(Ui.text(this, "保活排查清单", 18, Ui.INK, true));
+        TextView tv = Ui.text(this, msg, 11.5f, Ui.SUB, false);
+        tv.setLineSpacing(Ui.dp(this, 2), 1f);
+        tv.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        card.addView(tv);
+        TextView ok = Ui.button(this, "知道了", true, 44);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (checklistDialog != null) checklistDialog.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
+        blp.topMargin = Ui.dp(this, 6);
+        card.addView(ok, blp);
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(card);
+        d.setContentView(sv);
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface dialog) {
+                if (checklistDialog == d) checklistDialog = null;
+            }
+        });
+        d.show();
+        styleKeepDialog(d);
+        checklistDialog = d;
+    }
+
     /** 先列出 GitHub 上的历代版本号，点某个版本再看那一版的更新公告。 */
     private void showChangelog() {
-        final AlertDialog loading = new AlertDialog.Builder(this)
-                .setTitle("更新日志")
-                .setMessage("正在从 GitHub 取版本列表…")
-                .setNegativeButton("取消", null)
-                .create();
-        loading.show();
+        final Dialog loading = KfDialog.message(this, false, "更新日志",
+                "正在从 GitHub 取版本列表…", null, null, "取消", null);
         Updater.releases(this, new Updater.ListCb() {
             @Override public void onResult(final java.util.List<Updater.Release> list) {
                 try { loading.dismiss(); } catch (Throwable ignored) {}
                 if (list == null || list.isEmpty()) {
-                    new AlertDialog.Builder(MainActivity.this)
-                            .setTitle("取不到版本列表")
-                            .setMessage("网络或 GitHub 不通，可以先去 Releases 页看。")
-                            .setPositiveButton("去 GitHub", new android.content.DialogInterface.OnClickListener() {
-                                @Override public void onClick(android.content.DialogInterface d, int w) {
-                                    Updater.openReleasesPage(MainActivity.this);
-                                }
-                            })
-                            .setNegativeButton("关闭", null)
-                            .show();
+                    KfDialog.message(MainActivity.this, false, "取不到版本列表",
+                            "网络或 GitHub 不通，可以先去 Releases 页看。",
+                            "去 GitHub", new KfDialog.Action() {
+                                @Override public void run() { Updater.openReleasesPage(MainActivity.this); }
+                            }, "关闭", null);
                     return;
                 }
                 String[] items = new String[list.size()];
                 for (int i = 0; i < list.size(); i++) items[i] = list.get(i).tag;
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("更新日志")
-                        .setItems(items, new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface d, int which) {
-                                showReleaseNote(list.get(which));
-                            }
-                        })
-                        .setNegativeButton("关闭", null)
-                        .show();
+                KfDialog.items(MainActivity.this, false, "更新日志", items, new KfDialog.OnItem() {
+                    @Override public void onItem(int which) { showReleaseNote(list.get(which)); }
+                }, "关闭");
             }
         });
     }
@@ -2204,21 +2475,10 @@ content.addView(look);
     private void showReleaseNote(final Updater.Release r) {
         String body = r.body == null ? "" : r.body.trim();
         if (body.length() == 0) body = "这一版没有写更新说明。";
-        TextView t = Ui.text(this, body, 12, Ui.SUB, false);
-        t.setLineSpacing(Ui.dp(this, 3), 1f);
-        t.setPadding(Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 8));
-        android.widget.ScrollView scv = new android.widget.ScrollView(this);
-        scv.addView(t);
-        new AlertDialog.Builder(this)
-                .setTitle(r.tag)
-                .setView(scv)
-                .setPositiveButton("在 GitHub 打开", new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        Updater.openUrl(MainActivity.this, r.url);
-                    }
-                })
-                .setNegativeButton("关闭", null)
-                .show();
+        KfDialog.message(this, false, r.tag, body,
+                "在 GitHub 打开", new KfDialog.Action() {
+                    @Override public void run() { Updater.openUrl(MainActivity.this, r.url); }
+                }, "关闭", null);
     }
 
     private void captureReset() {

@@ -100,6 +100,26 @@ public final class ShizukuActivation {
         }
     }
 
+    /** 用 Shizuku 的 shell 身份执行一条只读命令，超时则销毁子进程。 */
+    public static String runShell(String script, long timeoutMs) throws Exception {
+        Process p = newProcess(new String[]{"sh", "-c", script});
+        boolean done = false;
+        try {
+            if (timeoutMs > 0) {
+                done = p.waitFor(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (!done) return "";
+            } else {
+                p.waitFor();
+                done = true;
+            }
+            return read(p.getInputStream());
+        } finally {
+            if (!done) {
+                try { p.destroy(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
     private static String read(InputStream in) {
         if (in == null) return "";
         try {

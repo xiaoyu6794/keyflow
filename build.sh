@@ -2,7 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ANDROID_JAR="${ANDROID_JAR:-$HOME/sdk/android-33.jar}"
+if [ -z "${ANDROID_JAR:-}" ]; then
+  for j in "$HOME/sdk/android-34.jar" "/opt/aplat/android-34.jar" "$HOME/sdk/android-33.jar"; do
+    if [ -f "$j" ]; then ANDROID_JAR="$j"; break; fi
+  done
+  : "${ANDROID_JAR:=$HOME/sdk/android-33.jar}"
+fi
 D8_JAR="${D8_JAR:-$HOME/tools/r8.jar}"
 KEYSTORE="${KEYSTORE:-}"
 KS_ALIAS="${KS_ALIAS:-keyflow}"
@@ -25,7 +30,7 @@ mkdir -p "$OUT/classes"
 
 aapt2 compile --dir res -o "$OUT/res.zip"
 aapt2 link -o "$OUT/unsigned.apk" -I "$ANDROID_JAR" \
-  --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 33 \
+  --manifest AndroidManifest.xml --min-sdk-version 26 --target-sdk-version 34 \
   "$OUT/res.zip"
 
 find src -name '*.java' > "$OUT/sources.txt"

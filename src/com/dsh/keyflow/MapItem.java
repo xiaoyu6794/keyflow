@@ -22,6 +22,11 @@ public class MapItem {
     public int padR = 90;            // 手柄半径（像素）
     public int id;
     public int keyCode = -1;
+    /** 录制这个键位时所用的输入设备（蓝牙键盘/手柄）；旧数据为 -1 / 空。 */
+    public int deviceId = -1;
+    public String deviceName = "";
+    /** 设备标注是否来自鼠标，用于避免把鼠标键位误标成键盘设备。 */
+    public boolean deviceIsMouse = false;
     /** 组合键：录制顺序的多个键。长度 ≥ 2 时这一条由组合触发，keyCode 仍记第一个键。 */
     public int[] comboKeys = null;
     /** 组合触发方式：0 同时按；1 顺序按。 */
@@ -162,6 +167,9 @@ public class MapItem {
             o.put("kind", kind);
             o.put("rad", radius);
             o.put("wrad", wheelRadius);
+            o.put("dev", deviceId);
+            o.put("devn", deviceName == null ? "" : deviceName);
+            o.put("devm", deviceIsMouse);
             o.put("padx", padX);
             o.put("pady", padY);
             o.put("padr", padR);
@@ -214,6 +222,9 @@ public class MapItem {
             m.kind = o.optInt("kind", KIND_KEY);
             m.radius = o.optInt("rad", 120);
             m.wheelRadius = o.optInt("wrad", 0);
+            m.deviceId = o.optInt("dev", -1);
+            m.deviceName = o.optString("devn", "");
+            m.deviceIsMouse = o.optBoolean("devm", false);
             m.padX = o.optInt("padx", -1);
             m.padY = o.optInt("pady", -1);
             m.padR = o.optInt("padr", 90);

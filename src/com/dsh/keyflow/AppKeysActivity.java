@@ -22,7 +22,6 @@ import java.util.List;
 /** 单个应用下的键位列表。 */
 public class AppKeysActivity extends ZoomActivity {
     private static final int REQ_EDIT = 61;
-
     private String pkg = "";
     private LinearLayout listCol;
     private TextView countView;
@@ -144,12 +143,10 @@ public class AppKeysActivity extends ZoomActivity {
         clear.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10));
         clear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new AlertDialog.Builder(AppKeysActivity.this)
-                        .setTitle("清空这个应用的键位？")
-                        .setMessage((pkg.length() == 0 ? "全部应用" : label()) + " 下的键位会全部删除，不可恢复。")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("清空", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) {
+                KfDialog.message(AppKeysActivity.this, false, "清空这个应用的键位？",
+                        (pkg.length() == 0 ? "全部应用" : label()) + " 下的键位会全部删除，不可恢复。",
+                        "清空", new KfDialog.Action() {
+                            @Override public void run() {
                                 List<MapItem> all = Cfg.items(AppKeysActivity.this);
                                 for (int i = all.size() - 1; i >= 0; i--) {
                                     if (Cfg.inPkg(all.get(i), pkg)) all.remove(i);
@@ -160,8 +157,7 @@ public class AppKeysActivity extends ZoomActivity {
                                 fill();
                                 Notif.toast(AppKeysActivity.this, "已清空");
                             }
-                        })
-                        .show();
+                        }, "取消", null);
             }
         });
         bar.addView(clear);
@@ -311,12 +307,7 @@ public class AppKeysActivity extends ZoomActivity {
         head.addView(hint, new LinearLayout.LayoutParams(0, -2, 1));
         card.addView(head);
 
-        LinearLayout chipRow = Ui.row(this);
-        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setClipChildren(true);
-        hs.setClipToPadding(true);
-        LinearLayout chips = Ui.row(this);
+        WrapRow chips = new WrapRow(this);
         chips.setPadding(0, Ui.dp(this, 8), 0, 0);
         final String act = Cfg.activeLayout(this, pkg);
         for (final String name : Cfg.layouts(this, pkg)) {
@@ -340,19 +331,16 @@ public class AppKeysActivity extends ZoomActivity {
             });
             chips.addView(chip, clp);
         }
-        chipRow.addView(hs, new LinearLayout.LayoutParams(0, -2, 1));
         TextView add = Ui.pill(this, "＋ 新方案", 0xFF3F6FE0, 0xFFEAEDFF);
         add.setTextSize(12);
         add.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { newLayout(); }
         });
-        hs.addView(chips, new android.widget.HorizontalScrollView.LayoutParams(-2, -2));
         LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-2, -2);
         addLp.leftMargin = Ui.dp(this, 6);
-        addLp.topMargin = Ui.dp(this, 8);
-        chipRow.addView(add, addLp);
-        card.addView(chipRow);
+        chips.addView(add, addLp);
+        card.addView(chips);
         return card;
     }
 
@@ -380,58 +368,42 @@ public class AppKeysActivity extends ZoomActivity {
             ops.add("重命名");
             ops.add("删除方案");
         }
-        new AlertDialog.Builder(this)
-                .setTitle("「" + name + "」")
-                .setItems(ops.toArray(new String[ops.size()]), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int i) {
+        KfDialog.items(this, false, "「" + name + "」",
+                ops.toArray(new String[ops.size()]), new KfDialog.OnItem() {
+                    @Override public void onItem(int i) {
                         String op = ops.get(i);
                         if (op.equals("复制到新方案")) copyLayout(name);
                         else if (op.equals("重命名")) renameLayout(name);
                         else deleteLayout(name);
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                }, "取消");
     }
 
     private void renameLayout(final String from) {
-        final EditText et = new EditText(this);
-        et.setText(from);
-        et.setSingleLine(true);
-        et.setPadding(Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8));
-        new AlertDialog.Builder(this)
-                .setTitle("重命名方案")
-                .setView(et)
-                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        String to = et.getText().toString().trim();
-                        if (to.length() == 0 || to.equals(from)) return;
-                        if (Cfg.layouts(AppKeysActivity.this, pkg).contains(to)) {
-                            Notif.toast(AppKeysActivity.this, "已经有同名方案");
-                            return;
-                        }
-                        Cfg.renameLayout(AppKeysActivity.this, pkg, from, to);
-                        fill();
-                    }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+        KfDialog.input(this, false, "重命名方案", from, "", "保存", new KfDialog.InputAction() {
+            @Override public void onText(String to) {
+                if (to.length() == 0 || to.equals(from)) return;
+                if (Cfg.layouts(AppKeysActivity.this, pkg).contains(to)) {
+                    Notif.toast(AppKeysActivity.this, "已经有同名方案");
+                    return;
+                }
+                Cfg.renameLayout(AppKeysActivity.this, pkg, from, to);
+                fill();
+            }
+        });
     }
 
     private void deleteLayout(final String name) {
-        new AlertDialog.Builder(this)
-                .setTitle("删除方案「" + name + "」？")
-                .setMessage("这一套里的键位会一起删掉，其他方案不受影响。")
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        KfDialog.message(this, false, "删除方案「" + name + "」？",
+                "这一套里的键位会一起删掉，其他方案不受影响。",
+                "删除", new KfDialog.Action() {
+                    @Override public void run() {
                         int n = Cfg.deleteLayout(AppKeysActivity.this, pkg, name);
                         Cfg.switchLayout(AppKeysActivity.this, pkg, Cfg.activeLayout(AppKeysActivity.this, pkg));
                         fill();
                         Notif.toast(AppKeysActivity.this, "已删除 " + n + " 个键位");
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                }, "取消", null);
     }
 
     private View wheelRow() {
@@ -442,10 +414,13 @@ public class AppKeysActivity extends ZoomActivity {
         lp.bottomMargin = Ui.dp(this, 8);
         card.setLayoutParams(lp);
         LinearLayout row = Ui.row(this);
-        row.addView(Ui.keyBadge(this, "摇", Ui.ACCENT, 42, 14));
+        row.addView(Ui.keyBadge(this, "🕹", 0xFFE5484D, 42, 18));
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
-        col.addView(Ui.text(this, "摇杆", 15, Ui.INK, true));
+        LinearLayout titleRow = Ui.row(this);
+        titleRow.addView(Ui.text(this, "摇杆", 15, Ui.INK, true));
+        addDeviceTag(titleRow, w);
+        col.addView(titleRow);
         LinearLayout subRow = Ui.row(this);
         subRow.setPadding(0, Ui.dp(this, 3), 0, 0);
         if (w == null) {
@@ -631,6 +606,10 @@ public class AppKeysActivity extends ZoomActivity {
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
         TextView t = Ui.text(this, m.title(), 15, Ui.INK, true);
+        LinearLayout titleRow = Ui.row(this);
+        titleRow.addView(t);
+        addDeviceTag(titleRow, m);
+        col.addView(titleRow);
         LinearLayout subRow = Ui.row(this);
         subRow.setPadding(0, Ui.dp(this, 3), 0, 0);
         if (m.isSwipe()) {
@@ -645,7 +624,6 @@ public class AppKeysActivity extends ZoomActivity {
         TextView s = Ui.text(this, "  " + dirTag + where, 10, m.positioned() ? Ui.SUB : Ui.AMBER, false);
         s.setSingleLine(true);
         subRow.addView(s);
-        col.addView(t);
         col.addView(subRow);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         Ico arrow = new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6);
@@ -666,19 +644,23 @@ public class AppKeysActivity extends ZoomActivity {
         return card;
     }
 
+    private void addDeviceTag(LinearLayout row, MapItem m) {
+        if (m.kind == MapItem.KIND_KEY || m.kind == MapItem.KIND_WHEEL
+                || m.kind == MapItem.KIND_JOY) {
+            DeviceLabel.add(row, this, m);
+        }
+    }
+
     private void askActions(final MapItem m) {
         final String[] ops = m.isSwipe()
                 ? new String[]{"改回普通按键", "删除"}
                 : new String[]{"设为滑动按键", "删除"};
-        new AlertDialog.Builder(this)
-                .setTitle("「" + m.title() + "」")
-                .setItems(ops, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int i) {
-                        if (i == 0) toggleSwipe(m);
-                        else askDelete(m);
-                    }
-                })
-                .show();
+        KfDialog.items(this, false, "「" + m.title() + "」", ops, new KfDialog.OnItem() {
+            @Override public void onItem(int i) {
+                if (i == 0) toggleSwipe(m);
+                else askDelete(m);
+            }
+        }, "取消");
     }
 
     private void toggleSwipe(MapItem m) {
@@ -697,17 +679,14 @@ public class AppKeysActivity extends ZoomActivity {
     }
 
     private void askDelete(final MapItem m) {
-        new AlertDialog.Builder(this)
-                .setTitle("删除「" + m.title() + "」？")
-                .setMessage("只删除这个键位，不影响其他应用。")
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        KfDialog.message(this, false, "删除「" + m.title() + "」？",
+                "只删除这个键位，不影响其他应用。",
+                "删除", new KfDialog.Action() {
+                    @Override public void run() {
                         Cfg.remove(AppKeysActivity.this, m.id);
                         fill();
                     }
-                })
-                .setNegativeButton("取消", null)
-                .show();
+                }, "取消", null);
     }
 
 }

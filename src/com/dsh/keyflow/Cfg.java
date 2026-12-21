@@ -248,6 +248,37 @@ public final class Cfg {
         return created;
     }
 
+    /** 摇杆移动后，把它对应的四个方向键位置同步到圆心上下左右。 */
+    public static void syncWheelDirPositions(Context c, MapItem wheel) {
+        if (c == null || wheel == null || wheel.kind != MapItem.KIND_WHEEL) return;
+        List<MapItem> all = items(c);
+        int R = wheel.wheelRadiusPx();
+        String wl = (wheel.layout == null || wheel.layout.length() == 0) ? DEFAULT_LAYOUT : wheel.layout;
+        String ws = normPkgs(wheel.pkgs);
+        boolean changed = false;
+        for (MapItem d : all) {
+            if (d.kind != MapItem.KIND_KEY || d.dir <= 0) continue;
+            int code = wheel.dirKey(d.dir);
+            if (code < 0 || d.keyCode != code) continue;
+            String dl = (d.layout == null || d.layout.length() == 0) ? DEFAULT_LAYOUT : d.layout;
+            if (!wl.equals(dl) || !ws.equals(normPkgs(d.pkgs))) continue;
+            int x = wheel.x + wheel.ox - d.ox;
+            int y = wheel.y + wheel.oy - d.oy;
+            if (d.dir == 1) y -= R;
+            else if (d.dir == 2) y += R;
+            else if (d.dir == 3) x -= R;
+            else x += R;
+            if (d.x != x || d.y != y || d.screenW != wheel.screenW || d.screenH != wheel.screenH) {
+                d.x = x;
+                d.y = y;
+                d.screenW = wheel.screenW;
+                d.screenH = wheel.screenH;
+                changed = true;
+            }
+        }
+        if (changed) saveItems(c, all);
+    }
+
     public static void remove(Context c, int id) {
         List<MapItem> list = items(c);
         MapItem gone = null;
