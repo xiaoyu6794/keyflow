@@ -58,15 +58,39 @@ public final class LayoutCode {
             JSONObject root = new JSONObject();
             root.put("v", 1);
             root.put("n", lay);
-            DisplayMetrics dm = c.getResources().getDisplayMetrics();
-            root.put("w", Math.max(1, dm.widthPixels));
-            root.put("h", Math.max(1, dm.heightPixels));
-            JSONArray arr = new JSONArray();
+            List<MapItem> selected = new ArrayList<>();
             for (MapItem m : Cfg.items(c)) {
                 String ml = (m.layout == null || m.layout.length() == 0) ? Cfg.DEFAULT_LAYOUT : m.layout;
                 if (!Cfg.inPkg(m, pkg) || !lay.equals(ml)) continue;
-                arr.put(itemToJson(m));
+                selected.add(m);
             }
+            int baseW = 0, baseH = 0;
+            for (MapItem m : selected) {
+                if (m.positioned() && m.screenW > 0 && m.screenH > 0) {
+                    baseW = m.screenW;
+                    baseH = m.screenH;
+                    break;
+                }
+            }
+            if (baseW <= 0 || baseH <= 0) {
+                DisplayMetrics dm = c.getResources().getDisplayMetrics();
+                baseW = Math.max(1, dm.widthPixels);
+                baseH = Math.max(1, dm.heightPixels);
+                int maxX = 0, maxY = 0;
+                for (MapItem m : selected) {
+                    if (m.x >= 0) maxX = Math.max(maxX, m.x);
+                    if (m.y >= 0) maxY = Math.max(maxY, m.y);
+                }
+                if (maxX > baseW && baseW < baseH) {
+                    int t = baseW; baseW = baseH; baseH = t;
+                } else if (maxY > baseH && baseH < baseW) {
+                    int t = baseW; baseW = baseH; baseH = t;
+                }
+            }
+            root.put("w", Math.max(1, baseW));
+            root.put("h", Math.max(1, baseH));
+            JSONArray arr = new JSONArray();
+            for (MapItem m : selected) arr.put(itemToJson(m));
             root.put("i", arr);
             byte[] data = root.toString().getBytes("UTF-8");
             byte[] gz = gzip(data);
@@ -168,8 +192,20 @@ public final class LayoutCode {
             DisplayMetrics dm = c.getResources().getDisplayMetrics();
             int cw = Math.max(1, dm.widthPixels);
             int ch = Math.max(1, dm.heightPixels);
-            float scaleX = cw / (float) code.width;
-            float scaleY = ch / (float) code.height;
+            int baseW = code.width;
+            int baseH = code.height;
+            int maxX = 0;
+            for (MapItem m : code.items) if (m.x >= 0) maxX = Math.max(maxX, m.x);
+            // 兼容旧版从竖屏应用页生成、实为横屏坐标的键位码。
+            if (baseW < baseH && maxX > baseW) {
+                int t = baseW; baseW = baseH; baseH = t;
+            }
+            // 以码里的横竖方向为准，取当前屏幕同方向的宽高。
+            if ((cw > ch) != (baseW > baseH)) {
+                int t = cw; cw = ch; ch = t;
+            }
+            float scaleX = cw / (float) baseW;
+            float scaleY = ch / (float) baseH;
             float scaleR = Math.min(scaleX, scaleY);
             for (MapItem src : code.items) {
                 MapItem m = src;

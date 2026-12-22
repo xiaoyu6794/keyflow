@@ -710,6 +710,7 @@ public class AppKeysActivity extends ZoomActivity {
     }
 
     private void addDeviceTag(LinearLayout row, MapItem m) {
+        if (m == null) return;
         if (m.kind == MapItem.KIND_KEY || m.kind == MapItem.KIND_WHEEL
                 || m.kind == MapItem.KIND_JOY) {
             DeviceLabel.add(row, this, m);
