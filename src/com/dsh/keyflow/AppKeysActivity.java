@@ -364,6 +364,8 @@ public class AppKeysActivity extends ZoomActivity {
         final boolean def = Cfg.DEFAULT_LAYOUT.equals(name);
         final ArrayList<String> ops = new ArrayList<>();
         ops.add("复制到新方案");
+        ops.add("生成键位码");
+        ops.add("导入键位码");
         if (!def) {
             ops.add("重命名");
             ops.add("删除方案");
@@ -373,10 +375,73 @@ public class AppKeysActivity extends ZoomActivity {
                     @Override public void onItem(int i) {
                         String op = ops.get(i);
                         if (op.equals("复制到新方案")) copyLayout(name);
+                        else if (op.equals("生成键位码")) showLayoutCode(name);
+                        else if (op.equals("导入键位码")) importLayoutCode();
                         else if (op.equals("重命名")) renameLayout(name);
                         else deleteLayout(name);
                     }
                 }, "取消");
+    }
+
+    private void showLayoutCode(final String name) {
+        try {
+            final String code = LayoutCode.encode(this, pkg, name);
+            LayoutCode.copyToClipboard(this, code);
+            Notif.toast(this, "键位码已复制");
+            KfDialog.message(this, false, "键位码 · " + name, code,
+                    "再复制一次", new KfDialog.Action() {
+                        @Override public void run() {
+                            LayoutCode.copyToClipboard(AppKeysActivity.this, code);
+                            Notif.toast(AppKeysActivity.this, "键位码已复制");
+                        }
+                    }, "关闭", null);
+        } catch (LayoutCode.CodeException e) {
+            KfDialog.message(this, false, "生成失败", e.getMessage(), "知道了", null, null, null);
+        } catch (Throwable t) {
+            KfDialog.message(this, false, "生成失败", "生成键位码失败，请重试", "知道了", null, null, null);
+        }
+    }
+
+    private void importLayoutCode() {
+        KfDialog.codeInput(this, false, "导入键位码",
+                "粘贴 KF1- 开头的键位码", "导入", new KfDialog.InputAction() {
+                    @Override public void onText(String text) {
+                        try {
+                            final LayoutCode.Layout decoded = LayoutCode.decode(text);
+                            if (Cfg.layouts(AppKeysActivity.this, pkg).contains(decoded.name)) {
+                                KfDialog.items(AppKeysActivity.this, false,
+                                        "方案「" + decoded.name + "」已存在",
+                                        new String[]{"覆盖现有方案", "另存为新方案"},
+                                        new KfDialog.OnItem() {
+                                            @Override public void onItem(int which) {
+                                                applyImportedCode(decoded, which == 0);
+                                            }
+                                        }, "取消");
+                            } else {
+                                applyImportedCode(decoded, false);
+                            }
+                        } catch (LayoutCode.CodeException e) {
+                            KfDialog.message(AppKeysActivity.this, false, "导入失败",
+                                    e.getMessage(), "知道了", null, null, null);
+                        } catch (Throwable t) {
+                            KfDialog.message(AppKeysActivity.this, false, "导入失败",
+                                    "导入键位码失败，请重试", "知道了", null, null, null);
+                        }
+                    }
+                });
+    }
+
+    private void applyImportedCode(final LayoutCode.Layout decoded, final boolean overwrite) {
+        try {
+            LayoutCode.ImportResult r = LayoutCode.apply(this, pkg, decoded, overwrite);
+            fill();
+            Notif.toast(this, (r.overwrote ? "已覆盖方案「" : "已导入方案「") + r.layout
+                    + "」，共 " + r.count + " 个键位");
+        } catch (LayoutCode.CodeException e) {
+            KfDialog.message(this, false, "导入失败", e.getMessage(), "知道了", null, null, null);
+        } catch (Throwable t) {
+            KfDialog.message(this, false, "导入失败", "导入键位码失败，请重试", "知道了", null, null, null);
+        }
     }
 
     private void renameLayout(final String from) {

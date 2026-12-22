@@ -108,16 +108,33 @@ public final class KfDialog {
     public static Dialog input(Context c, boolean overlay, String title, String initial,
                                String hint, String positive, final Action cancelAction,
                                final InputAction cb) {
+        return input(c, overlay, title, initial, hint, positive, cancelAction, cb, false);
+    }
+
+    public static Dialog codeInput(Context c, boolean overlay, String title, String hint,
+                                   String positive, final InputAction cb) {
+        return input(c, overlay, title, "", hint, positive, null, cb, true);
+    }
+
+    private static Dialog input(Context c, boolean overlay, String title, String initial,
+                                String hint, String positive, final Action cancelAction,
+                                final InputAction cb, boolean multiline) {
         final Dialog d = new Dialog(c);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout card = card(c, title);
         final EditText et = new EditText(c);
-        et.setSingleLine(true);
+        et.setSingleLine(!multiline);
         if (initial != null) et.setText(initial);
         if (hint != null) et.setHint(hint);
         et.setTextColor(Ui.INK);
         et.setHintTextColor(Ui.FAINT);
-        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setInputType(InputType.TYPE_CLASS_TEXT
+                | (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
+        if (multiline) {
+            et.setMinLines(4);
+            et.setMaxLines(8);
+            et.setGravity(android.view.Gravity.TOP | android.view.Gravity.START);
+        }
         et.setBackground(Ui.round(Ui.LAV, 14, c, 0, 0));
         et.setPadding(Ui.dp(c, 14), Ui.dp(c, 12), Ui.dp(c, 14), Ui.dp(c, 12));
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);

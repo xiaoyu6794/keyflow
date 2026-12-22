@@ -4,7 +4,7 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84.svg)]()
-[![Version](https://img.shields.io/badge/version-2.5.2-orange.svg)]()
+[![Version](https://img.shields.io/badge/version-2.5.3-orange.svg)]()
 
 <img src="docs/icon.png" width="96" align="right" alt="KeyFlow icon">
 
@@ -12,6 +12,14 @@ Android 无障碍按键映射：把键盘按键变成屏幕上的真实触摸。
 核心目标只有一个：**按住就是按住，松开就是松开**。
 
 English overview: [README.en.md](README.en.md)
+
+## v2.5.3 更新（versionCode 206）
+
+- 新增「键位码」：每套方案长按菜单可生成/导入 `KF1-…` 键位码，复制到剪贴板并弹窗显示。
+- 键位码包含方案名、键位列表、摇杆参数和创建屏幕宽高；导入时按当前屏幕等比缩放坐标，带校验位和版本/格式/空码/校验失败提示。
+- 同名方案导入时可选择「覆盖现有方案」或「另存为新方案」。
+- 每次键位/方案修改自动写入内部存储 `last_backup.json`，设置页「更多」新增「从备份恢复」。
+- 版本 2.5.3（versionCode 206）。
 
 ## v2.5.2 更新（versionCode 205）
 

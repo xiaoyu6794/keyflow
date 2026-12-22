@@ -156,6 +156,7 @@ public final class Cfg {
         JSONArray a = new JSONArray();
         for (MapItem m : items) a.put(m.toJson());
         sp(c).edit().putString("items", a.toString()).apply();
+        Backup.save(c);
     }
 
     public static MapItem find(List<MapItem> list, int id) {
@@ -345,6 +346,7 @@ public final class Cfg {
             b.append(s);
         }
         sp(c).edit().putString(KNOWN, b.toString()).apply();
+        Backup.save(c);
     }
 
     public static void removeKnown(Context c, String pkg) {
@@ -357,6 +359,7 @@ public final class Cfg {
             b.append(s);
         }
         sp(c).edit().putString(KNOWN, b.toString()).apply();
+        Backup.save(c);
     }
 
     /** 认前台用：这个包名算不算「已配置」——登记过，或者已经有键位。 */
@@ -393,6 +396,7 @@ public final class Cfg {
         JSONArray a = new JSONArray();
         for (String s : ls) if (s != null && s.length() > 0 && !DEFAULT_LAYOUT.equals(s)) a.put(s);
         sp(c).edit().putString(lk(pkg), a.toString()).apply();
+        Backup.save(c);
     }
 
     public static String activeLayout(Context c, String pkg) {
@@ -404,6 +408,7 @@ public final class Cfg {
 
     public static void setActiveLayout(Context c, String pkg, String name) {
         sp(c).edit().putString(lak(pkg), name == null || name.length() == 0 ? DEFAULT_LAYOUT : name).apply();
+        Backup.save(c);
     }
 
     public static void addLayout(Context c, String pkg, String name) {

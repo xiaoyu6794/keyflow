@@ -2152,6 +2152,10 @@ content.addView(look);
             }
         }));
         more.addView(divider());
+        more.addView(moreRow("从备份恢复", "自动备份 last_backup.json（键位与方案）", new View.OnClickListener() {
+            @Override public void onClick(View v) { restoreBackup(); }
+        }));
+        more.addView(divider());
         more.addView(moreRow("后台保活与前台识别",
                 "电池优化 / 使用情况访问 / 无障碍 / 隐藏后台 / 白名单",
                 new View.OnClickListener() {
@@ -2178,6 +2182,34 @@ content.addView(look);
                 Notif.toast(this, "打不开使用情况访问设置");
             }
         }
+    }
+
+    private void restoreBackup() {
+        Backup.Info info = Backup.info(this);
+        if (info == null) {
+            Notif.toast(this, "还没有可用备份，修改键位后会自动生成");
+            return;
+        }
+        String time = info.time > 0
+                ? new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                .format(new java.util.Date(info.time))
+                : "未知";
+        KfDialog.message(this, false, "从备份恢复？",
+                "将用 last_backup.json 恢复全部键位与方案（覆盖当前数据）。\n备份时间：" + time
+                        + "\n键位数量：" + info.count,
+                "恢复", new KfDialog.Action() {
+                    @Override public void run() {
+                        try {
+                            int n = Backup.restore(MainActivity.this);
+                            render();
+                            Notif.toast(MainActivity.this, "已恢复 " + n + " 个键位");
+                        } catch (Throwable e) {
+                            KfDialog.message(MainActivity.this, false, "恢复失败",
+                                    e.getMessage() == null ? "备份文件无法读取" : e.getMessage(),
+                                    "知道了", null, null, null);
+                        }
+                    }
+                }, "取消", null);
     }
 
     private boolean batteryIgnoring() {

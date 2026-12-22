@@ -10,7 +10,7 @@ if [ -z "${ANDROID_JAR:-}" ]; then
 fi
 D8_JAR="${D8_JAR:-$HOME/tools/r8.jar}"
 KEYSTORE="${KEYSTORE:-}"
-KS_ALIAS="${KS_ALIAS:-keyflow}"
+KS_ALIAS="${KS_ALIAS:-kf}"
 KS_PASS="${KS_PASS:-}"
 KEY_PASS="${KEY_PASS:-$KS_PASS}"
 OUT="${OUT:-build}"
