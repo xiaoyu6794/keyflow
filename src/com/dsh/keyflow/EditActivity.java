@@ -642,7 +642,7 @@ public class EditActivity extends ZoomActivity {
             @Override public void onItem(int which) {
                 assignDir(d, which == 0 ? null : keys.get(which - 1));
             }
-        }, "取消");
+        }, "取消", 0.6f);
     }
 
     private void assignDir(int d, MapItem key) {

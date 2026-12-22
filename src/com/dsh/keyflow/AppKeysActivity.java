@@ -204,6 +204,7 @@ public class AppKeysActivity extends ZoomActivity {
                     + " · " + Cfg.activeLayout(this, pkg));
         }
         listCol.addView(layoutBar());
+        listCol.addView(codeCard());
         listCol.addView(viewCard());
 
         listCol.addView(Ui.section(this, "键位 " + (shown == 0 ? "" : "· " + shown)));
@@ -364,8 +365,6 @@ public class AppKeysActivity extends ZoomActivity {
         final boolean def = Cfg.DEFAULT_LAYOUT.equals(name);
         final ArrayList<String> ops = new ArrayList<>();
         ops.add("复制到新方案");
-        ops.add("生成键位码");
-        ops.add("导入键位码");
         if (!def) {
             ops.add("重命名");
             ops.add("删除方案");
@@ -375,12 +374,44 @@ public class AppKeysActivity extends ZoomActivity {
                     @Override public void onItem(int i) {
                         String op = ops.get(i);
                         if (op.equals("复制到新方案")) copyLayout(name);
-                        else if (op.equals("生成键位码")) showLayoutCode(name);
-                        else if (op.equals("导入键位码")) importLayoutCode();
                         else if (op.equals("重命名")) renameLayout(name);
                         else deleteLayout(name);
                     }
                 }, "取消");
+    }
+
+    private View codeCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 10);
+        card.setLayoutParams(lp);
+        LinearLayout row = Ui.row(this);
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, "键位码", 15, Ui.INK, true));
+        TextView sub = Ui.text(this, "备份 / 跨设备迁移当前方案", 10, Ui.FAINT, false);
+        sub.setPadding(0, Ui.dp(this, 2), 0, 0);
+        col.addView(sub);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(row);
+        LinearLayout opts = Ui.row(this);
+        opts.setPadding(0, Ui.dp(this, 10), 0, 0);
+        TextView gen = Ui.button(this, "生成键位码", false, 42);
+        gen.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showLayoutCode(Cfg.activeLayout(AppKeysActivity.this, pkg));
+            }
+        });
+        TextView imp = Ui.button(this, "导入键位码", true, 42);
+        imp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { importLayoutCode(); }
+        });
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1);
+        ilp.leftMargin = Ui.dp(this, 8);
+        opts.addView(gen, glp);
+        opts.addView(imp, ilp);
+        card.addView(opts);
+        return card;
     }
 
     private void showLayoutCode(final String name) {
@@ -394,7 +425,7 @@ public class AppKeysActivity extends ZoomActivity {
                             LayoutCode.copyToClipboard(AppKeysActivity.this, code);
                             Notif.toast(AppKeysActivity.this, "键位码已复制");
                         }
-                    }, "关闭", null);
+                    }, "关闭", null, 0.5f);
         } catch (LayoutCode.CodeException e) {
             KfDialog.message(this, false, "生成失败", e.getMessage(), "知道了", null, null, null);
         } catch (Throwable t) {
@@ -408,18 +439,7 @@ public class AppKeysActivity extends ZoomActivity {
                     @Override public void onText(String text) {
                         try {
                             final LayoutCode.Layout decoded = LayoutCode.decode(text);
-                            if (Cfg.layouts(AppKeysActivity.this, pkg).contains(decoded.name)) {
-                                KfDialog.items(AppKeysActivity.this, false,
-                                        "方案「" + decoded.name + "」已存在",
-                                        new String[]{"覆盖现有方案", "另存为新方案"},
-                                        new KfDialog.OnItem() {
-                                            @Override public void onItem(int which) {
-                                                applyImportedCode(decoded, which == 0);
-                                            }
-                                        }, "取消");
-                            } else {
-                                applyImportedCode(decoded, false);
-                            }
+                            applyImportedCode(decoded);
                         } catch (LayoutCode.CodeException e) {
                             KfDialog.message(AppKeysActivity.this, false, "导入失败",
                                     e.getMessage(), "知道了", null, null, null);
@@ -431,12 +451,11 @@ public class AppKeysActivity extends ZoomActivity {
                 });
     }
 
-    private void applyImportedCode(final LayoutCode.Layout decoded, final boolean overwrite) {
+    private void applyImportedCode(final LayoutCode.Layout decoded) {
         try {
-            LayoutCode.ImportResult r = LayoutCode.apply(this, pkg, decoded, overwrite);
+            LayoutCode.ImportResult r = LayoutCode.apply(this, pkg, decoded);
             fill();
-            Notif.toast(this, (r.overwrote ? "已覆盖方案「" : "已导入方案「") + r.layout
-                    + "」，共 " + r.count + " 个键位");
+            Notif.toast(this, "已导入方案「" + r.layout + "」，共 " + r.count + " 个键位");
         } catch (LayoutCode.CodeException e) {
             KfDialog.message(this, false, "导入失败", e.getMessage(), "知道了", null, null, null);
         } catch (Throwable t) {

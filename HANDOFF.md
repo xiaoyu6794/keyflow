@@ -1,7 +1,7 @@
 # 键流 KeyFlow 交接文档
 
 > 生成时间：2026-12-20（Asia/Shanghai）
-> 当前版本：2.5.3 / versionCode 207（本地构建，替换 2.5.3）
+> 当前版本：2.5.3 / versionCode 208（本地构建，替换 2.5.3）
 > 代码：/root/proj/keyflow（纯 Java + View，无 Gradle/Kotlin/Compose）
 > 远端：https://github.com/xiaoyu6794/keyflow
 
@@ -34,8 +34,8 @@
 - 已发布 Release：v1.1~v1.5、v2.0、v2.1、v2.2、v2.3、v2.4（tag 2ff6f46）、v2.4.2（tag e19dd40，versionCode 100）、v2.4.3（versionCode 159，2026-12-08）、v2.4.4（versionCode 188，2026-12-19）、v2.4.5（versionCode 194，2026-12-20 替换包）、v2.4.6（versionCode 195，2026-12-20，悬浮窗/重启前台识别修复）、v2.4.7（versionCode 196，2026-12-20，前台识别窗口焦点优先）。
 - 上一本地包：v2.4.8（versionCode 197，2026-12-20，设置重排 / 蓝牙设备 / 批量修改键位 / 摇杆编辑）。
 - 当前本地包：v2.4.9（versionCode 198，2026-12-20，批量键位操作条 / 删除重映 / 面板精简 / 应用页摇杆）。
-- 当前本地包：v2.5.3（versionCode 207，2026-12-22，键位码 / 自动备份 / 备份恢复 / 闪退与坐标偏移修复）。
-- versionCode 101~191 只在本地，未单独发布；2.5.2 已发布到 GitHub（versionCode 205），下一版建议 2.5.4 / versionCode 207。
+- 当前本地包：v2.5.3（versionCode 208，2026-12-22，键位码卡片 / 导入方案名自动 / 弹窗限高 / 卡片选项缩放 / 坐标修复）。
+- versionCode 101~191 只在本地，未单独发布；2.5.2 已发布到 GitHub（versionCode 205），下一版建议 2.5.4 / versionCode 209。
 - 发布流程：git tag -a vX.Y.Z -m "键流 vX.Y.Z" → git -c http.version=HTTP/1.1 push origin main 与 tag → git archive 出源码包 → gh release create vX.Y.Z dist/keyflow-X.Y.Z.apk dist/keyflow-vX.Y.Z-source.zip --title "键流 vX.Y.Z" --notes-file。
 - Release 附件命名：keyflow-X.Y.Z.apk、keyflow-vX.Y.Z-source.zip（git archive --format=zip --prefix=keyflow-vX.Y.Z/ vX.Y.Z）。
 

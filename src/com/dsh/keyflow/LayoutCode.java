@@ -3,8 +3,10 @@ package com.dsh.keyflow;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.graphics.Point;
 import android.util.Base64;
 import android.util.DisplayMetrics;
+import android.view.WindowManager;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -65,6 +67,11 @@ public final class LayoutCode {
                 selected.add(m);
             }
             int baseW = 0, baseH = 0;
+            int maxX = 0, maxY = 0;
+            for (MapItem m : selected) {
+                if (m.x >= 0) maxX = Math.max(maxX, m.x);
+                if (m.y >= 0) maxY = Math.max(maxY, m.y);
+            }
             for (MapItem m : selected) {
                 if (m.positioned() && m.screenW > 0 && m.screenH > 0) {
                     baseW = m.screenW;
@@ -73,19 +80,15 @@ public final class LayoutCode {
                 }
             }
             if (baseW <= 0 || baseH <= 0) {
-                DisplayMetrics dm = c.getResources().getDisplayMetrics();
-                baseW = Math.max(1, dm.widthPixels);
-                baseH = Math.max(1, dm.heightPixels);
-                int maxX = 0, maxY = 0;
-                for (MapItem m : selected) {
-                    if (m.x >= 0) maxX = Math.max(maxX, m.x);
-                    if (m.y >= 0) maxY = Math.max(maxY, m.y);
-                }
-                if (maxX > baseW && baseW < baseH) {
-                    int t = baseW; baseW = baseH; baseH = t;
-                } else if (maxY > baseH && baseH < baseW) {
-                    int t = baseW; baseW = baseH; baseH = t;
-                }
+                int[] sz = displaySize(c);
+                baseW = sz[0];
+                baseH = sz[1];
+            }
+            // 旧数据可能把竖屏宽高记在横屏坐标上：发现越界就交换基准方向。
+            if (baseW < baseH && maxX > baseW) {
+                int t = baseW; baseW = baseH; baseH = t;
+            } else if (baseH < baseW && maxY > baseH) {
+                int t = baseW; baseW = baseH; baseH = t;
             }
             root.put("w", Math.max(1, baseW));
             root.put("h", Math.max(1, baseH));
@@ -166,38 +169,30 @@ public final class LayoutCode {
         }
     }
 
-    public static ImportResult apply(Context c, String pkg, Layout code, boolean overwrite) throws CodeException {
+    public static ImportResult apply(Context c, String pkg, Layout code) throws CodeException {
         if (code == null) throw new CodeException("键位码为空");
         try {
             String scope = pkg == null ? "" : pkg;
-            String target = code.name;
-            boolean collision = Cfg.layouts(c, scope).contains(target);
-            if (collision && !overwrite) target = Cfg.nextLayoutName(c, scope);
+            // 方案名不随键位码走，和「新方案」一样自动取下一个名字。
+            String target = Cfg.nextLayoutName(c, scope);
             Cfg.addLayout(c, scope, target);
 
             List<MapItem> all = Cfg.items(c);
-            boolean removed = false;
-            if (overwrite) {
-                for (int i = all.size() - 1; i >= 0; i--) {
-                    MapItem m = all.get(i);
-                    String ml = (m.layout == null || m.layout.length() == 0) ? Cfg.DEFAULT_LAYOUT : m.layout;
-                    if (!target.equals(ml) || !Cfg.inPkg(m, scope)) continue;
-                    String remain = removePkg(m.pkgs, scope);
-                    if (remain.length() == 0) all.remove(i);
-                    else m.pkgs = remain;
-                    removed = true;
-                }
-            }
             int nextId = Cfg.nextId(c);
-            DisplayMetrics dm = c.getResources().getDisplayMetrics();
-            int cw = Math.max(1, dm.widthPixels);
-            int ch = Math.max(1, dm.heightPixels);
+            int[] sz = displaySize(c);
+            int cw = sz[0];
+            int ch = sz[1];
             int baseW = code.width;
             int baseH = code.height;
-            int maxX = 0;
-            for (MapItem m : code.items) if (m.x >= 0) maxX = Math.max(maxX, m.x);
+            int maxX = 0, maxY = 0;
+            for (MapItem m : code.items) {
+                if (m.x >= 0) maxX = Math.max(maxX, m.x);
+                if (m.y >= 0) maxY = Math.max(maxY, m.y);
+            }
             // 兼容旧版从竖屏应用页生成、实为横屏坐标的键位码。
             if (baseW < baseH && maxX > baseW) {
+                int t = baseW; baseW = baseH; baseH = t;
+            } else if (baseH < baseW && maxY > baseH) {
                 int t = baseW; baseW = baseH; baseH = t;
             }
             // 以码里的横竖方向为准，取当前屏幕同方向的宽高。
@@ -214,24 +209,24 @@ public final class LayoutCode {
                 m.pkgs = scope;
                 m.screenW = cw;
                 m.screenH = ch;
-                scaleItem(m, cw, ch, scaleX, scaleY, scaleR);
+                scaleItem(m, scaleX, scaleY, scaleR);
                 all.add(m);
             }
             Cfg.saveItems(c, all);
             Cfg.switchLayout(c, scope, target);
-            return new ImportResult(target, code.items.size(), overwrite && collision);
+            return new ImportResult(target, code.items.size(), false);
         } catch (Throwable t) {
             throw new CodeException("导入键位码失败，请重试");
         }
     }
 
-    private static void scaleItem(MapItem m, int cw, int ch, float sx, float sy, float sr) {
-        m.x = scaleCoord(m.x, sx, cw);
-        m.y = scaleCoord(m.y, sy, ch);
-        m.sx = scaleCoord(m.sx, sx, cw);
-        m.sy = scaleCoord(m.sy, sy, ch);
-        m.padX = scaleCoord(m.padX, sx, cw);
-        m.padY = scaleCoord(m.padY, sy, ch);
+    private static void scaleItem(MapItem m, float sx, float sy, float sr) {
+        m.x = scaleCoord(m.x, sx);
+        m.y = scaleCoord(m.y, sy);
+        m.sx = scaleCoord(m.sx, sx);
+        m.sy = scaleCoord(m.sy, sy);
+        m.padX = scaleCoord(m.padX, sx);
+        m.padY = scaleCoord(m.padY, sy);
         m.ox = Math.round(m.ox * sx);
         m.oy = Math.round(m.oy * sy);
         if (m.radius > 0) m.radius = Math.max(1, Math.round(m.radius * sr));
@@ -245,9 +240,26 @@ public final class LayoutCode {
         if (m.jitter > 0) m.jitter = Math.max(1, Math.round(m.jitter * sr));
     }
 
-    private static int scaleCoord(int v, float scale, int max) {
+    private static int scaleCoord(int v, float scale) {
         if (v < 0) return v;
-        return Math.max(0, Math.min(max, Math.round(v * scale)));
+        return Math.max(0, Math.round(v * scale));
+    }
+
+    private static int[] displaySize(Context c) {
+        int w = 0, h = 0;
+        try {
+            WindowManager wm = (WindowManager) c.getSystemService(Context.WINDOW_SERVICE);
+            Point p = new Point();
+            wm.getDefaultDisplay().getRealSize(p);
+            w = p.x;
+            h = p.y;
+        } catch (Throwable ignored) {}
+        if (w <= 0 || h <= 0) {
+            DisplayMetrics dm = c.getResources().getDisplayMetrics();
+            w = dm.widthPixels;
+            h = dm.heightPixels;
+        }
+        return new int[]{Math.max(1, w), Math.max(1, h)};
     }
 
     private static String removePkg(String pkgs, String pkg) {

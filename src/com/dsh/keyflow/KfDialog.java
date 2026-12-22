@@ -24,6 +24,12 @@ public final class KfDialog {
     public static Dialog message(Context c, boolean overlay, String title, String msg,
                                  String positive, final Action posAction,
                                  String negative, final Action negAction) {
+        return message(c, overlay, title, msg, positive, posAction, negative, negAction, 0f);
+    }
+
+    public static Dialog message(Context c, boolean overlay, String title, String msg,
+                                 String positive, final Action posAction,
+                                 String negative, final Action negAction, float hRatio) {
         final Dialog d = new Dialog(c);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout card = card(c, title);
@@ -60,12 +66,17 @@ public final class KfDialog {
         }
         if (btns.getChildCount() > 0) card.addView(btns);
         d.setContentView(scroll(c, card));
-        show(c, d, overlay);
+        show(c, d, overlay, hRatio);
         return d;
     }
 
     public static Dialog items(Context c, boolean overlay, String title, String[] items,
                                final OnItem cb, String cancel) {
+        return items(c, overlay, title, items, cb, cancel, 0f);
+    }
+
+    public static Dialog items(Context c, boolean overlay, String title, String[] items,
+                               final OnItem cb, String cancel, float hRatio) {
         final Dialog d = new Dialog(c);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout card = card(c, title);
@@ -96,7 +107,7 @@ public final class KfDialog {
             card.addView(close);
         }
         d.setContentView(scroll(c, card));
-        show(c, d, overlay);
+        show(c, d, overlay, hRatio);
         return d;
     }
 
@@ -163,7 +174,7 @@ public final class KfDialog {
         btns.addView(pos, plp);
         card.addView(btns);
         d.setContentView(scroll(c, card));
-        show(c, d, overlay);
+        show(c, d, overlay, 0f);
         return d;
     }
 
@@ -179,11 +190,14 @@ public final class KfDialog {
 
     private static ScrollView scroll(Context c, LinearLayout card) {
         ScrollView sv = new ScrollView(c);
+        sv.setBackground(card.getBackground());
+        sv.setClipToOutline(true);
+        card.setBackground(null);
         sv.addView(card);
         return sv;
     }
 
-    private static void show(Context c, Dialog d, boolean overlay) {
+    private static void show(Context c, Dialog d, boolean overlay, float hRatio) {
         Window w = d.getWindow();
         if (w != null && overlay) {
             try { w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY); } catch (Throwable ignored) {}
@@ -196,7 +210,13 @@ public final class KfDialog {
                 w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                 int max = Ui.dp(c, 430);
                 int width = Math.min(max, c.getResources().getDisplayMetrics().widthPixels - Ui.dp(c, 28));
-                w.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+                int height = WindowManager.LayoutParams.WRAP_CONTENT;
+                if (hRatio > 0f) {
+                    int screenH = c.getResources().getDisplayMetrics().heightPixels;
+                    height = Math.max(Ui.dp(c, 160), Math.round(screenH * hRatio));
+                    w.setGravity(android.view.Gravity.CENTER);
+                }
+                w.setLayout(width, height);
                 w.setDimAmount(0.45f);
                 w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             }

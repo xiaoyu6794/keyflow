@@ -2346,6 +2346,9 @@ content.addView(look);
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView sv = new ScrollView(this);
+        sv.setBackground(card.getBackground());
+        sv.setClipToOutline(true);
+        card.setBackground(null);
         sv.addView(card);
         d.setContentView(sv);
         d.setCanceledOnTouchOutside(true);
@@ -2355,18 +2358,24 @@ content.addView(look);
             }
         });
         d.show();
-        styleKeepDialog(d);
+        styleKeepDialog(d, 0.75f);
         keepDialog = d;
     }
 
-    private void styleKeepDialog(Dialog d) {
+    private void styleKeepDialog(Dialog d, float hRatio) {
         try {
             Window w = d.getWindow();
             if (w != null) {
                 w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
                 int max = Ui.dp(this, 430);
                 int width = Math.min(max, getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 28));
-                w.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+                int height = WindowManager.LayoutParams.WRAP_CONTENT;
+                if (hRatio > 0f) {
+                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                    height = Math.max(Ui.dp(this, 160), Math.round(screenH * hRatio));
+                    w.setGravity(Gravity.CENTER);
+                }
+                w.setLayout(width, height);
                 w.setDimAmount(0.45f);
                 w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             }
@@ -2468,6 +2477,9 @@ content.addView(look);
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView sv = new ScrollView(this);
+        sv.setBackground(card.getBackground());
+        sv.setClipToOutline(true);
+        card.setBackground(null);
         sv.addView(card);
         d.setContentView(sv);
         d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
@@ -2476,7 +2488,7 @@ content.addView(look);
             }
         });
         d.show();
-        styleKeepDialog(d);
+        styleKeepDialog(d, 0.7f);
         checklistDialog = d;
     }
 
@@ -2499,7 +2511,7 @@ content.addView(look);
                 for (int i = 0; i < list.size(); i++) items[i] = list.get(i).tag;
                 KfDialog.items(MainActivity.this, false, "更新日志", items, new KfDialog.OnItem() {
                     @Override public void onItem(int which) { showReleaseNote(list.get(which)); }
-                }, "关闭");
+                }, "关闭", 0.5f);
             }
         });
     }
@@ -2510,7 +2522,7 @@ content.addView(look);
         KfDialog.message(this, false, r.tag, body,
                 "在 GitHub 打开", new KfDialog.Action() {
                     @Override public void run() { Updater.openUrl(MainActivity.this, r.url); }
-                }, "关闭", null);
+                }, "关闭", null, 0.6f);
     }
 
     private void captureReset() {

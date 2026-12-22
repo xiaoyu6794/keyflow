@@ -206,6 +206,6 @@ public final class Updater {
         KfDialog.message(a, false, "发现新版本 " + info.tag, msg,
                 "去更新", new KfDialog.Action() {
                     @Override public void run() { openUrl(a, url); }
-                }, "以后再说", null);
+                }, "以后再说", null, 0.6f);
     }
 }
