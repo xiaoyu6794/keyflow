@@ -65,7 +65,7 @@ public final class KfDialog {
             btns.addView(pos, lp);
         }
         if (btns.getChildCount() > 0) card.addView(btns);
-        d.setContentView(scroll(c, card));
+        d.setContentView(scroll(c, card, hRatio));
         show(c, d, overlay, hRatio);
         return d;
     }
@@ -106,7 +106,7 @@ public final class KfDialog {
             });
             card.addView(close);
         }
-        d.setContentView(scroll(c, card));
+        d.setContentView(scroll(c, card, hRatio));
         show(c, d, overlay, hRatio);
         return d;
     }
@@ -173,7 +173,7 @@ public final class KfDialog {
         plp.leftMargin = Ui.dp(c, 8);
         btns.addView(pos, plp);
         card.addView(btns);
-        d.setContentView(scroll(c, card));
+        d.setContentView(scroll(c, card, 0f));
         show(c, d, overlay, 0f);
         return d;
     }
@@ -188,8 +188,12 @@ public final class KfDialog {
         return card;
     }
 
-    private static ScrollView scroll(Context c, LinearLayout card) {
-        ScrollView sv = new ScrollView(c);
+    private static ScrollView scroll(Context c, LinearLayout card, float hRatio) {
+        LimitScrollView sv = new LimitScrollView(c);
+        if (hRatio > 0f) {
+            int screenH = c.getResources().getDisplayMetrics().heightPixels;
+            sv.maxHeight = Math.max(Ui.dp(c, 160), Math.round(screenH * hRatio));
+        }
         sv.setBackground(card.getBackground());
         sv.setClipToOutline(true);
         card.setBackground(null);
@@ -212,8 +216,6 @@ public final class KfDialog {
                 int width = Math.min(max, c.getResources().getDisplayMetrics().widthPixels - Ui.dp(c, 28));
                 int height = WindowManager.LayoutParams.WRAP_CONTENT;
                 if (hRatio > 0f) {
-                    int screenH = c.getResources().getDisplayMetrics().heightPixels;
-                    height = Math.max(Ui.dp(c, 160), Math.round(screenH * hRatio));
                     w.setGravity(android.view.Gravity.CENTER);
                 }
                 w.setLayout(width, height);

@@ -66,30 +66,29 @@ public final class LayoutCode {
                 if (!Cfg.inPkg(m, pkg) || !lay.equals(ml)) continue;
                 selected.add(m);
             }
-            int baseW = 0, baseH = 0;
             int maxX = 0, maxY = 0;
             for (MapItem m : selected) {
                 if (m.x >= 0) maxX = Math.max(maxX, m.x);
                 if (m.y >= 0) maxY = Math.max(maxY, m.y);
             }
+            // 基准用“导出时当前设备的真实屏幕尺寸”，只按键位实际方向选横/竖；
+            // 旧数据里的 item.screenW/H 可能是历史残留，不能拿来当分辨率基准。
+            int[] sz = displaySize(c);
+            int longDim = Math.max(sz[0], sz[1]);
+            int shortDim = Math.min(sz[0], sz[1]);
+            boolean landscape = false;
+            boolean orientKnown = false;
             for (MapItem m : selected) {
-                if (m.positioned() && m.screenW > 0 && m.screenH > 0) {
-                    baseW = m.screenW;
-                    baseH = m.screenH;
-                    break;
-                }
+                if (!m.positioned() || m.screenW <= 0 || m.screenH <= 0) continue;
+                landscape = m.screenW > m.screenH;
+                orientKnown = true;
+                break;
             }
-            if (baseW <= 0 || baseH <= 0) {
-                int[] sz = displaySize(c);
-                baseW = sz[0];
-                baseH = sz[1];
-            }
-            // 旧数据可能把竖屏宽高记在横屏坐标上：发现越界就交换基准方向。
-            if (baseW < baseH && maxX > baseW) {
-                int t = baseW; baseW = baseH; baseH = t;
-            } else if (baseH < baseW && maxY > baseH) {
-                int t = baseW; baseW = baseH; baseH = t;
-            }
+            if (!orientKnown) landscape = sz[0] > sz[1];
+            if (maxX > shortDim && maxY <= shortDim) landscape = true;
+            else if (maxY > shortDim && maxX <= shortDim) landscape = false;
+            int baseW = landscape ? longDim : shortDim;
+            int baseH = landscape ? shortDim : longDim;
             root.put("w", Math.max(1, baseW));
             root.put("h", Math.max(1, baseH));
             JSONArray arr = new JSONArray();
@@ -173,11 +172,20 @@ public final class LayoutCode {
         if (code == null) throw new CodeException("键位码为空");
         try {
             String scope = pkg == null ? "" : pkg;
-            // 方案名不随键位码走，和「新方案」一样自动取下一个名字。
-            String target = Cfg.nextLayoutName(c, scope);
+            // 键位码整张卡片对应当前选中的方案：导入到当前方案，而不是新建方案。
+            String target = Cfg.activeLayout(c, scope);
             Cfg.addLayout(c, scope, target);
 
             List<MapItem> all = Cfg.items(c);
+            for (int i = all.size() - 1; i >= 0; i--) {
+                MapItem m = all.get(i);
+                String ml = (m.layout == null || m.layout.length() == 0)
+                        ? Cfg.DEFAULT_LAYOUT : m.layout;
+                if (!target.equals(ml) || !Cfg.inPkg(m, scope)) continue;
+                String remain = removePkg(m.pkgs, scope);
+                if (remain.length() == 0) all.remove(i);
+                else m.pkgs = remain;
+            }
             int nextId = Cfg.nextId(c);
             int[] sz = displaySize(c);
             int cw = sz[0];

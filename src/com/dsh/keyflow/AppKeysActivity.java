@@ -189,6 +189,7 @@ public class AppKeysActivity extends ZoomActivity {
 
     private void fill() {
         if (listCol == null) return;
+        SchemeSnapshot.ensure(this, pkg, Cfg.activeLayout(this, pkg));
         listCol.removeAllViews();
         List<MapItem> items = new ArrayList<>();
         for (MapItem m : Cfg.items(this)) {
@@ -392,16 +393,22 @@ public class AppKeysActivity extends ZoomActivity {
         sub.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(sub);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView reset = Ui.pill(this, "重置", 0xFFE5484D, 0xFFFDECEC);
+        reset.setTextSize(11);
+        reset.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmResetLayout(); }
+        });
+        row.addView(reset);
         card.addView(row);
         LinearLayout opts = Ui.row(this);
         opts.setPadding(0, Ui.dp(this, 10), 0, 0);
-        TextView gen = Ui.button(this, "生成键位码", false, 42);
+        TextView gen = greyButton("生成键位码");
         gen.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showLayoutCode(Cfg.activeLayout(AppKeysActivity.this, pkg));
             }
         });
-        TextView imp = Ui.button(this, "导入键位码", true, 42);
+        TextView imp = greyButton("导入键位码");
         imp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { importLayoutCode(); }
         });
@@ -412,6 +419,35 @@ public class AppKeysActivity extends ZoomActivity {
         opts.addView(imp, ilp);
         card.addView(opts);
         return card;
+    }
+
+    private TextView greyButton(String label) {
+        int fg = Ui.dark ? 0xFFC7C7D2 : 0xFF55555F;
+        int bg = Ui.dark ? 0xFF2C2C34 : 0xFFE7E7EE;
+        TextView b = Ui.text(this, label, 14.5f, fg, true);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(Ui.ripple(this, Ui.round(bg, 15, this, 0, 0)));
+        b.setLayoutParams(new LinearLayout.LayoutParams(-1, Ui.dp(this, 42)));
+        b.setClickable(true);
+        return b;
+    }
+
+    private void confirmResetLayout() {
+        final String lay = Cfg.activeLayout(this, pkg);
+        if (!SchemeSnapshot.has(this, pkg, lay)) {
+            Notif.toast(this, "这个方案还没有可重置的初始键位");
+            return;
+        }
+        KfDialog.message(this, false, "重置方案「" + lay + "」？",
+                "将把该方案键位恢复为第一次的键位，当前键位会被覆盖。",
+                "重置", new KfDialog.Action() {
+                    @Override public void run() {
+                        int n = SchemeSnapshot.reset(AppKeysActivity.this, pkg, lay);
+                        if (n < 0) { Notif.toast(AppKeysActivity.this, "没有可用的初始键位"); return; }
+                        fill();
+                        Notif.toast(AppKeysActivity.this, "已重置为第一次键位，共 " + n + " 个");
+                    }
+                }, "取消", null);
     }
 
     private void showLayoutCode(final String name) {
@@ -453,9 +489,11 @@ public class AppKeysActivity extends ZoomActivity {
 
     private void applyImportedCode(final LayoutCode.Layout decoded) {
         try {
+            String target = Cfg.activeLayout(this, pkg);
+            SchemeSnapshot.ensure(this, pkg, target);
             LayoutCode.ImportResult r = LayoutCode.apply(this, pkg, decoded);
             fill();
-            Notif.toast(this, "已导入方案「" + r.layout + "」，共 " + r.count + " 个键位");
+            Notif.toast(this, "已导入到方案「" + r.layout + "」，共 " + r.count + " 个键位");
         } catch (LayoutCode.CodeException e) {
             KfDialog.message(this, false, "导入失败", e.getMessage(), "知道了", null, null, null);
         } catch (Throwable t) {

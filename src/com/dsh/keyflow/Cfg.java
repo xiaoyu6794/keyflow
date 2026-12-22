@@ -432,6 +432,7 @@ public final class Cfg {
         for (MapItem m : all) if (from.equals(m.layout) && inPkg(m, pkg)) m.layout = to;
         saveItems(c, all);
         if (from.equals(activeLayout(c, pkg))) setActiveLayout(c, pkg, to);
+        SchemeSnapshot.rename(c, pkg, from, to);
     }
 
     /** 删除布局：这个应用里属于它的键位一起删掉（多应用共用的键位只摘掉当前应用）。 */
@@ -459,6 +460,7 @@ public final class Cfg {
         }
         saveItems(c, all);
         if (name.equals(activeLayout(c, pkg))) setActiveLayout(c, pkg, DEFAULT_LAYOUT);
+        SchemeSnapshot.forget(c, pkg, name);
         return removed;
     }
 
