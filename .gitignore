@@ -1,0 +1,11 @@
+build/
+out/
+res.zip
+*.apk
+*.idsig
+*.jks
+*.keystore
+local.properties
+.DS_Store
+__pycache__/
+dist/

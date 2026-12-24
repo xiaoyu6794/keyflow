@@ -1,0 +1,420 @@
+package com.keyflow;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+
+/** 统一的视觉：淡紫底、白卡片、粗黑标题。 */
+public final class Ui {
+    public static int BG = 0xFFEDEBF6;
+    public static int CARD = 0xFFFFFFFF;
+    public static int INK = 0xFF17171C;
+    public static int SUB = 0xFF6E6E7A;
+    public static int FAINT = 0xFF8A8A98;
+    public static int LINE = 0xFFE2DFF0;
+    public static int ACCENT = 0xFF518BFF;
+    public static int LAV = 0xFFF0EEFA;
+    public static int GREEN = 0xFF1DB954;
+    public static int GREEN_BG = 0xFFE7F8ED;
+    public static int AMBER = 0xFFD98A00;
+    public static int AMBER_BG = 0xFFFFF3DC;
+    public static int RED = 0xFFE5484D;
+    public static int RED_BG = 0xFFFDECEC;
+    public static boolean dark = false;
+
+    /** 在建界面之前调用，按设置切亮/暗。 */
+    public static void applyTheme(Context c) {
+        dark = Cfg.dark(c);
+        int accent = Cfg.accent(c);
+        // 暗色下把自定义色提亮一点，和默认蓝变浅蓝同一个思路
+        ACCENT = accent == 0
+                ? (dark ? 0xFF7CA8FF : 0xFF518BFF)
+                : (dark ? lighten(accent, 0.25f) : accent);
+        if (dark) {
+            BG = 0xFF0E0E11;
+            CARD = 0xFF1A1A1F;
+            INK = 0xFFF3F3F8;
+            SUB = 0xFF9D9DAC;
+            FAINT = 0xFF76768A;
+            LINE = 0xFF2B2B33;
+            LAV = 0xFF23232B;
+            GREEN = 0xFF34C759;
+            GREEN_BG = 0xFF12301D;
+            AMBER = 0xFFE3A63C;
+            AMBER_BG = 0xFF2E2617;
+            RED = 0xFFFF5A5F;
+            RED_BG = 0xFF2E1719;
+        } else {
+            BG = 0xFFEDEBF6;
+            CARD = 0xFFFFFFFF;
+            INK = 0xFF17171C;
+            SUB = 0xFF6E6E7A;
+            FAINT = 0xFF8A8A98;
+            LINE = 0xFFE2DFF0;
+            LAV = 0xFFF0EEFA;
+            GREEN = 0xFF1DB954;
+            GREEN_BG = 0xFFE7F8ED;
+            AMBER = 0xFFD98A00;
+            AMBER_BG = 0xFFFFF3DC;
+            RED = 0xFFE5484D;
+            RED_BG = 0xFFFDECEC;
+        }
+    }
+
+    private Ui() {}
+
+    public static int dp(Context c, float v) {
+        return Math.round(v * c.getResources().getDisplayMetrics().density);
+    }
+
+    /** 平板/横屏时把内容收在中间，别拉成一条超宽的行。 */
+    public static int sidePad(Context c) {
+        int sw = c.getResources().getDisplayMetrics().widthPixels;
+        int max = dp(c, wide(c) ? 900 : 640);
+        return Math.max(dp(c, 20), (sw - max) / 2);
+    }
+
+    /** 宽屏（平板横屏）走两栏。 */
+    public static boolean wide(Context c) {
+        return c.getResources().getConfiguration().screenWidthDp >= 840;
+    }
+
+    /** 全应用统一的页面滚动容器：一律不显示滚动条。 */
+    public static ScrollView scroll(Context c) {
+        ScrollView sv = new ScrollView(c);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setHorizontalScrollBarEnabled(false);
+        sv.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        return sv;
+    }
+
+    public static GradientDrawable round(int color, float radiusDp, Context c, int strokeColor, float strokeDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(c, radiusDp));
+        if (strokeColor != 0) g.setStroke(Math.max(1, dp(c, strokeDp)), strokeColor);
+        return g;
+    }
+
+    /** 虚线描边胶囊：次要信息用，视觉上比实心 pill 弱一档。 */
+    public static GradientDrawable dashed(int color, float radiusDp, Context c, int strokeColor, float strokeDp) {
+        GradientDrawable g = round(color, radiusDp, c, 0, 0);
+        if (strokeColor != 0) {
+            g.setStroke(Math.max(1, dp(c, strokeDp)), strokeColor, dp(c, 2.4f), dp(c, 2f));
+        }
+        return g;
+    }
+
+    public static RippleDrawable ripple(Context c, GradientDrawable bg) {
+        return new RippleDrawable(ColorStateList.valueOf(0x22518BFF), bg, null);
+    }
+
+    public static TextView text(Context c, String s, float sp, int color, boolean bold) {
+        TextView t = new TextView(c);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    public static LinearLayout col(Context c) {
+        LinearLayout v = new LinearLayout(c);
+        v.setOrientation(LinearLayout.VERTICAL);
+        // 卡片按下 / 回弹时会临时超出自己的格子；clipToPadding 默认会把子视图裁到
+        // 内边距以内，而页面正好用内边距当左右留白 —— 卡片一放大两侧就被切掉。
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
+        return v;
+    }
+
+    public static LinearLayout row(Context c) {
+        LinearLayout v = new LinearLayout(c);
+        v.setOrientation(LinearLayout.HORIZONTAL);
+        v.setGravity(Gravity.CENTER_VERTICAL);
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
+        return v;
+    }
+
+    /** 液态玻璃：上浅下深的半透明白 + 细高光边。 */
+    /** 页面背景：淡紫渐变，卡片半透明叠在上面才有"玻璃"的感觉。 */
+    public static GradientDrawable bg(Context c) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0xFF16161B, 0xFF0C0C10, 0xFF121216}
+                        : new int[]{0xFFF7F5FE, 0xFFE7E4F5, 0xFFF1EFFB});
+        g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+        return g;
+    }
+
+    public static GradientDrawable glass(Context c, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0xD91D1D23, 0xC014141A} : new int[]{0xE6FFFFFF, 0xC7F6F4FD});
+        g.setCornerRadius(dp(c, radiusDp));
+        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x1FFFFFFF : 0xE6FFFFFF);
+        return g;
+    }
+
+    /** 液态玻璃：半透明白 + 顶部高光 + 细边 + 底部内阴影。 */
+    public static android.graphics.drawable.Drawable glassThumb(Context c, float radiusDp) {
+        int r = dp(c, radiusDp);
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0x40FFFFFF, 0x1AFFFFFF} : new int[]{0x99BFC3CC, 0x66A9AFC2});
+        base.setCornerRadius(r);
+        base.setStroke(Math.max(1, dp(c, 1)), dark ? 0x4DFFFFFF : 0xCCFFFFFF);
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x59FFFFFF, 0x00FFFFFF, dark ? 0x24000000 : 0x1A000000});
+        sheen.setCornerRadius(r);
+        android.graphics.drawable.LayerDrawable ld =
+                new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, sheen});
+        return ld;
+    }
+
+    public static LinearLayout card(Context c) {
+        LinearLayout v = new PressCard(c);
+        v.setClipChildren(false);
+        v.setClipToPadding(false);
+        v.setBackground(glass(c, 22));
+        v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
+        return v;
+    }
+
+    /** 卡片按下：缩到 0.96，和底部导航同一套手感。 */
+    public static void pressDown(View v) {
+        v.animate().cancel();
+        v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(120)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+    }
+
+    /** 卡片松开：回弹到原大小，带一点过冲弹性。 */
+    public static void pressUp(View v) {
+        v.animate().cancel();
+        v.animate().scaleX(1f).scaleY(1f).setDuration(340)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(2.8f)).start();
+    }
+
+    /** 递归关掉一棵视图树里所有滚动条：页面、弹窗、悬浮面板都走这里，别再各写一遍。 */
+    public static void noScrollbars(View v) {
+        if (v == null) return;
+        if (v instanceof ScrollView) {
+            ScrollView sv = (ScrollView) v;
+            sv.setVerticalScrollBarEnabled(false);
+            sv.setHorizontalScrollBarEnabled(false);
+            sv.setScrollbarFadingEnabled(false);
+        } else if (v instanceof android.widget.HorizontalScrollView) {
+            android.widget.HorizontalScrollView hs = (android.widget.HorizontalScrollView) v;
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.setVerticalScrollBarEnabled(false);
+            hs.setScrollbarFadingEnabled(false);
+        } else if (v instanceof android.widget.AbsListView) {
+            ((android.widget.AbsListView) v).setVerticalScrollBarEnabled(false);
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0, n = g.getChildCount(); i < n; i++) noScrollbars(g.getChildAt(i));
+        }
+    }
+
+    public static void pad(View v, int l, int t, int r, int b) {
+        v.setPadding(l, t, r, b);
+    }
+
+    /**
+     * 统一滑杆。
+     * SeekBar 自带 thumbOffset（多数机型是 8dp），它会把滑块整体往左顶，
+     * 内边距为 0 时滑到 0 的滑块就有一半跑到视图外面，被卡片边框吃掉。
+     * 这里按实际 thumbOffset 左右补回来，再留 4dp 余量，两端都不会被裁。
+     */
+    public static SeekBar slider(Context c) {
+        SeekBar sb = new SeekBar(c);
+        int inset = Math.max(0, sb.getThumbOffset()) + dp(c, 4);
+        sb.setPadding(inset, dp(c, 4), inset, dp(c, 4));
+        sb.setSplitTrack(false);
+        return sb;
+    }
+
+    /** 滑杆右侧的圆形「恢复默认」按钮：点一下把滑杆拨回默认进度。 */
+    public static TextView resetSeek(Context c, final SeekBar sb, final int progress) {
+        TextView t = text(c, "↺", 14, SUB, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(round(LAV, 15, c, 0, 0));
+        final int p = Math.max(0, Math.min(sb.getMax(), progress));
+        t.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sb.setProgress(p); }
+        });
+        return t;
+    }
+
+    public static View gap(Context c, int dp) {
+        View v = new View(c);
+        v.setLayoutParams(new LinearLayout.LayoutParams(1, dp(c, dp)));
+        return v;
+    }
+
+    public static TextView section(Context c, String s) {
+        TextView t = text(c, s, 11.5f, FAINT, true);
+        t.setLetterSpacing(0.08f);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
+        p.topMargin = dp(c, 20);
+        p.bottomMargin = dp(c, 8);
+        t.setLayoutParams(p);
+        return t;
+    }
+
+    public static TextView pill(Context c, String s, int fg, int bg) {
+        TextView t = text(c, s, 10, fg, true);
+        t.setBackground(round(bg, 9, c, 0, 0));
+        t.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
+        return t;
+    }
+
+    /**
+     * 高光：在控件背后垫一层更宽、半透明的白，看起来像浮在玻璃上（不用阴影，避免浅色底发灰）。
+     * inner 是原本的背景（含水波纹），四周各缩 haloDp，留出来的那一圈就是高光。
+     */
+    public static android.graphics.drawable.Drawable halo(Context c, android.graphics.drawable.Drawable inner,
+                                                          float radiusDp, float haloDp) {
+        GradientDrawable ring = new GradientDrawable();
+        ring.setCornerRadius(dp(c, radiusDp + haloDp));
+        ring.setColor(dark ? 0x2EFFFFFF : 0x8CFFFFFF);
+        android.graphics.drawable.LayerDrawable ld =
+                new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{ring, inner});
+        int in = dp(c, haloDp);
+        ld.setLayerInset(1, in, in, in, in);
+        return ld;
+    }
+
+    /** 主按钮：主题色渐变（和键位徽标同一种材质）；次按钮：淡紫渐变。 */
+    public static GradientDrawable accentGrad(Context c, float radiusDp) {
+        int top, bottom;
+        if (dark) {
+            // 暗色主题下主色要「去饱和 + 压暗」：高亮填充在大片黑底上会刺眼，
+            // 也过不了 WCAG 4.5:1。这里把主色按比例压到深色背景上。
+            top = blend(ACCENT, BG, 0.58f);
+            bottom = blend(ACCENT, BG, 0.74f);
+        } else {
+            top = lighten(ACCENT, 0.30f);
+            bottom = ACCENT;
+        }
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        g.setCornerRadius(dp(c, radiusDp));
+        g.setStroke(Math.max(1, dp(c, 1)), 0x44FFFFFF);
+        return g;
+    }
+
+    public static GradientDrawable softGrad(Context c, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0xFF2C2C35, 0xFF23232B} : new int[]{0xFFFBFAFF, 0xFFEDEAF8});
+        g.setCornerRadius(dp(c, radiusDp));
+        return g;
+    }
+
+    public static TextView button(Context c, String s, boolean primary, int heightDp) {
+        TextView t = text(c, s, 14.5f, primary ? Color.WHITE : INK, true);
+        t.setGravity(Gravity.CENTER);
+        GradientDrawable g = primary ? accentGrad(c, 15) : softGrad(c, 15);
+        t.setBackground(halo(c, ripple(c, g), 15, 1.5f));
+        t.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, heightDp)));
+        t.setClickable(true);
+        return t;
+    }
+
+    /** 开关：关灰色、开微信绿。 */
+    public static void tintSwitch(Switch s) {
+        Context c = s.getContext();
+        int trackH = dp(c, 28);
+
+        GradientDrawable on = new GradientDrawable();
+        on.setCornerRadius(trackH / 2f);
+        on.setColor(0xFF34C759);
+        GradientDrawable off = new GradientDrawable();
+        off.setCornerRadius(trackH / 2f);
+        off.setColor(dark ? 0xFF3A3A44 : 0xFFDCDAE7);
+
+        android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
+        track.addState(new int[]{android.R.attr.state_checked}, on);
+        track.addState(new int[]{}, off);
+        track.setBounds(0, 0, dp(c, 52), trackH);
+
+        s.setShowText(false);
+        s.setTrackDrawable(track);
+        s.setThumbDrawable(new Thumb(c, 28, 3));
+        s.setSwitchMinWidth(dp(c, 52));
+        s.setMinimumWidth(dp(c, 52));
+        s.setMinimumHeight(trackH);
+        s.setThumbTextPadding(0);
+        s.setSwitchPadding(dp(c, 8));
+    }
+
+    /** 开关滑块：整块底上画一个内缩的白色圆，保证四周能看到绿边。 */
+    static class Thumb extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int size;
+        private final int inset;
+
+        Thumb(Context c, int sizeDp, int insetDp) {
+            size = dp(c, sizeDp);
+            inset = dp(c, insetDp);
+            p.setColor(0xFFFFFFFF);
+        }
+
+        @Override public void draw(android.graphics.Canvas canvas) {
+            android.graphics.Rect b = getBounds();
+            float r = Math.min(b.width(), b.height()) / 2f - inset;
+            if (r <= 0) return;
+            canvas.drawCircle(b.exactCenterX(), b.exactCenterY(), r, p);
+        }
+
+        @Override public void setAlpha(int a) { p.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter cf) { p.setColorFilter(cf); }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        @Override public int getIntrinsicWidth() { return size; }
+        @Override public int getIntrinsicHeight() { return size; }
+    }
+
+    /** 把颜色往白色提亮，用来做顶面高光。 */
+    /** 把 fg 按 alpha 比例混到 bg 上，用来生成暗色主题的低饱和填充。 */
+    public static int blend(int fg, int bg, float alpha) {
+        float a = Math.max(0f, Math.min(1f, alpha));
+        int r = Math.round(Color.red(fg) * a + Color.red(bg) * (1f - a));
+        int g = Math.round(Color.green(fg) * a + Color.green(bg) * (1f - a));
+        int b = Math.round(Color.blue(fg) * a + Color.blue(bg) * (1f - a));
+        return Color.rgb(r, g, b);
+    }
+
+    public static int lighten(int color, float f) {
+        int a = (color >>> 24) & 0xFF;
+        int r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
+        r = (int) (r + (255 - r) * f);
+        g = (int) (g + (255 - g) * f);
+        b = (int) (b + (255 - b) * f);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    public static TextView keyBadge(Context c, String s, int color, int sizeDp, float sp) {
+        TextView t = text(c, s, sp, Color.WHITE, true);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        // 暗色下把色块整体压深（保留色相），否则这些高饱和方块在深底上会刺眼
+        int base = dark ? blend(color, 0xFF14141A, 0.55f) : color;
+        int top = dark ? lighten(base, 0.10f) : lighten(color, 0.30f);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, base});
+        g.setCornerRadius(dp(c, sizeDp * 0.3f));
+        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x2EFFFFFF : 0x77FFFFFF);
+        t.setBackground(g);
+        t.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        return t;
+    }
+}
