@@ -625,6 +625,15 @@ public class OverlayService extends Service {
                     }
                 }));
             }
+            final String codeLay = panelLayout != null ? panelLayout : actLayer;
+            card.addView(actionRow("↗", "生成键位码", "备份 / 迁移「" + codeLay + "」里的键位",
+                    new View.OnClickListener() {
+                @Override public void onClick(View v) { exportLayoutCode(fgNow, codeLay); }
+            }));
+            card.addView(actionRow("↘", "导入键位码", "粘贴 KF1- 开头的码，写进当前方案",
+                    new View.OnClickListener() {
+                @Override public void onClick(View v) { importLayoutCode(fgNow, codeLay); }
+            }));
         }
 
         final MapItem viewItem = findViewItem();
@@ -2676,6 +2685,65 @@ public class OverlayService extends Service {
                     }
                 }, "取消", new KfDialog.Action() {
                     @Override public void run() { openPanel(); }
+                });
+    }
+
+    /** 悬浮窗里导出当前方案的键位码，编码和应用页「生成键位码」完全同一套。 */
+    private void exportLayoutCode(final String pkg, final String lay) {
+        String name = (lay == null || lay.length() == 0) ? Cfg.activeLayout(this, pkg) : lay;
+        final String code;
+        try {
+            code = LayoutCode.encode(this, pkg, name);
+        } catch (LayoutCode.CodeException e) {
+            KfDialog.message(this, true, "生成失败", e.getMessage(), "知道了", null, null, null);
+            return;
+        } catch (Throwable t) {
+            KfDialog.message(this, true, "生成失败", "生成键位码失败，请重试", "知道了", null, null, null);
+            return;
+        }
+        LayoutCode.copyToClipboard(this, code);
+        Notif.toast(this, "键位码已复制");
+        KfDialog.message(this, true, "键位码 · " + name, code,
+                "再复制一次", new KfDialog.Action() {
+                    @Override public void run() {
+                        LayoutCode.copyToClipboard(OverlayService.this, code);
+                        Notif.toast(OverlayService.this, "键位码已复制");
+                    }
+                }, "关闭", null, 0.5f);
+    }
+
+    /** 悬浮窗里导入键位码：先切到正在看的方案，再整体覆盖进去。 */
+    private void importLayoutCode(final String pkg, final String lay) {
+        final String scope = pkg == null ? "" : pkg;
+        final String target = (lay == null || lay.length() == 0)
+                ? Cfg.activeLayout(this, scope) : lay;
+        KfDialog.codeInput(this, true, "导入键位码",
+                "粘贴 KF1- 开头的键位码，会写进方案「" + target + "」", "导入",
+                new KfDialog.InputAction() {
+                    @Override public void onText(String text) {
+                        try {
+                            LayoutCode.Layout decoded = LayoutCode.decode(text);
+                            // 和应用页一致：先给目标方案留一份初始快照，再覆盖
+                            SchemeSnapshot.ensure(OverlayService.this, scope, target);
+                            if (!target.equals(Cfg.activeLayout(OverlayService.this, scope))) {
+                                Cfg.switchLayout(OverlayService.this, scope, target);
+                            }
+                            LayoutCode.ImportResult r =
+                                    LayoutCode.apply(OverlayService.this, scope, decoded);
+                            if (MapService.I != null) MapService.I.reload();
+                            refreshAll();
+                            panelLayout = r.layout;
+                            openPanel();
+                            Notif.toast(OverlayService.this,
+                                    "已导入到方案「" + r.layout + "」，共 " + r.count + " 个键位");
+                        } catch (LayoutCode.CodeException e) {
+                            KfDialog.message(OverlayService.this, true, "导入失败",
+                                    e.getMessage(), "知道了", null, null, null);
+                        } catch (Throwable t) {
+                            KfDialog.message(OverlayService.this, true, "导入失败",
+                                    "导入键位码失败，请重试", "知道了", null, null, null);
+                        }
+                    }
                 });
     }
 
