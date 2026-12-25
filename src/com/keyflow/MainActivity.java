@@ -58,6 +58,8 @@ import java.util.Set;
 public class MainActivity extends Activity {
     private LinearLayout content;
     private ScrollView pageScroll;
+    private FrameLayout pageHost;          // 页面根，粒子层夹在底色和内容之间
+    private ParticleView particleLayer;
     /** 上一次 render 画的是哪个页签：相同就保住滚动位置，不同才回到顶部。 */
     private int renderedTab = -1;
     /** 滚动恢复的代际号：每次重绘自增，旧的恢复任务看到号变了就退出。 */
@@ -222,6 +224,27 @@ public class MainActivity extends Activity {
     /** 用户想要的亮暗状态（写进配置的那个），换主题以它为准。 */
     private boolean wantDark() {
         return Cfg.sp(this).getBoolean("dark_mode", Ui.dark);
+    }
+
+    /** 背景粒子层：开着就垫在最底下，关掉就摘掉；开关变了不用重建整页。 */
+    private void syncParticleLayer() {
+        if (pageHost == null) return;
+        boolean on = ParticleView.enabled(this);
+        if (on) {
+            if (particleLayer == null) {
+                particleLayer = new ParticleView(this);
+                particleLayer.setClickable(false);
+                particleLayer.setFocusable(false);
+                // 压在内容之上、底部导航之下
+                int idx = pageHost.getChildCount() > 1 ? 1 : pageHost.getChildCount();
+                pageHost.addView(particleLayer, idx, new FrameLayout.LayoutParams(-1, -1));
+            } else {
+                particleLayer.reload();
+            }
+        } else if (particleLayer != null) {
+            pageHost.removeView(particleLayer);
+            particleLayer = null;
+        }
     }
 
     private void applyThemeLive(View origin) {
@@ -438,6 +461,7 @@ public class MainActivity extends Activity {
         devTick.postDelayed(devTickRun, 2000);
         MapService.refreshForeground("resume");
         MapService.refreshInjectorBackend();   // 回到应用时对一次注入后端，Shizuku 好了就切回去
+        syncParticleLayer();                   // 背景粒子刚在设置里改过，回到页面立即生效
         Life.applyHideRecents(this);
         if (keepDialog != null && keepDialog.isShowing()) {
             keepDialog.dismiss();
@@ -510,6 +534,9 @@ public class MainActivity extends Activity {
     private View buildRoot() {
         FrameLayout root = new FrameLayout(this);
         root.setBackground(Ui.bg(this));
+        pageHost = root;
+        particleLayer = null;
+        syncParticleLayer();
 
         ScrollView sc = Ui.scroll(this);
         pageScroll = sc;
@@ -2633,6 +2660,32 @@ public class MainActivity extends Activity {
             }
         });
         look.addView(crow);
+        look.addView(divider());
+        LinearLayout prow = Ui.row(this);
+        prow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
+        LinearLayout pcol = Ui.col(this);
+        pcol.addView(Ui.text(this, "背景粒子", 13.5f, Ui.INK, true));
+        TextView ps = Ui.text(this, "页面上飘一层很淡的光点 · 颜色 / 密集程度可调", 10, Ui.FAINT, false);
+        ps.setPadding(0, Ui.dp(this, 2), 0, 0);
+        pcol.addView(ps);
+        prow.addView(pcol, new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView pState = Ui.pill(this, ParticleView.enabled(this) ? "开" : "关",
+                ParticleView.enabled(this) ? 0xFF15803D : Ui.FAINT,
+                ParticleView.enabled(this) ? (Ui.dark ? 0xFF17301F : 0xFFE7F6EB)
+                        : (Ui.dark ? 0xFF26262E : 0xFFF1EFF9));
+        pState.setTextSize(10.5f);
+        pState.setPadding(Ui.dp(this, 8), Ui.dp(this, 3), Ui.dp(this, 8), Ui.dp(this, 3));
+        LinearLayout.LayoutParams pslp = new LinearLayout.LayoutParams(-2, -2);
+        pslp.rightMargin = Ui.dp(this, 8);
+        prow.addView(pState, pslp);
+        prow.addView(new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6),
+                new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
+        prow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, ParticleActivity.class));
+            }
+        });
+        look.addView(prow);
 content.addView(look);
 
         content.addView(Ui.section(this, "已配对的设备"));

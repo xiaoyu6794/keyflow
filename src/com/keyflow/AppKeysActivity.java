@@ -43,9 +43,11 @@ public class AppKeysActivity extends ZoomActivity {
     }
 
     private View build() {
+        // 底色放在外层宿主上，粒子层才能夹在底色和内容之间
+        android.widget.FrameLayout host = new android.widget.FrameLayout(this);
+        host.setBackground(Ui.bg(this));
+        host.setFitsSystemWindows(true);
         LinearLayout root = Ui.col(this);
-        root.setBackground(Ui.bg(this));
-        root.setFitsSystemWindows(true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
         tlp.leftMargin = Ui.sidePad(this);
         tlp.rightMargin = Ui.sidePad(this);
@@ -61,7 +63,9 @@ public class AppKeysActivity extends ZoomActivity {
         sc.addView(listCol, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(bottomBar());
-        return root;
+        host.addView(root, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        ParticleView.attach(host);
+        return host;
     }
 
     /** 页头：悬浮卡片，压在滚动内容之上，颜色取应用图标主色的淡染。 */
@@ -207,12 +211,12 @@ public class AppKeysActivity extends ZoomActivity {
         }
         listCol.addView(layoutBar());
         // 下面这一组是「功能」区域：键位码 / 方案热键 / 视野滑动
-        listCol.addView(Ui.section(this, "功能"));
+        listCol.addView(section("功能"));
         listCol.addView(codeCard());
         listCol.addView(hotkeyCard());
         listCol.addView(viewCard());
 
-        listCol.addView(Ui.section(this, "键位 " + (shown == 0 ? "" : "· " + shown)));
+        listCol.addView(section("键位 " + (shown == 0 ? "" : "· " + shown)));
         listCol.addView(wheelRow());
         if (items.isEmpty()) {
             LinearLayout empty = Ui.card(this);
@@ -298,10 +302,20 @@ public class AppKeysActivity extends ZoomActivity {
 
     // ---------------- 多套方案 ----------------
 
+    /** 分组标题：比默认 section 收一点上下留白，让「功能」「键位」和卡片贴得更近。 */
+    private TextView section(String s) {
+        TextView t = Ui.section(this, s);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) t.getLayoutParams();
+        lp.topMargin = Ui.dp(this, 12);
+        lp.bottomMargin = Ui.dp(this, 6);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
     private View layoutBar() {
         LinearLayout card = Ui.card(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(this, 10);
+        lp.bottomMargin = Ui.dp(this, 4);
         card.setLayoutParams(lp);
 
         LinearLayout head = Ui.row(this);
@@ -386,7 +400,7 @@ public class AppKeysActivity extends ZoomActivity {
     private View codeCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(this, 10);
+        lp.bottomMargin = Ui.dp(this, 7);
         card.setLayoutParams(lp);
         LinearLayout row = Ui.row(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -435,7 +449,7 @@ public class AppKeysActivity extends ZoomActivity {
     private View hotkeyCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(this, 10);
+        lp.bottomMargin = Ui.dp(this, 7);
         card.setLayoutParams(lp);
         final String lay = Cfg.activeLayout(this, pkg);
         LinearLayout row = Ui.row(this);
@@ -675,7 +689,7 @@ public class AppKeysActivity extends ZoomActivity {
         final MapItem v = viewFor();
         LinearLayout card = Ui.card(this);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(this, 10);
+        lp.bottomMargin = Ui.dp(this, 4);
         card.setLayoutParams(lp);
         LinearLayout row = Ui.row(this);
         row.addView(icoBadge(Ico.EYE, Ui.dark ? 0xFF2C2440 : 0xFFF0E9FF,
