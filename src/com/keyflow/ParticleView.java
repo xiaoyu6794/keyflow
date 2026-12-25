@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -31,7 +33,13 @@ public class ParticleView extends View {
     // 每层参数：半径(dp) / 下落速度(dp/s) / 透明度 / 摆幅(dp) / 摆动频率(rad/s)
     private static final float[][] R_MIN   = {{1.0f, 1.9f}, {2.0f, 3.0f}, {3.1f, 4.3f}};
     private static final float[][] V_RANGE = {{7f, 13f}, {13f, 21f}, {21f, 32f}};
-    private static final float[][] A_RANGE = {{0.22f, 0.34f}, {0.36f, 0.50f}, {0.52f, 0.68f}};
+    // alpha 两套：暗底用柔光白（现在是这套，观感已认可）；亮底改用冷灰蓝 + 低 alpha，靠明暗差显形
+    private static final float[][] A_DARK  = {{0.22f, 0.34f}, {0.36f, 0.50f}, {0.52f, 0.68f}};
+    private static final float[][] A_LIGHT = {{0.12f, 0.20f}, {0.20f, 0.30f}, {0.32f, 0.42f}};
+    // 亮色景深补偿：近景稍大，远景不动
+    private static final float[] SIZE_LIGHT = {1.00f, 1.05f, 1.10f};
+
+    private static final PorterDuffXfermode MULTIPLY = new PorterDuffXfermode(PorterDuff.Mode.MULTIPLY);
     private static final float[][] AMP     = {{2.5f, 5f}, {5f, 10f}, {9f, 17f}};
     private static final float[][] FRQ     = {{0.5f, 1.0f}, {0.7f, 1.3f}, {0.9f, 1.6f}};
 
@@ -55,11 +63,13 @@ public class ParticleView extends View {
     private int count;
     private int tint;
     private boolean running;
+    private boolean darkTheme;
     private long lastMs;
 
     public ParticleView(Context c) {
         super(c);
         setWillNotDraw(false);
+        darkTheme = Ui.dark;
         for (int i = 0; i < MAX; i++) dst[i] = new RectF();
         reload();
     }
@@ -95,8 +105,8 @@ public class ParticleView extends View {
     public static int resolveColor(Context c) {
         int col = color(c);
         if (col != 0) return col;
-        // 浅色底上用纯白是看不见的，压成冷白灰紫；暗色底上给近白
-        return Ui.dark ? 0xFFF3F1FF : 0xFFAEB3D8;
+        // 暗底：冷白柔光；亮底：低饱和冷灰蓝（纯白在浅紫白底上约等于看不见，纯黑又像灰）
+        return Ui.dark ? 0xFFE8ECFF : 0xFF8E96B8;
     }
 
     /** 密度 0~100 → 粒子数：跨度拉大，调到高真的会明显变密，但仍留上限。 */
@@ -116,10 +126,14 @@ public class ParticleView extends View {
 
     /** 读一次设置：颜色变了重建柔点位图，密度变了补粒子。 */
     public void reload() {
+        boolean themeChanged = darkTheme != Ui.dark;
+        darkTheme = Ui.dark;
         int col = resolveColor(getContext());
-        if (col != tint) {
+        if (col != tint || themeChanged) {
             tint = col;
-            buildDots();
+            buildDots();                       // 只在换主题/换颜色时重建，帧内不碰
+            dotPaint.setXfermode(darkTheme ? null : MULTIPLY);
+            seed(0, count);                    // alpha/尺寸表跟着主题走
         }
         int want = Math.min(MAX, countFor(density(getContext())));
         if (want > count) { seed(count, want); count = want; }
@@ -142,9 +156,13 @@ public class ParticleView extends View {
             Canvas cv = new Canvas(bm);
             Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
             float cx = size / 2f;
+            // 暗色：中心实、0.42 处仍有 68%，边缘化开 → 柔光感
+            // 亮色：中心稍实、边缘更快收干净 → 一颗安静的灰点，不出光晕
+            float[] stops = darkTheme ? new float[]{0f, 0.42f, 1f} : new float[]{0f, 0.30f, 1f};
+            int mid = darkTheme ? 175 : 150;
             RadialGradient g = new RadialGradient(cx, cx, cx,
-                    new int[]{withAlpha(tint, 255), withAlpha(tint, 175), withAlpha(tint, 0)},
-                    new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP);
+                    new int[]{withAlpha(tint, 255), withAlpha(tint, mid), withAlpha(tint, 0)},
+                    stops, Shader.TileMode.CLAMP);
             pt.setShader(g);
             cv.drawCircle(cx, cx, cx, pt);
             dots[l] = bm;
@@ -164,7 +182,8 @@ public class ParticleView extends View {
             int l = q < 0.40f ? 0 : (q < 0.75f ? 1 : 2);
             layer[i] = l;
             rBase[i] = dp(R_MIN[l][0] + (float) Math.random() * (R_MIN[l][1] - R_MIN[l][0]));
-            a[i] = A_RANGE[l][0] + (float) Math.random() * (A_RANGE[l][1] - A_RANGE[l][0]);
+            float[][] aTbl = darkTheme ? A_DARK : A_LIGHT;
+            a[i] = aTbl[l][0] + (float) Math.random() * (aTbl[l][1] - aTbl[l][0]);
             vy[i] = dp(V_RANGE[l][0] + (float) Math.random() * (V_RANGE[l][1] - V_RANGE[l][0]));
             amp[i] = dp(AMP[l][0] + (float) Math.random() * (AMP[l][1] - AMP[l][0]));
             frq[i] = FRQ[l][0] + (float) Math.random() * (FRQ[l][1] - FRQ[l][0]);
@@ -178,7 +197,10 @@ public class ParticleView extends View {
 
     private void applySize() {
         float f = sizeScale(getContext()) / 100f;
-        for (int i = 0; i < count; i++) r[i] = rBase[i] * f;
+        for (int i = 0; i < count; i++) {
+            float lm = darkTheme ? 1f : SIZE_LIGHT[layer[i]];
+            r[i] = rBase[i] * f * lm;
+        }
     }
 
     private void respawn(int i) {
