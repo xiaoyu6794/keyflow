@@ -343,6 +343,8 @@ public class MapService extends AccessibilityService {
     }
 
     private int lastFailsSeen = 0;
+    /** Shizuku 注入反复失败后先禁用它，退回无障碍注入，等重新授权/切换激活方式再启用。 */
+    private volatile boolean shizukuBlocked = false;
     private final Runnable watchdog = new Runnable() {
         @Override public void run() {
             if (!down.isEmpty()) {
@@ -353,20 +355,30 @@ public class MapService extends AccessibilityService {
                     releaseAll();
                 }
             }
-            // 注入自愈：一直失败说明注入后端坏了（如 Shizuku 代理被清、无障碍手势被系统丢掉），
-            // 直接重建注入后端，不然就是「怎么按都没反应」。
+            // 注入自愈：一直失败说明注入后端坏了（Shizuku 代理被清、权限没了、无障碍手势被系统丢掉），
+            // 直接换/重建注入后端，不然就是「怎么按都没反应」。
             if (Diag.fails != lastFailsSeen) {
                 if (Diag.fails - lastFailsSeen >= 3) {
-                    Diag.add("注入连续失败 " + (Diag.fails - lastFailsSeen) + " 次，重建注入后端");
+                    boolean wasShizuku = injShizuku;
+                    Diag.add("注入连续失败 " + (Diag.fails - lastFailsSeen) + " 次（当前后端="
+                            + (wasShizuku ? "Shizuku" : "无障碍") + "），重建注入后端");
                     Diag.lastError = "注入失败自动重建";
+                    if (wasShizuku) {
+                        // Shizuku 注入反复失败：先彻底退回无障碍注入，保证按键还能用
+                        shizukuBlocked = true;
+                    }
                     try { if (inj != null) { inj.releaseAll(); inj.shutdown(); } } catch (Throwable ignored) {}
                     inj = null;
-                    injShizuku = !Cfg.actShizuku(MapService.this);   // 骗过 syncInjectorMode 的重建判断
                     syncInjectorMode();
-                    Notif.toast(MapService.this, "注入已自动复位，再按一下键试试");
+                    Notif.toast(MapService.this, wasShizuku && !injShizuku
+                            ? "Shizuku 注入不可用，已切回无障碍注入，再按一下键试试"
+                            : "注入已自动复位，再按一下键试试");
                 }
                 lastFailsSeen = Diag.fails;
             }
+            // 后端跟着 Shizuku 状态走：授权被撤/服务停了就退回无障碍，授权回来再自动升回 Shizuku。
+            // 少了这一步，只要选过「Shizuku 激活」，Shizuku 一没授权就是全键哑掉且永远不恢复。
+            try { syncInjectorMode(); } catch (Throwable t) { Diag.add("切换注入后端失败 " + t); }
             h.postDelayed(this, 3000);
         }
     };
@@ -400,6 +412,7 @@ public class MapService extends AccessibilityService {
         Diag.add("触点分配 PIVOT_ID=-1 JOY_ID=-1 MOUSE_ID=-2 JOY_TOUCH_ID=-3 已生效");
         Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
                 + " 重建=" + Cfg.rebuildMs(this) + "ms");
+        shizukuBlocked = false;
         inj = null;
         syncInjectorMode();
         checkUpgrade();   // 必须在 inj 创建之后
@@ -415,8 +428,8 @@ public class MapService extends AccessibilityService {
         h.postDelayed(watchdog, 5000);
         h.removeCallbacks(sweeper);
         h.postDelayed(sweeper, 800);
-        Notif.ensureChannels(this);
-        startForegroundTracking();
+        try { Notif.ensureChannels(this); } catch (Throwable t) { Diag.add("通知渠道初始化失败 " + t); }
+        try { startForegroundTracking(); } catch (Throwable t) { Diag.add("前台识别启动失败 " + t); }
     }
 
     // ---------------- 方案热键 ----------------
@@ -512,20 +525,49 @@ public class MapService extends AccessibilityService {
 
     /** 无障碍 ↔ Shizuku 输入注入切换；旧后端的触点先全部抬起。 */
     public void onActivationChanged() {
+        shizukuBlocked = false;
         syncInjectorMode();
         requestForegroundRefresh("activation", 0);
     }
 
+    /** 只有「选了 Shizuku 激活 + 已授权 + 服务在线」才用 Shizuku 后端，否则一律走无障碍注入。 */
+    private boolean useShizukuBackend() {
+        if (shizukuBlocked || !Cfg.actShizuku(this)) return false;
+        try {
+            return ShizukuActivation.state(this) == ShizukuActivation.State.READY;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private void syncInjectorMode() {
-        boolean want = Cfg.actShizuku(this);
+        boolean want = useShizukuBackend();
         if (inj != null && want == injShizuku) return;
         if (inj != null) {
             try { inj.releaseAll(); } catch (Throwable ignored) {}
             try { inj.shutdown(); } catch (Throwable ignored) {}
         }
         injShizuku = want;
-        inj = want ? new ShizukuTouchInjector(this) : new Injector(this);
-        Diag.add("输入注入后端: " + (want ? "Shizuku IInputManager" : "无障碍 dispatchGesture"));
+        inj = null;
+        if (want) {
+            try {
+                inj = new ShizukuTouchInjector(this);
+            } catch (Throwable t) {
+                Diag.add("Shizuku 注入后端创建失败，退回无障碍：" + t);
+                injShizuku = false;
+                shizukuBlocked = true;
+            }
+        }
+        if (inj == null) {
+            try {
+                inj = new Injector(this);
+            } catch (Throwable t) {
+                Diag.add("无障碍注入后端创建失败：" + t);
+                Diag.lastError = "注入后端创建失败";
+            }
+        }
+        Diag.add("输入注入后端: " + (injShizuku ? "Shizuku IInputManager" : "无障碍 dispatchGesture")
+                + (inj == null ? "（创建失败，待重试）" : ""));
     }
 
     @Override public void onDestroy() {
@@ -2235,7 +2277,15 @@ public class MapService extends AccessibilityService {
     }
 
     private void fire(MapItem it) {
-        if (inj == null) return;
+        if (inj == null) {
+            // 后端没建起来就当场补建一次，不能让所有键位静默失效
+            syncInjectorMode();
+            if (inj == null) {
+                Diag.add("注入后端不可用，键位「" + it.title() + "」没有发出");
+                Diag.lastError = "注入后端不可用";
+                return;
+            }
+        }
         // 加按新手指之前，先把“待松”的方向真正松开，别让新手势把它打断
         if (zeroPending) {
             zeroPending = false;
