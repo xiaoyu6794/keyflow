@@ -20,6 +20,25 @@ public final class KfDialog {
     public interface InputAction { void onText(String text); }
     public interface IntAction { void onValue(int v); }
 
+    // 悬浮窗里弹出来的这些窗都挂在一级面板上：面板一关，它们必须一起走，不能留孤儿
+    private static final java.util.List<Dialog> LIVE = new java.util.ArrayList<>();
+
+    public static void track(Dialog d) {
+        if (d == null) return;
+        if (LIVE.size() > 16) LIVE.clear();
+        LIVE.add(d);
+    }
+
+    public static void dismissAll() {
+        for (Dialog d : new java.util.ArrayList<>(LIVE)) {
+            try {
+                if (d.isShowing()) d.dismiss();
+            } catch (Throwable ignored) {
+            }
+        }
+        LIVE.clear();
+    }
+
     private KfDialog() {}
 
     public static Dialog message(Context c, boolean overlay, String title, String msg,
@@ -265,6 +284,7 @@ public final class KfDialog {
         }
         d.setCanceledOnTouchOutside(true);
         d.show();
+        if (overlay) track(d);
         try { Ui.noScrollbars(d.getWindow().getDecorView()); } catch (Throwable ignored) {}
         try {
             w = d.getWindow();

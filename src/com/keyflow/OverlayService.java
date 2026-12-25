@@ -61,6 +61,8 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams bubbleLp;
     private View panel;
     private WindowManager.LayoutParams panelLp;
+    // 一级悬浮面板的最终几何：所有二级页面（宏、键位编辑…）照抄这一份，等于原地进二级页
+    private int pgX = -1, pgY = -1, pgW = 0, pgH = 0;
     private View cross;
     private WindowManager.LayoutParams crossLp;
     private CrossView crossView;
@@ -89,14 +91,34 @@ public class OverlayService extends Service {
     private String macroPkg = "";
     private int macroEditId = 0;
     private final List<Macros.Step> recSteps = new ArrayList<>();
-    private long recStartAt = 0, recLastEnd = 0;
+    private volatile long recStartAt = 0;
+    private volatile long recLastEnd = 0;
     private View recBar;
     private WindowManager.LayoutParams recBarLp;
-    private MapItem recPendingItem;
     private TextView recTimeText, recCountText, recDoneBtn;
     private long recPendingDown = 0;
     private int recPendingStep = -1;
-    private String recLastKeyName = "";
+    private int recPendingId = 0;
+    // 录制走「事件入队 + 独立线程消费」：输入回调里只打时间戳入队，绝不在这里建步 / 读配置 / 刷 UI
+    private static final class RecEvent {
+        MapItem it;
+        long t;
+        boolean down;
+        boolean swipe;
+        int x, y, sx, sy;
+    }
+    private final java.util.concurrent.LinkedBlockingQueue<RecEvent> recQ =
+            new java.util.concurrent.LinkedBlockingQueue<>();
+    private volatile boolean recStop;
+    private Thread recThread;
+    private final Object recLock = new Object();
+    private long recUiPostAt = 0;
+    private int recEnq = 0, recTaken = 0;
+    private int recOffX = 0, recOffY = 0;
+    private final Runnable recUiRefresh = new Runnable() {
+        @Override public void run() { refreshRecBar(); }
+    };
+    private volatile String recLastKeyName = "";
     private String recPkg = "";
     private int recEditId = 0;
     private Runnable recTick;
@@ -888,6 +910,12 @@ public class OverlayService extends Service {
         px = Cfg.clamp(px, dp(8), Math.max(dp(8), sw - width - dp(8)));
         panelLp.x = px;
         panelLp.y = Cfg.clamp(py, dp(8), Math.max(dp(8), sh - h - dp(8)));
+        final int keepX = panelLp.x, keepY = panelLp.y, keepW = width, keepH = h;
+        // 先把二级页记下来，后面子页一律按这份几何摆，尺寸跟一级完全一样
+        pgX = keepX;
+        pgY = keepY;
+        pgW = keepW;
+        pgH = keepH;
         try {
             wm.addView(panel, panelLp);
         } catch (Throwable t) {
@@ -930,12 +958,50 @@ public class OverlayService extends Service {
     }
 
     private void closePanel() {
+        // 一级关闭时，挂在它上面的二级页面（宏、键位编辑、轮盘、批量修改…）一起收掉，不留孤儿窗口
+        closeMacroPanel();
+        closeKeyEdit();
+        closeWheelEdit();
+        closeBatchEdit();
+        closeSheet();
+        KfDialog.dismissAll();
         if (panel != null) {
             remove(panel);
             panel = null;
         }
         refreshMarkers();
         refreshJoysticks();
+    }
+
+    /** 二级页照抄一级面板的几何：同 x、同 y、同宽、同高。 */
+    private void pageGeometry(WindowManager.LayoutParams p, int fallbackW) {
+        p.width = pgW > 0 ? pgW : fallbackW;
+        p.x = pgX >= 0 ? pgX : Math.max(dp(8), sw - p.width - dp(10));
+        p.y = pgY >= 0 ? pgY : Math.max(dp(10), sh / 5);
+        if (pgH > 0) p.height = pgH;
+    }
+
+    /** 二级页从悬浮窗右侧滑进来（x 从 +一圈宽 回到面板位置）。 */
+    private void slideInPage(final View v, final WindowManager.LayoutParams p) {
+        final int tx = p.x;
+        p.x = tx + Math.max(dp(24), p.width);
+        try {
+            wm.updateViewLayout(v, p);
+        } catch (Throwable ignored) {
+        }
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        h.post(new Runnable() {
+            @Override public void run() {
+                float t = Math.min(1f, (android.os.SystemClock.uptimeMillis() - t0) / 180f);
+                float e = 1f - (float) Math.pow(1f - t, 3);
+                p.x = tx + Math.round((1f - e) * Math.max(dp(24), p.width));
+                try {
+                    wm.updateViewLayout(v, p);
+                } catch (Throwable ignored) {
+                }
+                if (t < 1f) h.postDelayed(this, 16);
+            }
+        });
     }
 
     /** 在键流自己界面里点悬浮球：列已配置的应用，点一个就跳过去。 */
@@ -2900,19 +2966,13 @@ public class OverlayService extends Service {
         LimitScrollView sv = new LimitScrollView(this);
         sv.maxHeight = Math.max(dp(200), sh - dp(24) - dp(72));
         sv.addView(body, new ScrollView.LayoutParams(-1, -2));
-        shell.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
 
         final WindowManager.LayoutParams p = lp(width, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        if (panelLp != null) {
-            p.x = panelLp.x;
-            p.y = Math.max(dp(8), panelLp.y);
-        } else {
-            p.x = Math.max(dp(8), sw - width - dp(10));
-            p.y = Math.max(dp(10), sh / 5);
-        }
+        pageGeometry(p, width);
         // 按住标题栏就能把整个弹窗拖走，免得挡住要调的那个键
         head.setOnTouchListener(new View.OnTouchListener() {
             private float dx, dy;
@@ -2942,6 +3002,7 @@ public class OverlayService extends Service {
             wm.addView(shell, p);
             keyEdit = shell;
             keyEditLp = p;
+            slideInPage(shell, p);
         } catch (Throwable t) {
             Diag.add("键位编辑面板打不开 " + t);
             Notif.toast(this, "键位编辑面板打不开");
@@ -3048,8 +3109,9 @@ public class OverlayService extends Service {
             Notif.toast(this, "先进入要加宏的应用");
             return;
         }
-        final int width = panelLp != null && panelLp.width > 0 ? panelLp.width
-                : Math.min(dp(268), Math.max(dp(220), (int) (sw * 0.46f)));
+        final int width = pgW > 0 ? pgW
+                : (panelLp != null && panelLp.width > 0 ? panelLp.width
+                : Math.min(dp(268), Math.max(dp(220), (int) (sw * 0.46f))));
         final LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
         shell.setBackground(round(0xF8FFFFFF, 22, 0x33FFFFFF, 0));
@@ -3089,28 +3151,34 @@ public class OverlayService extends Service {
         if (macroEditId == 0) buildMacroList(body);
         else buildMacroEdit(body);
 
-        // 高度按内容来，不再固定 420dp，底下就不会留一大片白
+        // 和一级面板一样大：内容区吃掉剩下的高度，底部固定一条「录制宏」，底下不会再留一大片白
         LimitScrollView sv = new LimitScrollView(this);
         sv.maxHeight = Math.max(dp(200), sh - dp(24) - dp(72));
         sv.addView(body, new ScrollView.LayoutParams(-1, -2));
-        shell.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        if (macroEditId == 0) {
+            LinearLayout bottomBar = new LinearLayout(this);
+            bottomBar.setOrientation(LinearLayout.HORIZONTAL);
+            bottomBar.setPadding(0, dp(8), 0, 0);
+            TextView add = Ui.button(this, "＋ 录制宏", true, 44);
+            add.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { startMacroRecord(macroPkg, 0); }
+            });
+            bottomBar.addView(add, new LinearLayout.LayoutParams(-1, dp(44)));
+            shell.addView(bottomBar, new LinearLayout.LayoutParams(-1, -2));
+        }
 
         final WindowManager.LayoutParams p = lp(width, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        if (panelLp != null) {
-            // 和悬浮球面板同一个位置：同 x、同宽、同顶边，等于原地进二级页
-            p.x = panelLp.x;
-            p.y = Math.max(dp(8), panelLp.y);
-        } else {
-            p.x = Math.max(dp(8), sw - width - dp(10));
-            p.y = Math.max(dp(10), sh / 5);
-        }
+        pageGeometry(p, width);
         try {
             wm.addView(shell, p);
             macroRoot = shell;
             macroLp = p;
+            slideInPage(shell, p);
         } catch (Throwable t) {
             Diag.add("宏面板打不开 " + t);
             Notif.toast(this, "宏面板打不开");
@@ -3142,9 +3210,18 @@ public class OverlayService extends Service {
     private void buildMacroList(LinearLayout body) {
         List<Macros.Macro> list = Macros.list(this, macroPkg);
         if (list.isEmpty()) {
-            TextView empty = label("还没有宏。点下面的「录制宏」，在游戏里点几下就会记下来。", 11, 0xFF8A8A98, false);
-            empty.setPadding(dp(2), dp(10), dp(2), dp(6));
-            body.addView(empty);
+            LinearLayout emptyBox = new LinearLayout(this);
+            emptyBox.setOrientation(LinearLayout.VERTICAL);
+            emptyBox.setGravity(Gravity.CENTER);
+            TextView empty = label("未录制操作", 12, 0xFF8A8A98, true);
+            empty.setGravity(Gravity.CENTER);
+            emptyBox.addView(empty);
+            TextView tip = label("点下面的「录制宏」，在游戏里按几下就会记下来", 10, 0xFFB4B0C4, false);
+            tip.setGravity(Gravity.CENTER);
+            tip.setPadding(0, dp(6), 0, 0);
+            emptyBox.addView(tip);
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, dp(110));
+            body.addView(emptyBox, elp);
         }
         for (final Macros.Macro m : list) {
             LinearLayout row = new LinearLayout(this);
@@ -3181,13 +3258,6 @@ public class OverlayService extends Service {
             lp.topMargin = dp(6);
             body.addView(row, lp);
         }
-        TextView add = Ui.button(this, "＋ 录制宏", true, 40);
-        add.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startMacroRecord(macroPkg, 0); }
-        });
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(40));
-        alp.topMargin = dp(12);
-        body.addView(add, alp);
     }
 
     private void buildMacroEdit(LinearLayout body) {
@@ -3267,7 +3337,7 @@ public class OverlayService extends Service {
         body.addView(nameCard, nlp);
 
         TextView setTag = Ui.section(this, "按键设置");
-        setTag.setPadding(dp(2), dp(14), 0, dp(2));
+        setTag.setPadding(dp(2), dp(8), 0, dp(2));
         body.addView(setTag);
 
         // 按键设置：执行次数（点开数值弹窗）+ 执行速率（滑杆）
@@ -3456,13 +3526,20 @@ public class OverlayService extends Service {
         closeBatchEdit();
         clearMarkers();
         clearJoysticks();
-        recSteps.clear();
+        synchronized (recLock) {
+            recSteps.clear();
+            recPendingStep = -1;
+            recPendingId = 0;
+            recPendingDown = 0;
+        }
         recStartAt = 0;
         recLastEnd = 0;
-        recPendingItem = null;
-        recPendingStep = -1;
         recPkg = pkg == null ? "" : pkg;
         recEditId = editId;
+        // 偏移量在这里读一次就够，录制过程中不再碰配置
+        recOffX = Cfg.offsetX(this);
+        recOffY = Cfg.offsetY(this);
+        startRecConsumer();
 
         MapService.macroHook = new MapService.MacroHook() {
             @Override public void onKeyRecorded(MapItem it, long downAt, long upAt, boolean down) {
@@ -3471,58 +3548,144 @@ public class OverlayService extends Service {
         };
         buildRecBar();
         Notif.toast(this, "按下按键开始录制；按的每一步都会同步注入到游戏里");
-        Diag.add("开始录制宏（按键录制）");
+        Diag.add("开始录制宏（按键录制 · 异步队列）");
+    }
+
+    private void startRecConsumer() {
+        stopRecConsumer();          // 万一上一轮没收拾干净
+        recQ.clear();
+        recEnq = 0;
+        recTaken = 0;
+        recUiPostAt = 0;
+        recStop = false;
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() { recLoop(); }
+        }, "kf-rec");
+        t.setDaemon(true);
+        recThread = t;
+        t.start();
     }
 
     /**
-     * 录制：按下就把这一步记进来（不等抬手），抬手时只把这一段的按住时长补准确。
-     * 这样按第一个键时步数就 +1，绝不会出现「按了三四个键之后才开始录」；
-     * 上一个键的抬手事件丢了也不会再吞掉后面的按键。
+     * 输入回调侧：只做「读事件 → 打时间戳 → 入队 → 立即返回」。
+     * 注入手势由 MapService 紧接着发出，这里但凡多做一点事，都会表现成「慢一拍」。
      */
     private void handleRecordKey(final MapItem it, long downAt, long upAt, boolean down) {
-        if (it == null) return;
-        if (it.kind != MapItem.KIND_KEY) return;
-        if (!it.positioned()) return;
+        if (it == null || it.kind != MapItem.KIND_KEY || !it.positioned()) return;
+        RecEvent ev = new RecEvent();
+        ev.it = it;
+        ev.down = down;
+        ev.swipe = it.isSwipe();
+        ev.t = down ? downAt : upAt;
+        if (ev.t <= 0) ev.t = android.os.SystemClock.uptimeMillis();
         if (down) {
-            if (downAt <= 0) downAt = android.os.SystemClock.uptimeMillis();
-            if (recStartAt == 0) recStartAt = downAt;
-            Macros.Step st = new Macros.Step();
-            long prevEnd = recLastEnd == 0 ? downAt : recLastEnd;
-            st.gap = (int) Math.max(0, Math.min(3000, downAt - prevEnd));
-            st.x = it.x + Cfg.offsetX(this) + it.ox;
-            st.y = it.y + Cfg.offsetY(this) + it.oy;
-            if (it.isSwipe()) {
-                st.type = Macros.STEP_SWIPE;
-                st.x = it.sx + Cfg.offsetX(this) + it.ox;
-                st.y = it.sy + Cfg.offsetY(this) + it.oy;
-                st.x2 = it.x + Cfg.offsetX(this) + it.ox;
-                st.y2 = it.y + Cfg.offsetY(this) + it.oy;
-                st.dur = 140;
-            } else {
-                st.type = Macros.STEP_TAP;
-                st.dur = 32;
+            // 只读字段拼坐标，不做字符串、不碰 SharedPreferences
+            ev.x = it.x + recOffX + it.ox;
+            ev.y = it.y + recOffY + it.oy;
+            if (ev.swipe) {
+                ev.sx = it.sx + recOffX + it.ox;
+                ev.sy = it.sy + recOffY + it.oy;
             }
-            recSteps.add(st);
-            recPendingStep = recSteps.size() - 1;
-            recPendingItem = it;
-            recPendingDown = downAt;
-            recLastEnd = downAt;
-            recLastKeyName = it.title();
-            buildRecBar();
-            return;
         }
-        // 抬手：把刚才那一步的按住时长改成真实按住时长
-        if (recPendingStep < 0 || recPendingItem == null || recPendingItem.id != it.id) return;
-        if (upAt <= 0) upAt = android.os.SystemClock.uptimeMillis();
-        int dur = (int) Math.max(28, Math.min(2000, upAt - recPendingDown));
-        if (recPendingStep < recSteps.size()) {
-            Macros.Step st = recSteps.get(recPendingStep);
-            st.dur = it.isSwipe() ? Math.max(120, dur) : dur;
+        recEnq++;
+        if (!recQ.offer(ev)) Diag.add("录制队列满，丢了一步");
+    }
+
+    /** 消费线程：把事件变成步骤。绝对时间戳，回放时再算等待时长。 */
+    private void recLoop() {
+        while (true) {
+            RecEvent ev;
+            try {
+                ev = recQ.poll(40, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                break;
+            }
+            if (ev == null) {
+                if (recStop) break;
+                continue;
+            }
+            recTaken++;
+            applyRec(ev);
+            // UI 更新节流：最多每 120ms 刷一次字，别让主线程一直重排
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - recUiPostAt >= 120) {
+                recUiPostAt = now;
+                h.post(recUiRefresh);
+            }
         }
-        recLastEnd = upAt;
-        recPendingStep = -1;
-        recPendingItem = null;
-        buildRecBar();
+        h.post(recUiRefresh);
+    }
+
+    /** 只在消费线程里跑：按下即建步，抬手只补按住时长。 */
+    private void applyRec(RecEvent ev) {
+        synchronized (recLock) {
+            if (ev.down) {
+                if (recStartAt == 0) recStartAt = ev.t;
+                Macros.Step st = new Macros.Step();
+                long prevEnd = recLastEnd == 0 ? ev.t : recLastEnd;
+                st.gap = (int) Math.max(0, Math.min(3000, ev.t - prevEnd));
+                if (ev.swipe) {
+                    st.type = Macros.STEP_SWIPE;
+                    st.x = ev.sx;
+                    st.y = ev.sy;
+                    st.x2 = ev.x;
+                    st.y2 = ev.y;
+                    st.dur = 140;
+                } else {
+                    st.type = Macros.STEP_TAP;
+                    st.x = ev.x;
+                    st.y = ev.y;
+                    st.dur = 32;
+                }
+                recSteps.add(st);
+                recPendingStep = recSteps.size() - 1;
+                recPendingId = ev.it.id;
+                recPendingDown = ev.t;
+                recLastEnd = ev.t;
+                recLastKeyName = ev.it.title();
+                return;
+            }
+            if (recPendingStep < 0 || recPendingId != ev.it.id) return;
+            int dur = (int) Math.max(28, Math.min(2000, ev.t - recPendingDown));
+            if (recPendingStep < recSteps.size()) {
+                Macros.Step st = recSteps.get(recPendingStep);
+                st.dur = ev.swipe ? Math.max(120, dur) : dur;
+            }
+            recLastEnd = ev.t;
+            recPendingStep = -1;
+            recPendingId = 0;
+        }
+    }
+
+    /** 收尾：停钩子 → 排空队列 → 合并最后一步 → 记录入队/写出计数。 */
+    private void stopRecConsumer() {
+        MapService.macroHook = null;
+        recStop = true;
+        Thread t = recThread;
+        recThread = null;
+        if (t != null) {
+            try {
+                t.join(500);         // 消费线程退出前会把队列排空
+            } catch (InterruptedException ignored) {
+            }
+        }
+        RecEvent left;
+        while ((left = recQ.poll()) != null) {   // 保险：join 超时也别丢
+            recTaken++;
+            applyRec(left);
+        }
+        synchronized (recLock) {
+            if (recPendingStep >= 0 && recPendingStep < recSteps.size()) {
+                // 最后一步还没等到抬手：按默认按住时长收尾，别把这一步丢掉
+                Macros.Step st = recSteps.get(recPendingStep);
+                if (st.dur <= 0) st.dur = 32;
+            }
+            recPendingStep = -1;
+            recPendingId = 0;
+            Diag.add("录制收尾：入队 " + recEnq + " / 消费 " + recTaken
+                    + " / 步数 " + recSteps.size());
+        }
+        h.removeCallbacks(recUiRefresh);
     }
 
     /** 顶部那一条：没录时只有「取消」，录起来之后才有步数、计时和「完成」。只建一次，后面改字。 */
@@ -3604,20 +3767,22 @@ public class OverlayService extends Service {
             recTimeText.setText("按下按键开始录制");
         }
         String tail;
-        if (recSteps.isEmpty()) tail = recLastKeyName.length() == 0 ? "" : recLastKeyName;
-        else tail = recSteps.size() + " 步" + (recLastKeyName.length() == 0 ? "" : " · " + recLastKeyName);
+        int n;
+        synchronized (recLock) {
+            n = recSteps.size();
+            tail = n == 0 ? (recLastKeyName.length() == 0 ? "" : recLastKeyName)
+                    : (n + " 步" + (recLastKeyName.length() == 0 ? "" : " · " + recLastKeyName));
+        }
         recCountText.setText(tail);
         if (recDoneBtn != null) {
-            recDoneBtn.setVisibility(recSteps.isEmpty() ? View.GONE : View.VISIBLE);
+            recDoneBtn.setVisibility(n == 0 ? View.GONE : View.VISIBLE);
         }
     }
 
     private void closeRecorder() {
         if (recTick != null) h.removeCallbacks(recTick);
         recTick = null;
-        MapService.macroHook = null;
-        recPendingItem = null;
-        recPendingStep = -1;
+        stopRecConsumer();
         recStartAt = 0;
         recLastEnd = 0;
         if (recBar != null) {
@@ -3632,7 +3797,15 @@ public class OverlayService extends Service {
     }
 
     private void finishMacroRecord(final String pkg, final int editId) {
-        final List<Macros.Step> steps = new ArrayList<>(recSteps);
+        // 先停钩子并把队列排空，再取快照，保证最后一步和合并中的步骤都写进去
+        if (recTick != null) h.removeCallbacks(recTick);
+        recTick = null;
+        stopRecConsumer();
+        final List<Macros.Step> steps;
+        synchronized (recLock) {
+            steps = new ArrayList<>(recSteps);
+            recSteps.clear();
+        }
         closeRecorder();
         if (steps.isEmpty()) {
             Notif.toast(this, "什么都没录到");

@@ -242,6 +242,7 @@ public final class HotkeySheet {
         }
         d.setCanceledOnTouchOutside(true);
         d.show();
+        KfDialog.track(d);
         try {
             w = d.getWindow();
             if (w != null) {
