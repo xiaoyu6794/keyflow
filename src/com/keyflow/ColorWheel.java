@@ -80,8 +80,17 @@ public class ColorWheel extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                // 放在 ScrollView 里时，不抢父容器的拦截权，否则一拖就被列表当成滚动，
+                // 结果只能点不能滑
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                pick(e.getX(), e.getY());
+                return true;
             case MotionEvent.ACTION_MOVE:
                 pick(e.getX(), e.getY());
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
                 return true;
             default:
                 return true;

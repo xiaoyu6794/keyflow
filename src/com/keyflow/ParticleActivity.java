@@ -9,16 +9,16 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-/** 设置-外观-背景粒子：开关 / 调色盘 / 密集程度 / 实时预览。 */
+/** 设置-外观-背景粒子：开关（置顶）/ 颜色 / 密集程度 / 恢复默认。 */
 public class ParticleActivity extends ZoomActivity {
 
     private ColorWheel wheel;
-    private ParticleView preview;
     private TextView hex;
     private TextView densityValue;
     private TextView follow;
     private Switch sw;
     private android.widget.SeekBar bar;
+    private ParticleView pageLayer;
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
@@ -30,76 +30,40 @@ public class ParticleActivity extends ZoomActivity {
     }
 
     private View build() {
-        // 外层宿主：底色 + 粒子层（粒子在内容之上，但只有一帧高度的空 View，不做布局占位）
-        android.widget.FrameLayout host = new android.widget.FrameLayout(this);
+        // 外层宿主：底色 + 粒子层（粒子只做覆盖，不参与布局测量）
+        FrameLayout host = new FrameLayout(this);
         host.setBackground(Ui.bg(this));
         host.setFitsSystemWindows(true);
-        ParticleView.attach(host);
+        if (ParticleView.enabled(this)) {
+            pageLayer = new ParticleView(this);      // 本页自己那层，改参数时直接 reload
+            pageLayer.setClickable(false);
+            pageLayer.setFocusable(false);
+            host.addView(pageLayer, new FrameLayout.LayoutParams(-1, -1));
+        }
+
         LinearLayout root = Ui.col(this);
 
-        LinearLayout bar2 = Ui.row(this);
-        bar2.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
+        // 顶栏：只有返回 + 标题（开关已挪到页面最上面第一张卡）
+        LinearLayout topBar = Ui.row(this);
+        topBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
         Ico back = new Ico(this, Ico.BACK);
         back.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
-        bar2.addView(back);
-        bar2.addView(Ui.text(this, "背景粒子", 20, Ui.INK, true),
+        topBar.addView(back);
+        topBar.addView(Ui.text(this, "背景粒子", 20, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        sw = new Switch(this);
-        Ui.tintSwitch(sw);
-        bar2.addView(sw);
-        root.addView(bar2);
+        root.addView(topBar);
 
         ScrollView sc = Ui.scroll(this);
         LinearLayout content = Ui.col(this);
         int sp = Ui.sidePad(this);
-        content.setPadding(sp, Ui.dp(this, 2), sp, Ui.dp(this, 26));
+        content.setPadding(sp, Ui.dp(this, 4), sp, Ui.dp(this, 26));
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        TextView intro = Ui.text(this,
-                "页面上飘一层很淡的小光点，像雪花一样慢慢往下落、左右轻轻摆。默认压得很轻，看内容不受影响，停下来看才看得见。",
-                10.5f, Ui.FAINT, false);
-        intro.setLineSpacing(Ui.dp(this, 3), 1f);
-        intro.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10));
-        content.addView(intro);
-
-        // 预览：一块和页面同款的底，粒子就画在上面，旁边放点示例文字看放不挡
-        content.addView(Ui.section(this, "预览"));
-        FrameLayout box = new FrameLayout(this);
-        android.graphics.drawable.GradientDrawable bgbg = Ui.bg(this);
-        bgbg.setCornerRadius(Ui.dp(this, 20));
-        box.setBackground(bgbg);
-        box.setClipToOutline(true);
-        preview = new ParticleView(this);
-        box.addView(preview, new FrameLayout.LayoutParams(-1, -1));
-
-        LinearLayout fake = Ui.col(this);
-        fake.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
-        fake.addView(Ui.text(this, "示例标题", 17, Ui.INK, true));
-        TextView fs = Ui.text(this, "示例文字 · 看看粒子会不会挡住内容", 10.5f, Ui.SUB, false);
-        fs.setPadding(0, Ui.dp(this, 4), 0, 0);
-        fake.addView(fs);
-        LinearLayout fakeCard = Ui.col(this);
-        fakeCard.setBackground(Ui.glass(this, 18));
-        fakeCard.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
-        fakeCard.addView(Ui.text(this, "键位方案", 13.5f, Ui.INK, true));
-        TextView fc = Ui.text(this, "正确  ·  + 新方案", 11, Ui.ACCENT, true);
-        fc.setPadding(0, Ui.dp(this, 6), 0, 0);
-        fakeCard.addView(fc);
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
-        flp.topMargin = Ui.dp(this, 12);
-        fake.addView(fakeCard, flp);
-        box.addView(fake, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 178));
-        blp.bottomMargin = Ui.dp(this, 6);
-        box.setLayoutParams(blp);
-        content.addView(box);
-
-        // 开关
-        content.addView(Ui.section(this, "开关"));
+        // 1. 开关（置顶）
         LinearLayout onCard = Ui.card(this);
         LinearLayout onRow = Ui.row(this);
         LinearLayout onCol = Ui.col(this);
@@ -108,13 +72,13 @@ public class ParticleActivity extends ZoomActivity {
         ons.setPadding(0, Ui.dp(this, 2), 0, 0);
         onCol.addView(ons);
         onRow.addView(onCol, new LinearLayout.LayoutParams(0, -2, 1));
-        Switch on2 = new Switch(this);
-        Ui.tintSwitch(on2);
-        onRow.addView(on2);
+        sw = new Switch(this);
+        Ui.tintSwitch(sw);
+        onRow.addView(sw);
         onCard.addView(onRow);
-        content.addView(withGap(onCard));
+        content.addView(onCard);
 
-        // 颜色
+        // 2. 颜色
         content.addView(Ui.section(this, "颜色"));
         LinearLayout cCard = Ui.card(this);
         LinearLayout cHead = Ui.row(this);
@@ -140,9 +104,9 @@ public class ParticleActivity extends ZoomActivity {
         hex.setGravity(Gravity.CENTER);
         hex.setPadding(0, Ui.dp(this, 8), 0, 0);
         cCard.addView(hex);
-        content.addView(withGap(cCard));
+        content.addView(gap(cCard));
 
-        // 密集程度
+        // 3. 密集程度
         content.addView(Ui.section(this, "密集程度"));
         LinearLayout dCard = Ui.card(this);
         LinearLayout dRow = Ui.row(this);
@@ -170,11 +134,12 @@ public class ParticleActivity extends ZoomActivity {
         rlp.leftMargin = Ui.dp(this, 8);
         barRow.addView(Ui.resetSeek(this, bar, ParticleView.DEF_DENSITY), rlp);
         dCard.addView(barRow);
-        TextView dh = Ui.text(this, "调高会更密；默认这一档是「看得见但不挡字」的程度。", 10, Ui.FAINT, false);
+        TextView dh = Ui.text(this, "分远中近三层：小的慢、大的快；默认这一档看得见但不挡字。", 10, Ui.FAINT, false);
         dh.setPadding(0, Ui.dp(this, 4), 0, 0);
         dCard.addView(dh);
-        content.addView(withGap(dCard));
+        content.addView(gap(dCard));
 
+        // 4. 恢复默认
         TextView reset = Ui.button(this, "恢复默认", false, 46);
         LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
         rlp2.topMargin = Ui.dp(this, 16);
@@ -189,19 +154,9 @@ public class ParticleActivity extends ZoomActivity {
         });
         content.addView(reset);
 
-        final Switch fsw = on2;
         sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                if (fsw.isChecked() != on) fsw.setChecked(on);
                 ParticleView.setEnabled(ParticleActivity.this, on);
-                refresh();
-            }
-        });
-        on2.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                if (sw.isChecked() != on) sw.setChecked(on);
-                ParticleView.setEnabled(ParticleActivity.this, on);
-                refresh();
             }
         });
         follow.setOnClickListener(new View.OnClickListener() {
@@ -210,11 +165,12 @@ public class ParticleActivity extends ZoomActivity {
                 refresh();
             }
         });
-        host.addView(root, new android.widget.FrameLayout.LayoutParams(-1, -1));
+
+        host.addView(root, new FrameLayout.LayoutParams(-1, -1));
         return host;
     }
 
-    private View withGap(View v) {
+    private View gap(View v) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = Ui.dp(this, 2);
         v.setLayoutParams(lp);
@@ -238,6 +194,7 @@ public class ParticleActivity extends ZoomActivity {
                     : Ui.round(Ui.dark ? 0xFF26262E : 0xFFF1EFF9, 9, this, 0, 0));
         }
         if (hex != null) hex.setText(String.format("#%06X", 0xFFFFFF & col));
-        if (preview != null) preview.reload();
+        // 本页自己那层粒子也立刻按新参数重画
+        if (pageLayer != null) pageLayer.reload();
     }
 }
