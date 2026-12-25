@@ -4,8 +4,6 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
@@ -31,15 +29,13 @@ public class ParticleView extends View {
     private static final int LAYERS = 3;
 
     // 每层参数：半径(dp) / 下落速度(dp/s) / 透明度 / 摆幅(dp) / 摆动频率(rad/s)
-    private static final float[][] R_MIN   = {{1.0f, 1.9f}, {2.0f, 3.0f}, {3.1f, 4.3f}};
+    private static final float[][] R_DARK  = {{1.0f, 1.9f}, {2.0f, 3.0f}, {3.1f, 4.3f}};
+    private static final float[][] R_LIGHT = {{1.0f, 1.5f}, {2.0f, 2.5f}, {3.0f, 4.0f}};
     private static final float[][] V_RANGE = {{7f, 13f}, {13f, 21f}, {21f, 32f}};
     // alpha 两套：暗底用柔光白（现在是这套，观感已认可）；亮底改用冷灰蓝 + 低 alpha，靠明暗差显形
     private static final float[][] A_DARK  = {{0.22f, 0.34f}, {0.36f, 0.50f}, {0.52f, 0.68f}};
-    private static final float[][] A_LIGHT = {{0.12f, 0.20f}, {0.20f, 0.30f}, {0.32f, 0.42f}};
-    // 亮色景深补偿：近景稍大，远景不动
-    private static final float[] SIZE_LIGHT = {1.00f, 1.05f, 1.10f};
-
-    private static final PorterDuffXfermode MULTIPLY = new PorterDuffXfermode(PorterDuff.Mode.MULTIPLY);
+    private static final float[][] A_LIGHT = {{0.08f, 0.12f}, {0.14f, 0.20f}, {0.20f, 0.28f}};
+    private static final float A_LIGHT_MAX = 0.32f;   // 亮色任何层都不超过这个不透明度
     private static final float[][] AMP     = {{2.5f, 5f}, {5f, 10f}, {9f, 17f}};
     private static final float[][] FRQ     = {{0.5f, 1.0f}, {0.7f, 1.3f}, {0.9f, 1.6f}};
 
@@ -132,7 +128,7 @@ public class ParticleView extends View {
         if (col != tint || themeChanged) {
             tint = col;
             buildDots();                       // 只在换主题/换颜色时重建，帧内不碰
-            dotPaint.setXfermode(darkTheme ? null : MULTIPLY);
+            dotPaint.setXfermode(null);      // 一律 SrcOver：不再用 Multiply，避免整块矩形被压暗成方块
             seed(0, count);                    // alpha/尺寸表跟着主题走
         }
         int want = Math.min(MAX, countFor(density(getContext())));
@@ -158,8 +154,8 @@ public class ParticleView extends View {
             float cx = size / 2f;
             // 暗色：中心实、0.42 处仍有 68%，边缘化开 → 柔光感
             // 亮色：中心稍实、边缘更快收干净 → 一颗安静的灰点，不出光晕
-            float[] stops = darkTheme ? new float[]{0f, 0.42f, 1f} : new float[]{0f, 0.30f, 1f};
-            int mid = darkTheme ? 175 : 150;
+            float[] stops = darkTheme ? new float[]{0f, 0.42f, 1f} : new float[]{0f, 0.28f, 1f};
+            int mid = darkTheme ? 175 : 165;
             RadialGradient g = new RadialGradient(cx, cx, cx,
                     new int[]{withAlpha(tint, 255), withAlpha(tint, mid), withAlpha(tint, 0)},
                     stops, Shader.TileMode.CLAMP);
@@ -181,9 +177,11 @@ public class ParticleView extends View {
             float q = (float) i / Math.max(1, to - from);
             int l = q < 0.40f ? 0 : (q < 0.75f ? 1 : 2);
             layer[i] = l;
-            rBase[i] = dp(R_MIN[l][0] + (float) Math.random() * (R_MIN[l][1] - R_MIN[l][0]));
+            float[][] rTbl = darkTheme ? R_DARK : R_LIGHT;
+            rBase[i] = dp(rTbl[l][0] + (float) Math.random() * (rTbl[l][1] - rTbl[l][0]));
             float[][] aTbl = darkTheme ? A_DARK : A_LIGHT;
             a[i] = aTbl[l][0] + (float) Math.random() * (aTbl[l][1] - aTbl[l][0]);
+            if (!darkTheme && a[i] > A_LIGHT_MAX) a[i] = A_LIGHT_MAX;
             vy[i] = dp(V_RANGE[l][0] + (float) Math.random() * (V_RANGE[l][1] - V_RANGE[l][0]));
             amp[i] = dp(AMP[l][0] + (float) Math.random() * (AMP[l][1] - AMP[l][0]));
             frq[i] = FRQ[l][0] + (float) Math.random() * (FRQ[l][1] - FRQ[l][0]);
@@ -197,10 +195,7 @@ public class ParticleView extends View {
 
     private void applySize() {
         float f = sizeScale(getContext()) / 100f;
-        for (int i = 0; i < count; i++) {
-            float lm = darkTheme ? 1f : SIZE_LIGHT[layer[i]];
-            r[i] = rBase[i] * f * lm;
-        }
+        for (int i = 0; i < count; i++) r[i] = rBase[i] * f;
     }
 
     private void respawn(int i) {
