@@ -159,7 +159,7 @@ public final class Ui {
 
     public static GradientDrawable glass(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xD91D1D23, 0xC014141A} : new int[]{0xE6FFFFFF, 0xC7F6F4FD});
+                dark ? new int[]{0xCC1D1D23, 0xB314141A} : new int[]{0xDDFFFFFF, 0xBEF6F4FD});
         g.setCornerRadius(dp(c, radiusDp));
         g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x1FFFFFFF : 0xE6FFFFFF);
         return g;

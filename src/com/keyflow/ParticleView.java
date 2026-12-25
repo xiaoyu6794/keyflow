@@ -25,7 +25,7 @@ public class ParticleView extends View {
 
     public static final int DEF_DENSITY = 38;
 
-    private static final int MAX = 48;      // 总粒子上限，性能优先
+    private static final int MAX = 72;      // 总粒子上限：密度拉满也压在这个数，性能优先
     private static final int LAYERS = 3;
 
     // 每层参数：半径(dp) / 下落速度(dp/s) / 透明度 / 摆幅(dp) / 摆动频率(rad/s)
@@ -40,6 +40,7 @@ public class ParticleView extends View {
     private final float[] bx = new float[MAX];      // 漂移基准 X
     private final float[] y = new float[MAX];
     private final float[] r = new float[MAX];
+    private final float[] rBase = new float[MAX];   // 未乘大小倍率的半径
     private final float[] a = new float[MAX];
     private final float[] vy = new float[MAX];
     private final float[] amp = new float[MAX];
@@ -98,8 +99,19 @@ public class ParticleView extends View {
         return Ui.dark ? 0xFFF3F1FF : 0xFFAEB3D8;
     }
 
+    /** 密度 0~100 → 粒子数：跨度拉大，调到高真的会明显变密，但仍留上限。 */
     public static int countFor(int density) {
-        return Math.max(8, Math.min(45, Math.round(13 + density * 0.37f)));
+        return Math.max(6, Math.min(MAX, Math.round(6 + density * 0.66f)));
+    }
+
+    /** 粒子大小百分比，40~200，默认 100。 */
+    public static int sizeScale(Context c) {
+        int v = Cfg.sp(c).getInt("particle_size", 100);
+        return Math.max(40, Math.min(200, v));
+    }
+
+    public static void setSizeScale(Context c, int v) {
+        Cfg.setInt(c, "particle_size", Math.max(40, Math.min(200, v)));
     }
 
     /** 读一次设置：颜色变了重建柔点位图，密度变了补粒子。 */
@@ -112,6 +124,7 @@ public class ParticleView extends View {
         int want = Math.min(MAX, countFor(density(getContext())));
         if (want > count) { seed(count, want); count = want; }
         else if (want < count) count = want;
+        applySize();
         invalidate();
     }
 
@@ -150,7 +163,7 @@ public class ParticleView extends View {
             float q = (float) i / Math.max(1, to - from);
             int l = q < 0.40f ? 0 : (q < 0.75f ? 1 : 2);
             layer[i] = l;
-            r[i] = dp(R_MIN[l][0] + (float) Math.random() * (R_MIN[l][1] - R_MIN[l][0]));
+            rBase[i] = dp(R_MIN[l][0] + (float) Math.random() * (R_MIN[l][1] - R_MIN[l][0]));
             a[i] = A_RANGE[l][0] + (float) Math.random() * (A_RANGE[l][1] - A_RANGE[l][0]);
             vy[i] = dp(V_RANGE[l][0] + (float) Math.random() * (V_RANGE[l][1] - V_RANGE[l][0]));
             amp[i] = dp(AMP[l][0] + (float) Math.random() * (AMP[l][1] - AMP[l][0]));
@@ -160,6 +173,12 @@ public class ParticleView extends View {
             y[i] = (float) Math.random() * h;                   // 初始铺满，不从同一条线齐落
             ph[i] = (float) (Math.random() * Math.PI * 2);      // 相位不同 → 不会同步摆
         }
+        applySize();
+    }
+
+    private void applySize() {
+        float f = sizeScale(getContext()) / 100f;
+        for (int i = 0; i < count; i++) r[i] = rBase[i] * f;
     }
 
     private void respawn(int i) {
@@ -251,12 +270,15 @@ public class ParticleView extends View {
         }
     }
 
-    /** 粒子层盖在内容之上（不拦触摸），压在最下面会被不透明卡片挡住看不见。 */
+    /**
+     * 粒子层垫在内容下面：卡片是半透明的，粒子在卡片底下飘、能透出一点轮廓；
+     * 空白处则完整可见。放在 index 0（底色之上、内容之下）。
+     */
     public static void attach(ViewGroup root) {
         if (!enabled(root.getContext())) return;
         ParticleView v = new ParticleView(root.getContext());
         v.setClickable(false);
         v.setFocusable(false);
-        root.addView(v, new ViewGroup.LayoutParams(-1, -1));
+        root.addView(v, 0, new ViewGroup.LayoutParams(-1, -1));
     }
 }

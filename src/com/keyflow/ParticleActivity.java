@@ -18,6 +18,8 @@ public class ParticleActivity extends ZoomActivity {
     private TextView follow;
     private Switch sw;
     private android.widget.SeekBar bar;
+    private android.widget.SeekBar sizeBar;
+    private TextView sizeValue;
     private ParticleView pageLayer;
 
     @Override protected void onCreate(Bundle b) {
@@ -38,7 +40,7 @@ public class ParticleActivity extends ZoomActivity {
             pageLayer = new ParticleView(this);      // 本页自己那层，改参数时直接 reload
             pageLayer.setClickable(false);
             pageLayer.setFocusable(false);
-            host.addView(pageLayer, new FrameLayout.LayoutParams(-1, -1));
+            host.addView(pageLayer, 0, new FrameLayout.LayoutParams(-1, -1));
         }
 
         LinearLayout root = Ui.col(this);
@@ -107,10 +109,10 @@ public class ParticleActivity extends ZoomActivity {
         content.addView(gap(cCard));
 
         // 3. 密集程度
-        content.addView(Ui.section(this, "密集程度"));
+        content.addView(Ui.section(this, "粒子密度"));
         LinearLayout dCard = Ui.card(this);
         LinearLayout dRow = Ui.row(this);
-        dRow.addView(Ui.text(this, "粒子数量", 13.5f, Ui.INK, true),
+        dRow.addView(Ui.text(this, "粒子密度", 13.5f, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
         densityValue = Ui.text(this, "", 12, Ui.ACCENT, true);
         dRow.addView(densityValue);
@@ -134,12 +136,45 @@ public class ParticleActivity extends ZoomActivity {
         rlp.leftMargin = Ui.dp(this, 8);
         barRow.addView(Ui.resetSeek(this, bar, ParticleView.DEF_DENSITY), rlp);
         dCard.addView(barRow);
-        TextView dh = Ui.text(this, "分远中近三层：小的慢、大的快；默认这一档看得见但不挡字。", 10, Ui.FAINT, false);
+        TextView dh = Ui.text(this, "越高雪越密（6~72 颗）；分远中近三层，小的慢、大的快。", 10, Ui.FAINT, false);
         dh.setPadding(0, Ui.dp(this, 4), 0, 0);
         dCard.addView(dh);
         content.addView(gap(dCard));
 
-        // 4. 恢复默认
+        // 4. 粒子大小
+        content.addView(Ui.section(this, "粒子大小"));
+        LinearLayout sCard = Ui.card(this);
+        LinearLayout sRow = Ui.row(this);
+        sRow.addView(Ui.text(this, "粒子大小", 13.5f, Ui.INK, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        sizeValue = Ui.text(this, "", 12, Ui.ACCENT, true);
+        sRow.addView(sizeValue);
+        sCard.addView(sRow);
+        sizeBar = Ui.slider(this);
+        sizeBar.setMax(160);
+        sizeBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sizeBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sizeBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int progress, boolean fromUser) {
+                if (fromUser) ParticleView.setSizeScale(ParticleActivity.this, 40 + progress);
+                refresh();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) {}
+        });
+        LinearLayout sBarRow = Ui.row(this);
+        sBarRow.setPadding(0, Ui.dp(this, 6), 0, 0);
+        sBarRow.addView(sizeBar, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
+        slp.leftMargin = Ui.dp(this, 8);
+        sBarRow.addView(Ui.resetSeek(this, sizeBar, 100 - 40), slp);
+        sCard.addView(sBarRow);
+        TextView shh = Ui.text(this, "40%~200%，同时放大三层雪的颗粒；默认 100%。", 10, Ui.FAINT, false);
+        shh.setPadding(0, Ui.dp(this, 4), 0, 0);
+        sCard.addView(shh);
+        content.addView(gap(sCard));
+
+        // 5. 恢复默认
         TextView reset = Ui.button(this, "恢复默认", false, 46);
         LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
         rlp2.topMargin = Ui.dp(this, 16);
@@ -148,6 +183,7 @@ public class ParticleActivity extends ZoomActivity {
             @Override public void onClick(View v) {
                 ParticleView.setColor(ParticleActivity.this, 0);
                 ParticleView.setDensity(ParticleActivity.this, ParticleView.DEF_DENSITY);
+                ParticleView.setSizeScale(ParticleActivity.this, 100);
                 ParticleView.setEnabled(ParticleActivity.this, true);
                 refresh();
             }
@@ -183,6 +219,9 @@ public class ParticleActivity extends ZoomActivity {
         int d = ParticleView.density(this);
         if (bar != null && bar.getProgress() != d) bar.setProgress(d);
         if (densityValue != null) densityValue.setText(d + "%  ·  " + ParticleView.countFor(d) + " 颗");
+        int sz = ParticleView.sizeScale(this);
+        if (sizeBar != null && sizeBar.getProgress() != sz - 40) sizeBar.setProgress(sz - 40);
+        if (sizeValue != null) sizeValue.setText(sz + "%");
         boolean isFollow = ParticleView.color(this) == 0;
         int col = ParticleView.resolveColor(this);
         if (wheel != null) wheel.setColor(col);

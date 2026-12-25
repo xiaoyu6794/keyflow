@@ -235,9 +235,8 @@ public class MainActivity extends Activity {
                 particleLayer = new ParticleView(this);
                 particleLayer.setClickable(false);
                 particleLayer.setFocusable(false);
-                // 压在内容之上、底部导航之下
-                int idx = pageHost.getChildCount() > 1 ? 1 : pageHost.getChildCount();
-                pageHost.addView(particleLayer, idx, new FrameLayout.LayoutParams(-1, -1));
+                // 垫在内容之下：卡片半透明，粒子能透出一点轮廓
+                pageHost.addView(particleLayer, 0, new FrameLayout.LayoutParams(-1, -1));
             } else {
                 particleLayer.reload();
             }
