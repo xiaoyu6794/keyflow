@@ -355,31 +355,7 @@ public class MapService extends AccessibilityService {
                     releaseAll();
                 }
             }
-            // 注入自愈：一直失败说明注入后端坏了（Shizuku 代理被清、权限没了、无障碍手势被系统丢掉），
-            // 直接换/重建注入后端，不然就是「怎么按都没反应」。
-            if (Diag.fails != lastFailsSeen) {
-                if (Diag.fails - lastFailsSeen >= 3) {
-                    boolean wasShizuku = injShizuku;
-                    Diag.add("注入连续失败 " + (Diag.fails - lastFailsSeen) + " 次（当前后端="
-                            + (wasShizuku ? "Shizuku" : "无障碍") + "），重建注入后端");
-                    Diag.lastError = "注入失败自动重建";
-                    if (wasShizuku) {
-                        // Shizuku 注入反复失败：先彻底退回无障碍注入，保证按键还能用
-                        shizukuBlocked = true;
-                    }
-                    try { if (inj != null) { inj.releaseAll(); inj.shutdown(); } } catch (Throwable ignored) {}
-                    inj = null;
-                    syncInjectorMode();
-                    Notif.toast(MapService.this, wasShizuku && !injShizuku
-                            ? "Shizuku 注入不可用，已切回无障碍注入，再按一下键试试"
-                            : "注入已自动复位，再按一下键试试");
-                }
-                lastFailsSeen = Diag.fails;
-            }
-            // 后端跟着 Shizuku 状态走：授权被撤/服务停了就退回无障碍，授权回来再自动升回 Shizuku。
-            // 少了这一步，只要选过「Shizuku 激活」，Shizuku 一没授权就是全键哑掉且永远不恢复。
-            try { syncInjectorMode(); } catch (Throwable t) { Diag.add("切换注入后端失败 " + t); }
-            h.postDelayed(this, 3000);
+            h.postDelayed(this, 5000);
         }
     };
 
@@ -2285,6 +2261,18 @@ public class MapService extends AccessibilityService {
                 Diag.lastError = "注入后端不可用";
                 return;
             }
+        } else if (injShizuku && !shizukuBlocked && Diag.fails - lastFailsSeen >= 3) {
+            // Shizuku 注入连续失败（权限被撤 / 服务被杀 / 代理失效）：退回无障碍注入，
+            // 否则就是「所有键都没反应」。只在真有失败时判断，正常按键盘零开销。
+            lastFailsSeen = Diag.fails;
+            shizukuBlocked = true;
+            Diag.add("Shizuku 注入连续失败，切回无障碍注入");
+            Diag.lastError = "Shizuku 注入失败，已切回无障碍";
+            try { inj.releaseAll(); } catch (Throwable ignored) {}
+            try { inj.shutdown(); } catch (Throwable ignored) {}
+            inj = null;
+            syncInjectorMode();
+            Notif.toast(this, "Shizuku 注入不可用，已切回无障碍注入，再按一下键试试");
         }
         // 加按新手指之前，先把“待松”的方向真正松开，别让新手势把它打断
         if (zeroPending) {
