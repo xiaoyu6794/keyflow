@@ -30,10 +30,12 @@ public class ParticleActivity extends ZoomActivity {
     }
 
     private View build() {
+        // 外层宿主：底色 + 粒子层（粒子在内容之上，但只有一帧高度的空 View，不做布局占位）
+        android.widget.FrameLayout host = new android.widget.FrameLayout(this);
+        host.setBackground(Ui.bg(this));
+        host.setFitsSystemWindows(true);
+        ParticleView.attach(host);
         LinearLayout root = Ui.col(this);
-        root.setBackground(Ui.bg(this));
-        root.setFitsSystemWindows(true);
-        ParticleView.attach(root);
 
         LinearLayout bar2 = Ui.row(this);
         bar2.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8));
@@ -58,7 +60,7 @@ public class ParticleActivity extends ZoomActivity {
         root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
         TextView intro = Ui.text(this,
-                "页面上飘一层很淡的小光点，慢慢往上浮。默认压得很轻，看内容不受影响，停下来看才看得见。",
+                "页面上飘一层很淡的小光点，像雪花一样慢慢往下落、左右轻轻摆。默认压得很轻，看内容不受影响，停下来看才看得见。",
                 10.5f, Ui.FAINT, false);
         intro.setLineSpacing(Ui.dp(this, 3), 1f);
         intro.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10));
@@ -208,7 +210,8 @@ public class ParticleActivity extends ZoomActivity {
                 refresh();
             }
         });
-        return root;
+        host.addView(root, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        return host;
     }
 
     private View withGap(View v) {

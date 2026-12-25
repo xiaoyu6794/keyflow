@@ -7,7 +7,7 @@ import android.view.View;
 import android.view.ViewGroup;
 
 /**
- * 背景粒子层：一层轻飘飘的小光点，慢慢往上浮、自己明暗呼吸。
+ * 背景粒子层：一层轻飘飘的小光点，像雪花一样慢慢往下落、左右轻摆，自己明暗呼吸。
  * 参数都在设置-外观-背景粒子里调（开关 / 颜色 / 密集程度），这里只负责画。
  * 默认压得很淡（不挡字、不抢眼），停下来看才注意到。
  */
@@ -101,9 +101,9 @@ public class ParticleView extends View {
         for (int i = Math.max(0, from); i < Math.min(MAX, to); i++) {
             xs[i] = (float) Math.random() * w;
             ys[i] = (float) Math.random() * h;
-            rs[i] = dp(1.1f + (float) Math.random() * 3.6f);
-            vxs[i] = (float) (Math.random() - 0.5) * dp(9);
-            vys[i] = -dp(4 + (float) Math.random() * 11);
+            rs[i] = dp(1.1f + (float) Math.random() * 3.9f);
+            vxs[i] = (float) (Math.random() - 0.5) * dp(6);
+            vys[i] = dp(5 + (float) Math.random() * 13);
             phs[i] = (float) (Math.random() * Math.PI * 2);
             sps[i] = 0.5f + (float) Math.random() * 0.7f;
         }
@@ -169,18 +169,19 @@ public class ParticleView extends View {
         p.setShader(null);
 
         for (int i = 0; i < count; i++) {
+            // 往下落 + 左右像雪花一样轻轻打摆
             ys[i] += vys[i] * dt;
-            xs[i] += vxs[i] * dt;
+            xs[i] += (vxs[i] + (float) Math.sin(phs[i]) * dp(7)) * dt;
             phs[i] += sps[i] * dt;
 
-            // 出界回收：从底部重新进来（看起来像一直有颗粒在往上飘）
-            if (ys[i] < -rs[i] * 4 || xs[i] < -rs[i] * 6 || xs[i] > w + rs[i] * 6) {
+            // 落到屏幕外就从上面重新飘下来；左右飘出去也拉回来
+            if (ys[i] > h + rs[i] * 4 || xs[i] < -rs[i] * 8 || xs[i] > w + rs[i] * 8) {
                 xs[i] = (float) Math.random() * w;
-                ys[i] = h + rs[i] * 2 + (float) Math.random() * dp(40);
-                vxs[i] = (float) (Math.random() - 0.5) * dp(9);
-                vys[i] = -dp(4 + (float) Math.random() * 11);
-                rs[i] = dp(1.1f + (float) Math.random() * 3.6f);
-                phs[i] = 0;
+                ys[i] = -rs[i] * 3 - (float) Math.random() * dp(60);
+                vxs[i] = (float) (Math.random() - 0.5) * dp(6);
+                vys[i] = dp(5 + (float) Math.random() * 13);
+                rs[i] = dp(1.1f + (float) Math.random() * 3.9f);
+                phs[i] = (float) (Math.random() * Math.PI * 2);
             }
 
             // 亮度：呼吸 + 靠近上下边缘淡出，避免边缘一刀切
