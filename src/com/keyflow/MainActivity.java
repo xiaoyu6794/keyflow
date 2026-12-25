@@ -2695,6 +2695,10 @@ content.addView(look);
             }
         }));
         more.addView(divider());
+        more.addView(moreRow("输入注入方式", injectSubText(), new View.OnClickListener() {
+            @Override public void onClick(View v) { showInjectPicker(); }
+        }));
+        more.addView(divider());
         more.addView(moreRow("后台保活与前台识别",
                 "电池优化 / 使用情况访问 / 无障碍 / 隐藏后台 / 白名单",
                 new View.OnClickListener() {
@@ -2707,6 +2711,32 @@ content.addView(look);
             }
         }));
         content.addView(more);
+    }
+
+    private String injectSubText() {
+        int mode = Cfg.injectMode(this);
+        String cur = "当前：" + MapService.backendName();
+        if (mode == 1) return "只用 Shizuku（旧版同款）· " + cur;
+        if (mode == 2) return "只用无障碍 · " + cur;
+        return "自动 · " + cur;
+    }
+
+    private void showInjectPicker() {
+        final int mode = Cfg.injectMode(this);
+        String[] items = new String[]{
+                (mode == 0 ? "✓ " : "") + "自动（Shizuku 可用就用它，否则无障碍）",
+                (mode == 1 ? "✓ " : "") + "只用 Shizuku 原生注入（和旧版一样）",
+                (mode == 2 ? "✓ " : "") + "只用无障碍注入（不用 Shizuku）"
+        };
+        KfDialog.items(this, false, "输入注入方式 · 当前 " + MapService.backendName(), items,
+                new KfDialog.OnItem() {
+                    @Override public void onItem(int which) {
+                        Cfg.setInjectMode(MainActivity.this, which);
+                        MapService.refreshInjectorBackend();
+                        Notif.toast(MainActivity.this, "已切换：" + MapService.backendName());
+                        render();
+                    }
+                }, "关闭", 0.62f);
     }
 
     private void openUsageAccessSettings() {

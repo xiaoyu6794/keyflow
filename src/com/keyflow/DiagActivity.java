@@ -349,6 +349,7 @@ public class DiagActivity extends ZoomActivity {
         StringBuilder b = new StringBuilder();
         b.append("无障碍    ").append(s == null ? "未连接" : "已连接").append('\n');
         b.append("悬浮球    ").append(OverlayService.I == null ? "未开启" : "运行中").append('\n');
+        b.append("注入后端  ").append(MapService.backendName()).append('\n');
         b.append("前台      ").append(s == null ? "—" : MapService.fgStatic()).append('\n');
         b.append("最近按键  ").append(Diag.lastKey).append('\n');
         b.append("按住手指  ").append(s == null ? "—" : s.chain()).append('\n');

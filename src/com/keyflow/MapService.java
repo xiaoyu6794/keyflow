@@ -516,12 +516,25 @@ public class MapService extends AccessibilityService {
 
     /** 只有「选了 Shizuku 激活 + 已授权 + 服务在线」才用 Shizuku 后端，否则一律走无障碍注入。 */
     private boolean useShizukuBackend() {
+        int mode = Cfg.injectMode(this);
+        if (mode == 2) return false;                        // 只用无障碍
+        if (mode == 1) {                                    // 只用 Shizuku：完全照旧版判断，不看授权状态
+            shizukuBlocked = false;
+            return Cfg.actShizuku(this);
+        }
         if (shizukuBlocked || !Cfg.actShizuku(this)) return false;
         try {
             return ShizukuActivation.state(this) == ShizukuActivation.State.READY;
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** 诊断/设置里显示当前真正在用的注入后端。 */
+    public static String backendName() {
+        MapService s = I;
+        if (s == null) return "无障碍服务未连接";
+        return s.injShizuku ? "Shizuku 原生注入" : "无障碍注入";
     }
 
     private void syncInjectorMode() {
