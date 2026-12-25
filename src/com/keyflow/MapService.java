@@ -342,6 +342,7 @@ public class MapService extends AccessibilityService {
         }
     }
 
+    private int lastFailsSeen = 0;
     private final Runnable watchdog = new Runnable() {
         @Override public void run() {
             if (!down.isEmpty()) {
@@ -352,7 +353,21 @@ public class MapService extends AccessibilityService {
                     releaseAll();
                 }
             }
-            h.postDelayed(this, 5000);
+            // 注入自愈：一直失败说明注入后端坏了（如 Shizuku 代理被清、无障碍手势被系统丢掉），
+            // 直接重建注入后端，不然就是「怎么按都没反应」。
+            if (Diag.fails != lastFailsSeen) {
+                if (Diag.fails - lastFailsSeen >= 3) {
+                    Diag.add("注入连续失败 " + (Diag.fails - lastFailsSeen) + " 次，重建注入后端");
+                    Diag.lastError = "注入失败自动重建";
+                    try { if (inj != null) { inj.releaseAll(); inj.shutdown(); } } catch (Throwable ignored) {}
+                    inj = null;
+                    injShizuku = !Cfg.actShizuku(MapService.this);   // 骗过 syncInjectorMode 的重建判断
+                    syncInjectorMode();
+                    Notif.toast(MapService.this, "注入已自动复位，再按一下键试试");
+                }
+                lastFailsSeen = Diag.fails;
+            }
+            h.postDelayed(this, 3000);
         }
     };
 
@@ -606,9 +621,8 @@ public class MapService extends AccessibilityService {
         lastViewY = Integer.MIN_VALUE;
         if (inj != null) {
             try {
-                inj.releaseAll();
+                inj.releaseAll();     // 只松手 + 清摇杆原点；绝不 hardReset（Shizuku 那边会把代理一起清掉）
                 inj.clearPivot();
-                inj.hardReset();
             } catch (Throwable ignored) {
             }
         }
@@ -1637,6 +1651,17 @@ public class MapService extends AccessibilityService {
     }
 
     @Override protected boolean onKeyEvent(KeyEvent event) {
+        try {
+            return handleKey(event);
+        } catch (Throwable t) {
+            // 任何一支逻辑抛异常都只影响这一次按键，不能让整个服务挂掉（那样就是「所有键都失灵」）
+            Diag.add("按键处理异常：" + t);
+            Diag.lastError = "按键处理异常";
+            return false;
+        }
+    }
+
+    private boolean handleKey(KeyEvent event) {
         if (event == null) return false;
         if (event.getAction() == KeyEvent.ACTION_DOWN) noteKeyDevice(event);
         int code = event.getKeyCode();

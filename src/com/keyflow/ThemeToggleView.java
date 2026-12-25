@@ -36,6 +36,8 @@ public class ThemeToggleView extends View {
     private float iconR;
     private float innerR;
     private boolean interactive;
+    /** 旋转/确认/换主题期间锁死：连点不再进入，避免放大卡在中间。 */
+    private boolean locked = false;
     private long lastSpinTime;
     private OnToggleListener listener;
     private boolean longFired;
@@ -162,7 +164,9 @@ public class ThemeToggleView extends View {
         }
         switch (motionEvent.getActionMasked()) {
             case 0:
-                if (this.confirming || this.releasedShort || !insideCircle(motionEvent.getX(), motionEvent.getY())) {
+                // 旋转期间（含换主题那一轮）直接拒绝点击：不做放大、不做旋转
+                if (this.locked || MainActivity.themeBusy || this.confirming || this.releasedShort
+                        || !insideCircle(motionEvent.getX(), motionEvent.getY())) {
                     return false;
                 }
                 startPress();
@@ -212,6 +216,7 @@ public class ThemeToggleView extends View {
         cancelAnim(this.scaleAnim);
         cancelAnim(this.rotAnim);
         this.pressed = true;
+        this.locked = true;          // 从这一刻起锁到回弹结束
         this.longMode = false;
         this.longFired = false;
         this.releasedShort = false;
@@ -296,6 +301,7 @@ public class ThemeToggleView extends View {
         removeCallbacks(this.longRunnable);
         removeCallbacks(this.spinRunnable);
         this.pressed = false;
+        this.locked = false;
         this.longMode = false;
         this.longFired = false;
         this.releasedShort = false;
@@ -438,6 +444,8 @@ public class ThemeToggleView extends View {
                     ThemeToggleView.this.scale = 1.0f;
                     ThemeToggleView.this.confirming = false;
                     ThemeToggleView.this.releasedShort = false;
+                    ThemeToggleView.this.locked = false;      // 回弹结束才解锁
+
                     ThemeToggleView.this.invalidate();
                 }
             }
@@ -456,6 +464,7 @@ public class ThemeToggleView extends View {
         this.scale = SHRINK_SCALE;
         this.rotation = norm360(f);
         this.confirming = true;
+        this.locked = true;
         if (f2 > 0.5f && j > 0) {
             float f4 = this.rotation;
             final float f5 = f2 + f4;

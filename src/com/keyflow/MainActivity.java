@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
     private View pendingFresh;
     private android.animation.Animator themeAnim;
     /** 换主题正在进行中：连点时合并成一次，不然会把主线程排满（表现为点不动/卡死）。 */
-    private boolean themeBusy = false;
+    static boolean themeBusy = false;
     private boolean themeAgain = false;
     private View themeOrigin;
     private static final long THEME_MS = 450L;
