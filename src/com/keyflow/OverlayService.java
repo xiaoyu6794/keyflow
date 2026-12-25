@@ -13,8 +13,12 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.Point;
 import android.graphics.RectF;
+import android.graphics.LinearGradient;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -4631,32 +4635,130 @@ public class OverlayService extends Service {
 
     static final class NotifyMode { static volatile boolean changed = false; }
 
+    /**
+     * 悬浮球：跟着应用图标走 3D 立体感 —— 球体高光/边缘反光/内阴影 + 立体环 + 中心凸点 + 绿色闪电。
+     * 全部代码绘制，任意尺寸都清晰，按下时轻微压暗并缩小。
+     */
     private static class Bubble extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean pressed;
+        private float cx, cy, r;
+        private RadialGradient body, innerShade, spec, dotGrad, halo;
+        private LinearGradient ringGrad, boltGrad;
+        private final Path bolt = new Path();
+
         Bubble(Context c) { super(c); }
+
         public void setPressed(boolean b) { pressed = b; invalidate(); }
+
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            cx = w / 2f;
+            cy = h / 2f;
+            r = Math.min(w, h) / 2f - w * 0.03f;
+            // 球体：左上高光 → 中层蓝 → 右下深蓝，做出球面感
+            body = new RadialGradient(cx - r * 0.36f, cy - r * 0.42f, r * 1.55f,
+                    new int[]{0xFF86C8FF, 0xFF3C86F5, 0xFF1D5BD6, 0xFF0B2F80},
+                    new float[]{0f, 0.36f, 0.72f, 1f}, Shader.TileMode.CLAMP);
+            // 右下内阴影：让球体收进去
+            innerShade = new RadialGradient(cx + r * 0.30f, cy + r * 0.38f, r * 1.25f,
+                    new int[]{0x00000000, 0x00000000, 0x55103366},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+            // 左上镜面高光
+            spec = new RadialGradient(cx - r * 0.40f, cy - r * 0.50f, r * 0.70f,
+                    new int[]{0xCCFFFFFF, 0x33FFFFFF, 0x00FFFFFF},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+            halo = new RadialGradient(cx, cy + r * 0.16f, r * 1.02f,
+                    new int[]{0x33000A20, 0x00000A20}, new float[]{0.72f, 1f}, Shader.TileMode.CLAMP);
+            // 立体环：上亮下暗
+            ringGrad = new LinearGradient(cx, cy - r * 0.56f, cx, cy + r * 0.56f,
+                    new int[]{0xFFE9F4FF, 0xFFA9D2FF, 0xFF2E74E8},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+            // 绿色闪电
+            float bx = cx + r * 0.36f, by = cy - r * 0.64f, u = r * 0.33f;
+            bolt.reset();
+            bolt.moveTo(bx + u * 0.55f, by);
+            bolt.lineTo(bx - u * 0.42f, by + u * 0.95f);
+            bolt.lineTo(bx + u * 0.06f, by + u * 0.95f);
+            bolt.lineTo(bx - u * 0.30f, by + u * 1.85f);
+            bolt.lineTo(bx + u * 0.62f, by + u * 0.72f);
+            bolt.lineTo(bx + u * 0.10f, by + u * 0.72f);
+            bolt.close();
+            boltGrad = new LinearGradient(bx, by, bx, by + u * 1.9f,
+                    new int[]{0xFFB9FF6B, 0xFF3CE23C, 0xFF12A81C},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+            // 中心凸点
+            dotGrad = new RadialGradient(cx - r * 0.10f, cy - r * 0.12f, r * 0.42f,
+                    new int[]{0xFFDCEFFF, 0xFF4E93F5, 0xFF1B4FC0},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP);
+        }
+
         @Override protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight();
-            float cx = w / 2f, cy = h / 2f;
-            float r = Math.min(w, h) / 2f;
+            if (body == null) { onSizeChanged(getWidth(), getHeight(), 0, 0); }
+            int save = canvas.save();
+            if (pressed) {
+                canvas.scale(0.93f, 0.93f, cx, cy);
+            }
+            // 外圈柔和落影
             p.setStyle(Paint.Style.FILL);
-            p.setColor(pressed ? 0xFF3F6FE0 : 0xE6518BFF);
-            canvas.drawCircle(cx, cy, r - 2, p);
+            p.setShader(halo);
+            canvas.drawCircle(cx, cy, r * 1.02f, p);
+
+            // 球体
+            p.setShader(body);
+            canvas.drawCircle(cx, cy, r, p);
+            // 右下内阴影
+            p.setShader(innerShade);
+            canvas.drawCircle(cx, cy, r, p);
+            // 左上高光
+            p.setShader(spec);
+            canvas.drawCircle(cx, cy, r, p);
+
+            // 立体环（先画下方暗影环，再画主环，形成浮雕）
+            p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(w * 0.035f);
-            p.setColor(0x66FFFFFF);
-            canvas.drawCircle(cx, cy, r - 2, p);
-            p.setColor(Color.WHITE);
-            p.setStrokeWidth(w * 0.055f);
-            canvas.drawCircle(cx, cy, r * 0.34f, p);
-            canvas.drawLine(cx, cy - r * 0.62f, cx, cy - r * 0.42f, p);
-            canvas.drawLine(cx, cy + r * 0.42f, cx, cy + r * 0.62f, p);
-            canvas.drawLine(cx - r * 0.62f, cy, cx - r * 0.42f, cy, p);
-            canvas.drawLine(cx + r * 0.42f, cy, cx + r * 0.62f, cy, p);
+            p.setStrokeWidth(r * 0.15f);
+            p.setColor(0x55103366);
+            canvas.drawCircle(cx, cy + r * 0.05f, r * 0.50f, p);
+            p.setShader(ringGrad);
+            canvas.drawCircle(cx, cy, r * 0.50f, p);
+
+            // 环内碟面（略暗，体现凹陷）
+            p.setShader(null);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFF34C759);
-            canvas.drawCircle(cx + r * 0.48f, cy - r * 0.48f, r * 0.14f, p);
+            p.setColor(0x33103366);
+            canvas.drawCircle(cx, cy, r * 0.41f, p);
+
+            // 中心凸点
+            p.setShader(dotGrad);
+            canvas.drawCircle(cx, cy, r * 0.19f, p);
+
+            // 边缘反光（右上细弧）
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(r * 0.055f);
+            p.setShader(null);
+            p.setColor(0x99FFFFFF);
+            RectF oval = new RectF(cx - r * 0.985f, cy - r * 0.985f, cx + r * 0.985f, cy + r * 0.985f);
+            canvas.drawArc(oval, -68f, 84f, false, p);
+
+            // 绿色闪电
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(boltGrad);
+            canvas.drawPath(bolt, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(r * 0.028f);
+            p.setShader(null);
+            p.setColor(0x66FFFFFF);
+            canvas.drawPath(bolt, p);
+
+            if (pressed) {
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(null);
+                p.setColor(0x22000000);
+                canvas.drawCircle(cx, cy, r, p);
+            }
+            p.setShader(null);
+            canvas.restoreToCount(save);
         }
     }
 
