@@ -2716,17 +2716,15 @@ content.addView(look);
     private String injectSubText() {
         int mode = Cfg.injectMode(this);
         String cur = "当前：" + MapService.backendName();
-        if (mode == 1) return "只用 Shizuku（旧版同款）· " + cur;
-        if (mode == 2) return "只用无障碍 · " + cur;
-        return "自动 · " + cur;
+        if (mode == 1) return "只用无障碍 · " + cur;
+        return "官方原版（跟激活方式走）· " + cur;
     }
 
     private void showInjectPicker() {
         final int mode = Cfg.injectMode(this);
         String[] items = new String[]{
-                (mode == 0 ? "✓ " : "") + "自动（Shizuku 可用就用它，否则无障碍）",
-                (mode == 1 ? "✓ " : "") + "只用 Shizuku 原生注入（和旧版一样）",
-                (mode == 2 ? "✓ " : "") + "只用无障碍注入（不用 Shizuku）"
+                (mode == 0 ? "✓ " : "") + "官方原版（跟激活方式走，默认）",
+                (mode == 1 ? "✓ " : "") + "只用无障碍注入（不用 Shizuku）"
         };
         KfDialog.items(this, false, "输入注入方式 · 当前 " + MapService.backendName(), items,
                 new KfDialog.OnItem() {

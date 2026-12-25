@@ -136,30 +136,16 @@ public class ShizukuTouchInjector implements TouchInjector {
     }
 
     private boolean send(int action) {
-        // 失败一定要计次：MapService 的看门狗靠 Diag.fails 判断「注入是不是彻底坏了」，
-        // 不计次的话 Shizuku 一没授权就是全键静默失效、永远不会自愈。
-        if (!ensureReady()) {
-            Diag.fails++;
-            Diag.lastInject = "Shizuku " + lastError;
-            return false;
-        }
+        if (!ensureReady()) return false;
         MotionEvent ev = build(action);
         if (ev == null) return false;
         try {
             Object r = injectMethod.invoke(inputManager, ev, MODE_ASYNC);
             boolean ok = !(r instanceof Boolean) || (Boolean) r;
-            if (ok) {
-                dispatched++;
-                Diag.lastInject = "Shizuku injectInputEvent · 已提交";
-            } else {
-                Diag.fails++;
-                Diag.lastInject = "Shizuku injectInputEvent · 被拒绝";
-                error("injectInputEvent 返回 false");
-            }
+            if (ok) dispatched++;
+            else error("injectInputEvent 返回 false");
             return ok;
         } catch (Throwable t) {
-            Diag.fails++;
-            Diag.lastInject = "Shizuku injectInputEvent · 异常";
             error("injectInputEvent 异常 " + t.getClass().getSimpleName());
             injectMethod = null;
             inputManager = null;

@@ -106,9 +106,9 @@ public final class Cfg {
     public static int holdStyle(Context c) { return sp(c).getInt("hold_style", 0); }
     /** 卡片动画：0=无，1=Q弹（默认）。 */
     public static int cardAnim(Context c) { return clamp(sp(c).getInt("card_anim", 1), 0, 1); }
-    /** 输入注入方式：0=自动（Shizuku 已授权就用它，否则无障碍），1=只用 Shizuku（旧版行为），2=只用无障碍。 */
-    public static int injectMode(Context c) { return clamp(sp(c).getInt("inject_mode", 0), 0, 2); }
-    public static void setInjectMode(Context c, int v) { sp(c).edit().putInt("inject_mode", clamp(v, 0, 2)).apply(); }
+    /** 输入注入方式：0=官方原版（只看激活方式，默认），1=只用无障碍。 */
+    public static int injectMode(Context c) { return clamp(sp(c).getInt("inject_mode", 0), 0, 1); }
+    public static void setInjectMode(Context c, int v) { sp(c).edit().putInt("inject_mode", clamp(v, 0, 1)).apply(); }
 
     /** 激活方式：a11y=手动开启无障碍，shizuku=用 Shizuku 自动开启无障碍服务。 */
     public static String actMode(Context c) {
