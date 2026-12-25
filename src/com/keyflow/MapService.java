@@ -494,7 +494,19 @@ public class MapService extends AccessibilityService {
         return true;
     }
 
-    /** 按「执行次数 / 执行速率」把宏里的步骤挨个打出去。 */
+    private volatile boolean macroPlaying = false;
+    private int macroGen = 0;
+
+    /**
+     * 按「执行次数 / 执行速率」把宏里的步骤挨个打出去。
+     * 关键点（上一版全踩了）：
+     *  1. 一次只跑一个宏；执行中再按一次触发键＝停下（不会越按越乱、也不会停不下来）。
+     *  2. 严格串行：上一步手势要跑完（dur）再走下一步，间隔取「录制间隔 / 最小 6ms」里的大者，
+     *     否则新手势会把还在飞的那条取消掉 —— 表现就是「顺序错乱、有几个动作没出来」。
+     *  3. 循环执行（次数 >1）的时间轴是连续的，不再每次都从 0 开始把几遍叠在一起。
+     *  4. 开始前先松开所有手指、清掉摇杆状态；结束后再松一次并清摇杆 ——
+     *     否则宏里那些「圆心→方向」的滑动会留下幽灵手指，续接心跳一直抢手势，按键就全失灵了。
+     */
     public void playMacro(final Macros.Macro m) {
         if (m == null || m.steps == null || m.steps.isEmpty()) {
             Notif.toast(this, "这个宏还没有录制内容");
@@ -504,23 +516,100 @@ public class MapService extends AccessibilityService {
             Notif.toast(this, "注入后端没准备好");
             return;
         }
+        if (macroPlaying) {              // 再按一次＝停，别叠出第二遍
+            stopMacro();
+            Notif.toast(this, "已停止宏");
+            return;
+        }
         final float scale = 100f / Cfg.clamp(m.speed, 30, 300);
-        int times = Cfg.clamp(m.times, 1, 999);
-        Notif.toast(this, "执行「" + m.name + "」");
-        for (int rep = 0; rep < times; rep++) {
-            long t = 0;
-            for (final Macros.Step st : m.steps) {
-                t += Math.max(0, st.gap);
-                h.postDelayed(new Runnable() {
-                    @Override public void run() {
-                        if (inj == null) return;
-                        if (st.type == Macros.STEP_SWIPE) {
-                            inj.swipe(st.x, st.y, st.x2, st.y2, Math.max(40, st.dur));
-                        } else {
-                            inj.tap(st.x, st.y, Math.max(24, st.dur));
-                        }
+        final int times = Cfg.clamp(m.times, 1, 999);
+        final java.util.ArrayList<Macros.Step> flat = new java.util.ArrayList<>();
+        for (int rep = 0; rep < times; rep++) flat.addAll(m.steps);
+        Notif.toast(this, "执行「" + m.name + "」" + (times > 1 ? " × " + times : ""));
+        macroPlaying = true;
+        final int gen = ++macroGen;
+        resetJoyForMacro();
+        Diag.add("宏执行开始：" + m.name + " 步=" + m.steps.size() + " 次=" + times
+                + " 速率=" + speedTextStatic(m.speed));
+        final int[] idx = {0};
+        h.post(new Runnable() {
+            @Override public void run() {
+                if (gen != macroGen) return;
+                if (inj == null) { endMacro(gen, "注入后端没了"); return; }
+                if (idx[0] >= flat.size()) { endMacro(gen, "跑完"); return; }
+                Macros.Step st = flat.get(idx[0]++);
+                long dur = st.type == Macros.STEP_SWIPE
+                        ? Math.max(40, Math.round(st.dur * scale))
+                        : Math.max(24, Math.round(st.dur * scale));
+                try {
+                    if (st.type == Macros.STEP_SWIPE) {
+                        inj.swipe(st.x, st.y, st.x2, st.y2, (int) Math.min(1200, dur));
+                    } else {
+                        inj.tap(st.x, st.y, (int) Math.min(1200, dur));
                     }
-                }, Math.round(t * scale));
+                } catch (Throwable t) {
+                    Diag.add("宏执行出错（第 " + idx[0] + " 步）" + t);
+                }
+                // 下一步的等待：先等这一步的手势跑完，再加上它记录的间隔（太挤就补 6ms）
+                long wait = dur;
+                if (idx[0] < flat.size()) {
+                    Macros.Step nx = flat.get(idx[0]);
+                    long gap = Math.round(Math.max(0, nx.gap) * scale);
+                    wait = Math.max(dur + 6, dur + gap);
+                } else {
+                    wait = dur + 30;
+                }
+                h.postDelayed(this, wait);
+            }
+        });
+    }
+
+    private static String speedTextStatic(int speed) {
+        return String.format("%.1f倍", speed / 100f);
+    }
+
+    /** 再按一次触发键 / 退出等场景：立刻停掉宏。 */
+    public void stopMacro() {
+        if (!macroPlaying) return;
+        macroGen++;
+        macroPlaying = false;
+        Diag.add("宏执行被停止");
+        resetJoyForMacro();
+    }
+
+    private void endMacro(int gen, String why) {
+        if (gen != macroGen) return;
+        macroPlaying = false;
+        resetJoyForMacro();
+        Diag.add("宏执行结束：" + why);
+    }
+
+    /**
+     * 宏用的是整屏手势，不能和「按住的键位 / 摇杆」共用同一批笔画：
+     * 先把手指全松开、摇杆状态清干净，宏跑完再清一次，避免留下幽灵手指。
+     */
+    private void resetJoyForMacro() {
+        for (int d = 1; d <= 4; d++) {
+            dirPhys[d] = false;
+            pressedKeys[d] = 0;
+            dirItems[d] = null;
+            vDirItems[d] = null;
+        }
+        dirGen++;
+        joyDown = false;
+        zeroPending = false;
+        h.removeCallbacks(zeroRelease);
+        lastJoyX = Integer.MIN_VALUE;
+        lastJoyY = Integer.MIN_VALUE;
+        viewDown = false;
+        lastViewX = Integer.MIN_VALUE;
+        lastViewY = Integer.MIN_VALUE;
+        if (inj != null) {
+            try {
+                inj.releaseAll();
+                inj.clearPivot();
+                inj.hardReset();
+            } catch (Throwable ignored) {
             }
         }
     }
@@ -1587,6 +1676,7 @@ public class MapService extends AccessibilityService {
             curFg = fg;
             if (comboDown(code, fg)) { if (macroHook != null) recEaten++; return true; }
             MapItem it = resolve(code, fg);
+            if (it != null && macroPlaying) stopMacro();   // 同上：玩家按键优先，宏让位
             // 旧版本没有记录设备：第一次实际用这个键位时补上当前输入设备，方便列表按设备区分。
             boolean needDevice = it != null && lastKeyDeviceName != null
                     && lastKeyDeviceName.length() > 0
@@ -1617,6 +1707,7 @@ public class MapService extends AccessibilityService {
                 if (macroHook != null) recMiss++;
                 return false;
             }
+            if (macroPlaying) stopMacro();   // 宏跑着的时候玩家自己按键：让位给人，别互相抢手势
             if (down.containsKey(code)) {
                 if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
                     Diag.add("防抖：忽略重复按下 " + Keys.name(code));

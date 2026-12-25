@@ -83,6 +83,10 @@ public class MainActivity extends Activity {
     private boolean navPlaced = false;
     private View pendingFresh;
     private android.animation.Animator themeAnim;
+    /** 换主题正在进行中：连点时合并成一次，不然会把主线程排满（表现为点不动/卡死）。 */
+    private boolean themeBusy = false;
+    private boolean themeAgain = false;
+    private View themeOrigin;
     private static final long THEME_MS = 450L;
     private int tab = 0;
     private static final int REQ_NOTIF = 41;
@@ -213,13 +217,25 @@ public class MainActivity extends Activity {
      * 新视图挂到 android.R.id.content 里（和真正的 content 同一容器），
      * 避免直接挂 DecorView 时被 insets/padding 错位——那是「整页先上移再弹回」的根因。
      */
+    /** 用户想要的亮暗状态（写进配置的那个），换主题以它为准。 */
+    private boolean wantDark() {
+        return Cfg.sp(this).getBoolean("dark_mode", Ui.dark);
+    }
+
     private void applyThemeLive(View origin) {
+        themeOrigin = origin;
+        if (themeBusy) {
+            themeAgain = true;      // 连点：等这一轮演完再补一次，不叠层也不排长队
+            return;
+        }
+        themeBusy = true;
         final ViewGroup host = findViewById(android.R.id.content);
         if (host == null) {
             Ui.applyTheme(this);
             applySystemBars(true);
             setContentView(buildRoot());
             render();
+            themeDone();
             return;
         }
         // 圆心换算到 host 坐标系，避开 decor 的 insets padding / 状态栏偏移
@@ -233,8 +249,13 @@ public class MainActivity extends Activity {
             cy = o[1] - h[1] + origin.getHeight() / 2f;
         }
         final float fx = cx, fy = cy;
-        // 换主题会重建视图树，先把当前滚动位置记住，重建完再放回去
+        // 换主题会重建视图树，先把当前滚动位置记住，重建完再放回去。
+        // 顺手把「待还原的旧目标」作废：那是上一次重绘留下的老 scrollY，
+        // 不清掉的话（用户已经手动滑回顶部了）会把它当成恢复目标，看起来就是「闪到底部」。
         final int keepY = pageScroll != null ? pageScroll.getScrollY() : 0;
+        pendingRestoreY = -1;
+        pendingRestoreTab = -1;
+        for (int i = 0; i < heldScroll.length; i++) heldScroll[i] = -1;
         Ui.applyTheme(this);
         applySystemBars(false);          // 底色先切，状态栏图标等扩散完再切，免得提前闪
         final int keep = tab;
@@ -253,6 +274,8 @@ public class MainActivity extends Activity {
                     if (p.getParent() instanceof ViewGroup) ((ViewGroup) p.getParent()).removeView(p);
                     setContentView(p);
                 }
+                themeBusy = true;       // 收编旧叠层时的那次 finish 会把它清掉，这里重新占住
+                themeAgain = false;
                 tab = keep;
                 lastTab = keep;
                 navItemW = 0;
@@ -264,14 +287,12 @@ public class MainActivity extends Activity {
                 host.addView(fresh, new FrameLayout.LayoutParams(-1, -1));
                 pendingFresh = fresh;
                 render();                       // 新内容先填满，再开始揭示
-                if (keepY > 0 && pageScroll != null) {
-                    final int y = keepY;
+                // 精确回到切换前的滚动位置（用户滑到顶就是 0，别再往回拽）
+                if (pageScroll != null) {
                     final ScrollView ns = pageScroll;
-                    ns.post(new Runnable() { @Override public void run() { ns.scrollTo(0, y); } });
-                    ns.postDelayed(new Runnable() { @Override public void run() { ns.scrollTo(0, y); } }, 80);
+                    ns.post(new Runnable() { @Override public void run() { ns.scrollTo(0, keepY); } });
+                    if (keepY > 0) restoreScrollSoon(ns, keepY, scrollGen);
                 }
-                fresh.setAlpha(0.98f);          // 前 220ms 极轻淡入，圆边不会硬切
-                fresh.animate().alpha(1f).setDuration(220).start();
                 final boolean[] started = {false};
                 final Runnable fire = new Runnable() {
                     @Override public void run() {
@@ -291,7 +312,7 @@ public class MainActivity extends Activity {
                             anim = android.view.ViewAnimationUtils
                                     .createCircularReveal(fresh, Math.round(fx), Math.round(fy), 1f, r);
                         } catch (Throwable t) {
-                            finishThemeSwap(fresh);
+                            finishThemeSwap(fresh);   // 不支持圆形揭示：直接收编，别留白屏
                             return;
                         }
                         anim.setDuration(THEME_MS);
@@ -342,6 +363,21 @@ public class MainActivity extends Activity {
         setContentView(fresh);
         fresh.setAlpha(1f);
         applyBarIcons();                 // 扩散完了再切状态栏/导航栏图标
+        themeDone();
+    }
+
+    /** 一轮换主题收尾：解除占用；连点期间攒下的意图在这里补一次（最多一次）。 */
+    private void themeDone() {
+        themeBusy = false;
+        if (wantDark() != Ui.dark) {       // 连点期间意图变了才补一轮，没变就不白折腾
+            themeAgain = false;
+            final View origin = themeOrigin;
+            getWindow().getDecorView().postDelayed(new Runnable() {
+                @Override public void run() { applyThemeLive(origin); }
+            }, 40);
+        } else {
+            themeAgain = false;
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -1103,7 +1139,7 @@ public class MainActivity extends Activity {
                 ttRemainDeg = remainDeg;
                 ttRemainMs = remainMs;
                 ttProgress = progress;
-                Cfg.setBool(MainActivity.this, "dark_mode", !Ui.dark);
+                Cfg.setBool(MainActivity.this, "dark_mode", !wantDark());   // 以配置里的意图为准，连点才不会被吃掉
                 applyThemeLive(v);
             }
         });
