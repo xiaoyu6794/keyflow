@@ -419,7 +419,7 @@ public class MapService extends AccessibilityService {
         startForegroundTracking();
     }
 
-    // ---------------- 方案热键 / 宏 ----------------
+    // ---------------- 方案热键 ----------------
 
     private Runnable hkHoldRun;
     private int hkHoldCode = -1;
@@ -500,135 +500,7 @@ public class MapService extends AccessibilityService {
         Diag.add("方案热键 → " + layout);
     }
 
-    /** 绑了宏的键：按下就把整串回放一遍。 */
-    private boolean macroDown(int code, String fg) {
-        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return false;
-        Macros.Macro m = Macros.byKey(this, fg, code);
-        if (m == null) return false;
-        playMacro(m);
-        return true;
-    }
-
-    private volatile boolean macroPlaying = false;
-    private int macroGen = 0;
-
-    /**
-     * 按「执行次数 / 执行速率」把宏里的步骤挨个打出去。
-     * 关键点（上一版全踩了）：
-     *  1. 一次只跑一个宏；执行中再按一次触发键＝停下（不会越按越乱、也不会停不下来）。
-     *  2. 严格串行：上一步手势要跑完（dur）再走下一步，间隔取「录制间隔 / 最小 6ms」里的大者，
-     *     否则新手势会把还在飞的那条取消掉 —— 表现就是「顺序错乱、有几个动作没出来」。
-     *  3. 循环执行（次数 >1）的时间轴是连续的，不再每次都从 0 开始把几遍叠在一起。
-     *  4. 开始前先松开所有手指、清掉摇杆状态；结束后再松一次并清摇杆 ——
-     *     否则宏里那些「圆心→方向」的滑动会留下幽灵手指，续接心跳一直抢手势，按键就全失灵了。
-     */
-    public void playMacro(final Macros.Macro m) {
-        if (m == null || m.steps == null || m.steps.isEmpty()) {
-            Notif.toast(this, "这个宏还没有录制内容");
-            return;
-        }
-        if (inj == null) {
-            Notif.toast(this, "注入后端没准备好");
-            return;
-        }
-        if (macroPlaying) {              // 再按一次＝停，别叠出第二遍
-            stopMacro();
-            Notif.toast(this, "已停止宏");
-            return;
-        }
-        final float scale = 100f / Cfg.clamp(m.speed, 30, 300);
-        final int times = Cfg.clamp(m.times, 1, 999);
-        final java.util.ArrayList<Macros.Step> flat = new java.util.ArrayList<>();
-        for (int rep = 0; rep < times; rep++) flat.addAll(m.steps);
-        Notif.toast(this, "执行「" + m.name + "」" + (times > 1 ? " × " + times : ""));
-        macroPlaying = true;
-        final int gen = ++macroGen;
-        resetJoyForMacro();
-        Diag.add("宏执行开始：" + m.name + " 步=" + m.steps.size() + " 次=" + times
-                + " 速率=" + speedTextStatic(m.speed));
-        final int[] idx = {0};
-        h.post(new Runnable() {
-            @Override public void run() {
-                if (gen != macroGen) return;
-                if (inj == null) { endMacro(gen, "注入后端没了"); return; }
-                if (idx[0] >= flat.size()) { endMacro(gen, "跑完"); return; }
-                Macros.Step st = flat.get(idx[0]++);
-                long dur = st.type == Macros.STEP_SWIPE
-                        ? Math.max(40, Math.round(st.dur * scale))
-                        : Math.max(24, Math.round(st.dur * scale));
-                try {
-                    if (st.type == Macros.STEP_SWIPE) {
-                        inj.swipe(st.x, st.y, st.x2, st.y2, (int) Math.min(1200, dur));
-                    } else {
-                        inj.tap(st.x, st.y, (int) Math.min(1200, dur));
-                    }
-                } catch (Throwable t) {
-                    Diag.add("宏执行出错（第 " + idx[0] + " 步）" + t);
-                }
-                // 下一步的等待：先等这一步的手势跑完，再加上它记录的间隔（太挤就补 6ms）
-                long wait = dur;
-                if (idx[0] < flat.size()) {
-                    Macros.Step nx = flat.get(idx[0]);
-                    long gap = Math.round(Math.max(0, nx.gap) * scale);
-                    wait = Math.max(dur + 6, dur + gap);
-                } else {
-                    wait = dur + 30;
-                }
-                h.postDelayed(this, wait);
-            }
-        });
-    }
-
-    private static String speedTextStatic(int speed) {
-        return String.format("%.1f倍", speed / 100f);
-    }
-
-    /** 再按一次触发键 / 退出等场景：立刻停掉宏。 */
-    public void stopMacro() {
-        if (!macroPlaying) return;
-        macroGen++;
-        macroPlaying = false;
-        Diag.add("宏执行被停止");
-        resetJoyForMacro();
-    }
-
-    private void endMacro(int gen, String why) {
-        if (gen != macroGen) return;
-        macroPlaying = false;
-        resetJoyForMacro();
-        Diag.add("宏执行结束：" + why);
-    }
-
-    /**
-     * 宏用的是整屏手势，不能和「按住的键位 / 摇杆」共用同一批笔画：
-     * 先把手指全松开、摇杆状态清干净，宏跑完再清一次，避免留下幽灵手指。
-     */
-    private void resetJoyForMacro() {
-        for (int d = 1; d <= 4; d++) {
-            dirPhys[d] = false;
-            pressedKeys[d] = 0;
-            dirItems[d] = null;
-            vDirItems[d] = null;
-        }
-        dirGen++;
-        joyDown = false;
-        zeroPending = false;
-        h.removeCallbacks(zeroRelease);
-        lastJoyX = Integer.MIN_VALUE;
-        lastJoyY = Integer.MIN_VALUE;
-        viewDown = false;
-        lastViewX = Integer.MIN_VALUE;
-        lastViewY = Integer.MIN_VALUE;
-        if (inj != null) {
-            try {
-                inj.releaseAll();     // 只松手 + 清摇杆原点；绝不 hardReset（Shizuku 那边会把代理一起清掉）
-                inj.clearPivot();
-            } catch (Throwable ignored) {
-            }
-        }
-    }
-
-    /** 悬浮窗录制宏时要借注入器把手势转给游戏。 */
+    /** 借注入器把点击/滑动转给游戏。 */
     public TouchInjector injector() { return inj; }
 
     public void reload() {
@@ -1551,94 +1423,6 @@ public class MapService extends AccessibilityService {
         } catch (Throwable t) { return ""; }
     }
 
-    /**
-     * 录宏时的事件钩子：每次真正注入前告诉录制方「哪个键、按哪儿、什么时候」。
-     * d>0 = 方向键（1 上 / 2 下 / 3 左 / 4 右）；sx,sy 非 0 表示要先把手指从这儿滑到 x,y
-     * （摇杆/轮盘/视野都是「按下点当原点」，原地按不会被识别成移动）。
-     */
-    public interface MacroHook {
-        void onKeyRecorded(MapItem it, int code, int d, int x, int y, int sx, int sy,
-                           long downAt, long upAt, boolean down);
-    }
-
-    public static MacroHook macroHook;
-    /** 录制诊断：录制期间没命中任何键位的按键（前台识别/方案不匹配时会一直涨）。 */
-    public static volatile int recMiss = 0;
-    /** 录制诊断：被方案热键 / 宏执行键 / 组合键吃掉的按键（这些本来就不该进录制）。 */
-    public static volatile int recEaten = 0;
-
-    /**
-     * 录制用：方向键对应的真实手势「起点 → 目标点」。
-     * 走位/摇杆按 applyDirs 的同一套几何算（圆心 → 方向点，起点用 startPoint 退一段），
-     * 这样录下来的滑动轨迹和键盘实际注入的一致。
-     */
-    private int[] recDirGeo(int d, MapItem it) {
-        int dm = getResources().getDisplayMetrics().widthPixels;
-        int dn = getResources().getDisplayMetrics().heightPixels;
-        boolean view = d >= 1 && d <= 4 && vDirItems[d] == it && it != null;
-        int cx, cy;
-        if (view) {
-            MapItem vw = viewItem();
-            cx = vw != null && vw.positioned() ? px(vw) : dm / 2;
-            cy = vw != null && vw.positioned() ? py(vw) : dn / 2;
-            int R = (int) (120 * getResources().getDisplayMetrics().density);
-            int tx = d == 3 ? cx - R : (d == 4 ? cx + R : cx);
-            int ty = d == 1 ? cy - R : (d == 2 ? cy + R : cy);
-            return new int[]{cx, cy, tx, ty};
-        }
-        int[] wc = wheelCenter();
-        if (wc != null) {
-            cx = wc[0];
-            cy = wc[1];
-        } else {
-            cx = dirCenterX(dirItems[1], dirItems[2], dirItems[3], dirItems[4]);
-            cy = dirCenterY(dirItems[1], dirItems[2], dirItems[3], dirItems[4]);
-            if (cx == 0 && cy == 0) {
-                cx = dm / 2;
-                cy = dn / 2;
-            }
-        }
-        MapItem wl = wheelItem();
-        int R = wl != null ? Math.max(60, wl.wheelRadiusPx()) : 170;
-        MapItem up = usable(dirItems[1]), dnm = usable(dirItems[2]);
-        MapItem lf = usable(dirItems[3]), rt = usable(dirItems[4]);
-        int xL = lf != null ? px(lf) : cx - R;
-        int xR = rt != null ? px(rt) : cx + R;
-        int yU = up != null ? py(up) : cy - R;
-        int yD = dnm != null ? py(dnm) : cy + R;
-        int dx = d == 4 ? 1 : (d == 3 ? -1 : 0);
-        int dy = d == 2 ? 1 : (d == 1 ? -1 : 0);
-        int tx = dx != 0 ? (dx < 0 ? xL : xR) : cx;
-        int ty = dy != 0 ? (dy < 0 ? yU : yD) : cy;
-        int[] from = startPoint(tx, ty, cx, cy, dx, dy);
-        return new int[]{from[0], from[1], tx, ty};
-    }
-
-    private void recHook(MapItem it, int code, int d, long downAt, long upAt, boolean down) {
-        MacroHook hook = macroHook;
-        if (hook == null) return;
-        int x = 0, y = 0, sx = 0, sy = 0;
-        if (it != null && it.kind == MapItem.KIND_KEY && it.isSwipe() && d == 0) {
-            // 滑动键：起点 → 终点
-            sx = it.sx + Cfg.offsetX(this) + it.ox;
-            sy = it.sy + Cfg.offsetY(this) + it.oy;
-            x = px(it);
-            y = py(it);
-        } else if (d > 0) {
-            int[] g = recDirGeo(d, it);
-            sx = g[0];
-            sy = g[1];
-            x = g[2];
-            y = g[3];
-        } else if (it != null && it.positioned()) {
-            x = px(it);
-            y = py(it);
-        }
-        try {
-            hook.onKeyRecorded(it, code, d, x, y, sx, sy, downAt, upAt, down);
-        } catch (Throwable ignored) {}
-    }
-
     private MapItem resolve(int code, String fg) {
         if (fg == null || fg.length() == 0) return null;
         if (fg.equals(getPackageName())) return null;
@@ -1695,13 +1479,11 @@ public class MapService extends AccessibilityService {
                 return down.containsKey(code) || resolve(code, foreground()) != null;
             }
             String fg = foreground();
-            // 方案热键 / 宏绑定的键优先吃掉，不再当普通键位处理
-            if (hotkeyDown(code, fg, now)) { if (macroHook != null) recEaten++; return true; }
-            if (macroDown(code, fg)) { if (macroHook != null) recEaten++; return true; }
+            // 方案热键优先吃掉，不再当普通键位处理
+            if (hotkeyDown(code, fg, now)) return true;
             curFg = fg;
-            if (comboDown(code, fg)) { if (macroHook != null) recEaten++; return true; }
+            if (comboDown(code, fg)) return true;
             MapItem it = resolve(code, fg);
-            if (it != null && macroPlaying) stopMacro();   // 同上：玩家按键优先，宏让位
             // 旧版本没有记录设备：第一次实际用这个键位时补上当前输入设备，方便列表按设备区分。
             boolean needDevice = it != null && lastKeyDeviceName != null
                     && lastKeyDeviceName.length() > 0
@@ -1728,11 +1510,7 @@ public class MapService extends AccessibilityService {
                 d = it.dir;
                 src = 0;
             }
-            if (d == 0 && it == null) {
-                if (macroHook != null) recMiss++;
-                return false;
-            }
-            if (macroPlaying) stopMacro();   // 宏跑着的时候玩家自己按键：让位给人，别互相抢手势
+            if (d == 0 && it == null) return false;
             if (down.containsKey(code)) {
                 if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
                     Diag.add("防抖：忽略重复按下 " + Keys.name(code));
@@ -1761,13 +1539,11 @@ public class MapService extends AccessibilityService {
                 }
                 dirSrcOf.put(code, src);
                 if (Cfg.antiOn(this)) activeSrc = src;   // 防干扰：后按的那套接管
-                recHook(it, code, d, now, 0, true);
                 applyDirs();
                 return true;
             }
             down.put(code, it);
             Diag.downs++;
-            recHook(it, code, 0, now, 0, true);
             if (it.trigHold > 0) scheduleTrigger(code, it);   // 长按触发：按住够久才执行
             else fire(it);
             return true;
@@ -1789,7 +1565,6 @@ public class MapService extends AccessibilityService {
                 MapItem vw = viewItem();
                 if (vw != null) dIdx = vw.dirFor(code);
             }
-            recHook(it, code, dIdx, 0, now, false);
             if (dIdx > 0) {
                 MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
                 MapItem[] other = arr == vDirItems ? dirItems : vDirItems;

@@ -248,7 +248,7 @@ public class Ico extends View {
                 break;
             }
             case REC: {
-                // 宏：录制圆点 + 外面一圈回放箭头
+                // 录制：圆点 + 外面一圈箭头
                 canvas.drawCircle(cx, cy, 8.6f * u, p);
                 p.setStyle(Paint.Style.FILL);
                 canvas.drawCircle(cx, cy, 3.4f * u, p);

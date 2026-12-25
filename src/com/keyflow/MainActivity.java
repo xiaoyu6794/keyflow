@@ -1826,20 +1826,10 @@ public class MainActivity extends Activity {
     }
 
     private void startShizukuFlow() {
-        boolean wasShizuku = Cfg.actShizuku(this);
         activeFlow = Cfg.ACT_SHIZUKU;
         flowSeq++;
         dismissActDialog();
-        if (!wasShizuku && ShizukuActivation.installed(this)) {
-            ShizukuActivation.State st = ShizukuActivation.state(this);
-            if (st != ShizukuActivation.State.NOT_INSTALLED
-                    && st != ShizukuActivation.State.VERSION_TOO_LOW) {
-                Notif.toast(this, "先打开 Shizuku，返回键流后继续");
-                launchShizukuApp();
-                return;
-            }
-        }
-        if (wasShizuku) visitedShizukuApp = false;
+        // 点了就直接申请授权，不再先跳到 Shizuku 应用里绕一圈
         continueShizukuFlow();
     }
 
@@ -1858,11 +1848,9 @@ public class MainActivity extends Activity {
             showShizukuStartGuide();
         } else if (st == ShizukuActivation.State.VERSION_TOO_LOW) {
             showShizukuVersionGuide();
-        } else if (Cfg.actShizuku(this) || visitedShizukuApp) {
-            // 之前已经是 Shizuku 激活方式，或刚从 Shizuku 应用返回：直接弹系统授权框
-            requestShizukuPermission();
         } else {
-            showShizukuPermissionGuide();
+            // 已经装好、服务也在跑，只差授权：直接弹 Shizuku 的系统授权框
+            requestShizukuPermission();
         }
     }
 
@@ -2828,6 +2816,7 @@ content.addView(look);
         else if (st == ShizukuActivation.State.NOT_RUNNING) shizukuSub = "Shizuku 服务未启动";
         else if (st == ShizukuActivation.State.NOT_INSTALLED) shizukuSub = "未安装（可选）";
         else shizukuSub = "Shizuku 版本过低";
+        final ShizukuActivation.State stRow = st;
         addKeepSwitchRow(card, "Shizuku 授权", shizukuSub,
                 st == ShizukuActivation.State.READY, new Runnable() {
                     @Override public void run() {
@@ -2835,7 +2824,24 @@ content.addView(look);
                             try { keepDialog.dismiss(); } catch (Throwable ignored) {}
                             keepDialog = null;
                         }
-                        showActivationDialog();
+                        // 点这一行就是「申请 Shizuku 权限」，不再绕到激活方式选择里
+                        if (stRow == ShizukuActivation.State.READY) {
+                            Notif.toast(MainActivity.this, "Shizuku 已授权");
+                            return;
+                        }
+                        if (stRow == ShizukuActivation.State.NOT_INSTALLED) {
+                            showShizukuInstallGuide();
+                            return;
+                        }
+                        if (stRow == ShizukuActivation.State.NOT_RUNNING) {
+                            showShizukuStartGuide();
+                            return;
+                        }
+                        if (stRow == ShizukuActivation.State.VERSION_TOO_LOW) {
+                            showShizukuVersionGuide();
+                            return;
+                        }
+                        requestShizukuPermission();
                     }
                 });
         card.addView(divider());
