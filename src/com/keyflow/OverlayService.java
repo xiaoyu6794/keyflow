@@ -33,6 +33,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -81,7 +82,28 @@ public class OverlayService extends Service {
     private String newKeyLayout;
     private View wheelEdit;
     private WindowManager.LayoutParams wheelEditLp;
+    private View keyEdit;
+    private WindowManager.LayoutParams keyEditLp;
+    private View macroRoot;
+    private WindowManager.LayoutParams macroLp;
+    private String macroPkg = "";
+    private int macroEditId = 0;
+    private final List<Macros.Step> recSteps = new ArrayList<>();
+    private long recStartAt = 0, recLastEnd = 0;
+    private View recBar;
+    private WindowManager.LayoutParams recBarLp;
+    private MapItem recPendingItem;
+    private TextView recTimeText, recCountText, recDoneBtn;
+    private long recPendingDown = 0;
+    private int recPendingStep = -1;
+    private String recLastKeyName = "";
+    private String recPkg = "";
+    private int recEditId = 0;
+    private Runnable recTick;
     private MapService.KeyCapture wheelCapture;
+    /** 录制时的真实注入：注入那一刻先把录制层让开，游戏才收得到。 */
+    private View sizePreview;
+    private WindowManager.LayoutParams sizePreviewLp;
 
     private interface BatchEditListener {
         void onSelect(int index);
@@ -261,6 +283,8 @@ public class OverlayService extends Service {
         if (!keepAlive) Cfg.setBool(this, "overlay_on", false);
         if (MapService.capture != null) MapService.capture = null;
         MapService.liveCapture = null;
+        MapService.macroHook = null;   // 录制钩子必须解绑，否则按键会被幽灵录制吃掉
+        closeRecorder();
         remove(multi); multi = null;
         multiCanvas = null;
         chips.clear();
@@ -618,6 +642,9 @@ public class OverlayService extends Service {
             card.addView(actionRow("＋", "新增键位", "普通按键 / 摇杆 / 视野滑动", new View.OnClickListener() {
                 @Override public void onClick(View v) { showAddChoiceSheet(); }
             }));
+            card.addView(actionRow("▷", "宏", "录一串点按，按一下整串回放", new View.OnClickListener() {
+                @Override public void onClick(View v) { openMacroPanel(fgNow); }
+            }));
             if (panelLayout == null) {
                 card.addView(actionRow("▦", "批量修改键位", "拖动屏幕上的键位调整位置", new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -625,15 +652,35 @@ public class OverlayService extends Service {
                     }
                 }));
             }
-            final String codeLay = panelLayout != null ? panelLayout : actLayer;
-            card.addView(actionRow("↗", "生成键位码", "备份 / 迁移「" + codeLay + "」里的键位",
-                    new View.OnClickListener() {
-                @Override public void onClick(View v) { exportLayoutCode(fgNow, codeLay); }
-            }));
-            card.addView(actionRow("↘", "导入键位码", "粘贴 KF1- 开头的码，写进当前方案",
-                    new View.OnClickListener() {
-                @Override public void onClick(View v) { importLayoutCode(fgNow, codeLay); }
-            }));
+            if (panelLayout != null) {
+                final String codeLay = panelLayout;
+                card.addView(actionRow("↗", "生成键位码", "备份 / 迁移「" + codeLay + "」里的键位",
+                        new View.OnClickListener() {
+                    @Override public void onClick(View v) { exportLayoutCode(fgNow, codeLay); }
+                }));
+                card.addView(actionRow("↘", "导入键位码", "粘贴 KF1- 开头的码，写进「" + codeLay + "」",
+                        new View.OnClickListener() {
+                    @Override public void onClick(View v) { importLayoutCode(fgNow, codeLay); }
+                }));
+                card.addView(actionRow("⌘", "方案热键",
+                        "当前：" + Hotkeys.get(this, fgNow, codeLay).label()
+                                + " · 按下就切到「" + codeLay + "」",
+                        new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        // 贴着左侧面板长出来，不再屏幕居中
+                        int hx = 0, hy = 0, hw = 0;
+                        if (panelLp != null) {
+                            hx = panelLp.x;
+                            hy = Math.max(dp(8), panelLp.y);
+                            hw = panelLp.width;
+                        }
+                        HotkeySheet.showAt(OverlayService.this, true, hx, hy, hw, fgNow, codeLay,
+                                new Runnable() {
+                            @Override public void run() { openPanel(); refreshAll(); }
+                        });
+                    }
+                }));
+            }
         }
 
         final MapItem viewItem = findViewItem();
@@ -1438,14 +1485,29 @@ public class OverlayService extends Service {
         java.util.List<Dot> dots = new java.util.ArrayList<>();
         int offX = Cfg.offsetX(this), offY = Cfg.offsetY(this);
         for (MapItem m : Cfg.items(this)) {
-            if (m.kind == MapItem.KIND_WHEEL || m.kind == MapItem.KIND_VIEW) continue;
+            if (m.kind == MapItem.KIND_VIEW) continue;
+            if (m.kind == MapItem.KIND_KEY && m.dir > 0) continue;   // 摇杆方向键由摇杆自己画
             if (!m.positioned()) continue;
             if (!all && !Cfg.active(m, this, fg)) continue;
             Dot dot = new Dot();
             dot.x = m.x + offX + m.ox;
             dot.y = m.y + offY + m.oy;
             dot.color = modeColor(m.mode);
-            dot.text = m.kind == MapItem.KIND_JOY ? "摇" : m.title();
+            if (m.kind == MapItem.KIND_JOY || m.kind == MapItem.KIND_WHEEL) {
+                // 摇杆也画出来：一个圈 + 中心 + 四个方向键，一眼能看出走位范围
+                dot.kind = Dot.KIND_JOY;
+                dot.radius = m.kind == MapItem.KIND_JOY
+                        ? Math.max(dp(52), m.radius) : m.wheelRadiusPx();
+                dot.dirs = new String[]{
+                        m.ku >= 0 ? Keys.name(m.ku) : "上",
+                        m.kd >= 0 ? Keys.name(m.kd) : "下",
+                        m.kl >= 0 ? Keys.name(m.kl) : "左",
+                        m.kr >= 0 ? Keys.name(m.kr) : "右"};
+                dot.text = null;
+            } else {
+                dot.text = m.title();
+                dot.radius = m.size;
+            }
             dots.add(dot);
         }
         if (dots.isEmpty()) {
@@ -1482,9 +1544,42 @@ public class OverlayService extends Service {
     }
 
     static final class Dot {
+        static final int KIND_DOT = 0;
+        static final int KIND_JOY = 1;
         float x, y;
+        int kind = KIND_DOT;
+        int radius;
         int color;
         String text;
+        String[] dirs;
+    }
+
+    /** 拖「按钮大小」时在键位位置画的预览圈：和别的按钮压上了就变红。 */
+    static class SizeCircleView extends View {
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int r = 40;
+        boolean red = false;
+
+        SizeCircleView(Context c) {
+            super(c);
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeWidth(c.getResources().getDisplayMetrics().density * 1.6f);
+            fill.setStyle(Paint.Style.FILL);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            final float pad = getResources().getDisplayMetrics().density * 4f;
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            fill.setColor(red ? 0x33FF4D4F : 0x333F6FE0);
+            line.setColor(red ? 0xFFFF4D4F : 0xFF3F6FE0);
+            canvas.drawCircle(cx, cy, r, fill);
+            canvas.drawCircle(cx, cy, r, line);
+            // 虚线十字，方便对准
+            line.setColor(red ? 0xCCFF4D4F : 0xCC3F6FE0);
+            canvas.drawLine(cx - pad, cy, cx + pad, cy, line);
+            canvas.drawLine(cx, cy - pad, cx, cy + pad, line);
+        }
     }
 
     /** 所有键位点画在一层画布上，改状态只重绘，不再一个个加窗口。 */
@@ -1515,14 +1610,47 @@ public class OverlayService extends Service {
         }
 
         @Override protected void onDraw(Canvas canvas) {
+            final float d = getResources().getDisplayMetrics().density;
             for (Dot dot : dots) {
+                if (dot.kind == Dot.KIND_JOY) {
+                    drawJoy(canvas, dot, d);
+                    continue;
+                }
+                float rr = dot.radius > 0 ? Math.max(10f * d, dot.radius) : r;
                 fill.setColor(dot.color & 0xE6FFFFFF);
-                canvas.drawCircle(dot.x, dot.y, r, fill);
-                canvas.drawCircle(dot.x, dot.y, r, line);
+                canvas.drawCircle(dot.x, dot.y, rr, fill);
+                canvas.drawCircle(dot.x, dot.y, rr, line);
                 if (dot.text != null && dot.text.length() > 0) {
                     float ty = dot.y - (text.descent() + text.ascent()) / 2f;
                     canvas.drawText(dot.text, dot.x, ty, text);
                 }
+            }
+        }
+
+        /** 摇杆：半径圈 + 中心点 + 上下左右四个方向键。 */
+        private void drawJoy(Canvas canvas, Dot dot, float d) {
+            float R = Math.max(28f * d, dot.radius);
+            fill.setColor(0x1FFFFFFF);
+            canvas.drawCircle(dot.x, dot.y, R, fill);
+            line.setColor(0x99FFFFFF);
+            canvas.drawCircle(dot.x, dot.y, R, line);
+            fill.setColor(0xE6FFFFFF);
+            canvas.drawCircle(dot.x, dot.y, 4.5f * d, fill);
+            if (dot.dirs == null) return;
+            float rr = Math.min(17f * d, R * 0.32f);   // 方向键小圆
+            float dist = R - rr - 2f * d;
+            float[][] off = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+            for (int i = 0; i < 4 && i < dot.dirs.length; i++) {
+                float cx = dot.x + off[i][0] * dist;
+                float cy = dot.y + off[i][1] * dist;
+                fill.setColor((dot.color & 0x00FFFFFF) | 0xCC000000);
+                canvas.drawCircle(cx, cy, rr, fill);
+                canvas.drawCircle(cx, cy, rr, line);
+                String t = dot.dirs[i];
+                if (t == null || t.length() == 0) continue;
+                if (t.length() > 2) t = t.substring(0, 2);
+                float ty = cy - (text.descent() + text.ascent()) / 2f;
+                canvas.drawText(t, cx, ty, text);
             }
         }
     }
@@ -1922,10 +2050,10 @@ public class OverlayService extends Service {
         });
         bar.addView(del, new LinearLayout.LayoutParams(-2, dp(34)));
         if (item.kind == MapItem.KIND_KEY) {
-            TextView remap = barAction("重映", 0xFFFFFFFF);
-            remap.setOnClickListener(new View.OnClickListener() {
+            TextView edit = barAction("编辑", 0xFFFFFFFF);
+            edit.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    remapKey(item, new Runnable() {
+                    openKeyEdit(item, new Runnable() {
                         @Override public void run() {
                             if (batchView != null) batchView.setLabel(index, item.title());
                         }
@@ -1934,7 +2062,7 @@ public class OverlayService extends Service {
             });
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, dp(34));
             rlp.leftMargin = dp(4);
-            bar.addView(remap, rlp);
+            bar.addView(edit, rlp);
         } else if (item.kind == MapItem.KIND_WHEEL) {
             TextView edit = barAction("编辑", 0xFFFFFFFF);
             edit.setOnClickListener(new View.OnClickListener() {
@@ -2167,17 +2295,17 @@ public class OverlayService extends Service {
         bar.addView(del, dlp);
 
         if (item.kind == MapItem.KIND_KEY) {
-            TextView remap = barAction("重映", 0xFFFFFFFF);
-            remap.setOnClickListener(new View.OnClickListener() {
+            TextView edit = barAction("编辑", 0xFFFFFFFF);
+            edit.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    remapKey(item, new Runnable() {
+                    openKeyEdit(item, new Runnable() {
                         @Override public void run() { ht.setText(item.title()); }
                     });
                 }
             });
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, dp(34));
             rlp.leftMargin = dp(4);
-            bar.addView(remap, rlp);
+            bar.addView(edit, rlp);
         } else if (item.kind == MapItem.KIND_WHEEL) {
             TextView edit = barAction("编辑", 0xFFFFFFFF);
             edit.setOnClickListener(new View.OnClickListener() {
@@ -2490,7 +2618,1051 @@ public class OverlayService extends Service {
         }
         clearRemapCapture();
         closeWheelEdit();
+        closeKeyEdit();
         crossView = null;
+    }
+
+    // ---------------- 键位编辑：大小 / 连点 / 随机 / 重映 ----------------
+
+    private void closeKeyEdit() {
+        hideSizePreview();
+        if (keyEdit != null) {
+            remove(keyEdit);
+            keyEdit = null;
+        }
+        keyEditLp = null;
+    }
+
+    private TextView chip(String s, boolean on, View.OnClickListener l) {
+        TextView t = label(s, 11.5f, on ? 0xFFFFFFFF : 0xFF55555F, true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(on ? Ui.accentGrad(this, 12) : round(0xFFF0EEFA, 12, 0, 0));
+        t.setPadding(dp(10), dp(6), dp(10), dp(6));
+        if (l != null) t.setOnClickListener(l);
+        return t;
+    }
+
+    private LinearLayout sliderRow(String title, final int min, final int max, int value,
+                                   final String suffix, final int step,
+                                   final ValueSink sink, final Runnable commit) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, dp(8), 0, 0);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(label(title, 12, 0xFF17171C, true), new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView val = label(value + suffix, 11, Ui.ACCENT, true);
+        head.addView(val);
+        box.addView(head);
+        android.widget.SeekBar sb = Ui.slider(this);
+        sb.setMax(Math.max(1, (max - min) / Math.max(1, step)));
+        sb.setProgress(Math.max(0, Math.min(sb.getMax(), (value - min) / Math.max(1, step))));
+        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int progress, boolean fromUser) {
+                int v = min + progress * step;
+                val.setText(v + suffix);
+                sink.on(v);
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) {
+                if (MapService.I != null) MapService.I.reload();
+            }
+        });
+        box.addView(sb);
+        return box;
+    }
+
+    private interface ValueSink { void on(int v); }
+
+    /** 分区小字标注：按键功能 / 按键触发方式 / 按钮。 */
+    private TextView sectionTag(String s, int topDp) {
+        TextView t = label(s, 9.5f, 0xFF9A96AE, false);
+        t.setPadding(dp(2), dp(topDp), 0, dp(3));
+        return t;
+    }
+
+    private void openKeyEdit(final MapItem item, final Runnable onDone) {
+        closeKeyEdit();
+        final int width = Math.min(dp(258), Math.max(dp(216), (int) (sw * 0.44f)));
+        final LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(round(0xF8FFFFFF, 20, 0x33FFFFFF, 0));
+        shell.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(label("编辑「" + item.title() + "」", 14.5f, 0xFF17171C, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        TextView x = label("✕", 13, 0xFF6E6E7A, true);
+        x.setGravity(Gravity.CENTER);
+        x.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+        x.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hideSizePreview();
+                closeKeyEdit();
+                if (onDone != null) onDone.run();
+            }
+        });
+        head.addView(x, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        shell.addView(head);
+
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        // 按键本身（原来的「重映」）
+        LinearLayout keyRow = new LinearLayout(this);
+        keyRow.setOrientation(LinearLayout.HORIZONTAL);
+        keyRow.setGravity(Gravity.CENTER_VERTICAL);
+        keyRow.setPadding(dp(10), dp(8), dp(10), dp(8));
+        keyRow.setBackground(round(0xFFF3F1FB, 12, 0, 0));
+        keyRow.addView(label("按键", 12, 0xFF17171C, true), new LinearLayout.LayoutParams(0, -2, 1));
+        keyRow.addView(label(item.comboText("+"), 12, Ui.ACCENT, true));
+        TextView re = label("重映", 11.5f, 0xFF6E6E7A, true);
+        re.setPadding(dp(10), 0, 0, 0);
+        keyRow.addView(re);
+        keyRow.setClickable(true);
+        keyRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                closeKeyEdit();
+                remapKey(item, onDone);
+            }
+        });
+        LinearLayout.LayoutParams krp = new LinearLayout.LayoutParams(-1, -2);
+        krp.topMargin = dp(8);
+        body.addView(keyRow, krp);
+
+        // —— 按键功能 ——
+        body.addView(sectionTag("按键功能", 10));
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setGravity(Gravity.CENTER_VERTICAL);
+        body.addView(modeRow);
+        final String[] modes = {"点击", "按住", "连点", "拖动"};
+        for (int i = 0; i < modes.length; i++) {
+            final int mv = i;
+            TextView c = chip(modes[i], item.mode == mv, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mv == MapItem.MODE_DRAG && item.mode != MapItem.MODE_DRAG) {
+                        // 换成拖动：先关掉所有弹窗，再走一遍「起点 → 终点」，和新加拖动键一样
+                        item.mode = MapItem.MODE_DRAG;
+                        Cfg.upsert(OverlayService.this, item);
+                        if (MapService.I != null) MapService.I.reload();
+                        hideSizePreview();
+                        closeKeyEdit();
+                        closePanel();
+                        closeSheet();
+                        closeWheelEdit();
+                        closeBatchEdit();
+                        startPositioning(item.id, 1);
+                        Notif.toast(OverlayService.this, "先拖到拖动起点");
+                        return;
+                    }
+                    item.mode = mv;
+                    if (mv == MapItem.MODE_REPEAT && item.repeatMs < 35) item.repeatMs = 90;
+                    Cfg.upsert(OverlayService.this, item);
+                    if (MapService.I != null) MapService.I.reload();
+                    openKeyEdit(item, onDone);      // 参数跟着模式出现/隐藏
+                }
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-2, -2);
+            cp.rightMargin = dp(5);
+            modeRow.addView(c, cp);
+        }
+        if (item.mode == MapItem.MODE_REPEAT) {
+            body.addView(sliderRow("连点频率", 35, 400, item.repeatMs, " ms", 5, new ValueSink() {
+                @Override public void on(int v) { item.repeatMs = v; }
+            }, new Runnable() {
+                @Override public void run() {
+                    Cfg.upsert(OverlayService.this, item);
+                    if (MapService.I != null) MapService.I.reload();
+                }
+            }));
+        }
+
+        // —— 按键触发方式 ——
+        body.addView(sectionTag("按键触发方式", 12));
+        LinearLayout trigRow = new LinearLayout(this);
+        trigRow.setOrientation(LinearLayout.HORIZONTAL);
+        trigRow.setGravity(Gravity.CENTER_VERTICAL);
+        body.addView(trigRow);
+        TextView tapTrig = chip("按下就触发", item.trigHold <= 0, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                item.trigHold = 0;
+                Cfg.upsert(OverlayService.this, item);
+                if (MapService.I != null) MapService.I.reload();
+                openKeyEdit(item, onDone);
+            }
+        });
+        trigRow.addView(tapTrig, new LinearLayout.LayoutParams(-2, -2));
+        TextView holdTrig = chip("长按才触发", item.trigHold > 0, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (item.trigHold <= 0) item.trigHold = 300;
+                Cfg.upsert(OverlayService.this, item);
+                if (MapService.I != null) MapService.I.reload();
+                openKeyEdit(item, onDone);
+            }
+        });
+        LinearLayout.LayoutParams htp = new LinearLayout.LayoutParams(-2, -2);
+        htp.leftMargin = dp(5);
+        trigRow.addView(holdTrig, htp);
+        if (item.trigHold > 0) {
+            body.addView(sliderRow("触发时长", 100, 1200, item.trigHold, " ms", 50, new ValueSink() {
+                @Override public void on(int v) { item.trigHold = v; }
+            }, new Runnable() {
+                @Override public void run() {
+                    Cfg.upsert(OverlayService.this, item);
+                    if (MapService.I != null) MapService.I.reload();
+                }
+            }));
+        }
+        if (item.mode == MapItem.MODE_DRAG) {
+            body.addView(sliderRow("拖动时长", 80, 1200, item.dragMs, " ms", 20, new ValueSink() {
+                @Override public void on(int v) { item.dragMs = v; }
+            }, new Runnable() {
+                @Override public void run() {
+                    Cfg.upsert(OverlayService.this, item);
+                    if (MapService.I != null) MapService.I.reload();
+                }
+            }));
+            body.addView(sliderRow("拖动延迟", 0, 2000, item.dragDelay, " ms", 50, new ValueSink() {
+                @Override public void on(int v) { item.dragDelay = v; }
+            }, new Runnable() {
+                @Override public void run() {
+                    Cfg.upsert(OverlayService.this, item);
+                    if (MapService.I != null) MapService.I.reload();
+                }
+            }));
+        }
+
+        // —— 按钮 ——
+        body.addView(sectionTag("按钮", 12));
+        body.addView(sliderRow("按钮大小", 0, 200, item.size, " px", 5, new ValueSink() {
+            @Override public void on(int v) {
+                item.size = v;
+                // 拖的时候在屏幕上画个圈，和别的按钮压上了就变红
+                showSizePreview(item, v);
+            }
+        }, new Runnable() {
+            @Override public void run() {
+                hideSizePreview();
+                Cfg.upsert(OverlayService.this, item);
+                if (MapService.I != null) MapService.I.reload();
+                refreshMarkers();
+            }
+        }));
+
+        final LinearLayout jitRow = new LinearLayout(this);
+        jitRow.setOrientation(LinearLayout.HORIZONTAL);
+        jitRow.setGravity(Gravity.CENTER_VERTICAL);
+        jitRow.setPadding(0, dp(10), 0, 0);
+        LinearLayout jitCol = new LinearLayout(this);
+        jitCol.setOrientation(LinearLayout.VERTICAL);
+        jitCol.addView(label("按钮区域内随机点击", 12, 0xFF17171C, true));
+        final TextView jitSub = label(item.jitter != 0
+                ? "范围内随机落点，跟着按钮大小走" : "固定扎在按钮中心", 10, 0xFF8A8A98, false);
+        jitSub.setPadding(0, dp(2), 0, 0);
+        jitCol.addView(jitSub);
+        jitRow.addView(jitCol, new LinearLayout.LayoutParams(0, -2, 1));
+        final android.widget.Switch jitSw = new android.widget.Switch(this);
+        Ui.tintSwitch(jitSw);
+        jitSw.setChecked(item.jitter != 0);
+        jitSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                // -1 = 区域内随机（半径跟着按钮大小走）；0 = 关
+                item.jitter = on ? -1 : 0;
+                jitSub.setText(on ? "范围内随机落点，跟着按钮大小走" : "固定扎在按钮中心");
+                Cfg.upsert(OverlayService.this, item);
+                if (MapService.I != null) MapService.I.reload();
+            }
+        });
+        jitRow.addView(jitSw);
+        jitRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { jitSw.setChecked(!jitSw.isChecked()); }
+        });
+        body.addView(jitRow);
+
+        TextView done = Ui.button(this, "完成", true, 40);
+        done.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hideSizePreview();
+                closeKeyEdit();
+                if (onDone != null) onDone.run();
+            }
+        });
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(40));
+        dlp.topMargin = dp(12);
+        body.addView(done, dlp);
+
+        LimitScrollView sv = new LimitScrollView(this);
+        sv.maxHeight = Math.max(dp(200), sh - dp(24) - dp(72));
+        sv.addView(body, new ScrollView.LayoutParams(-1, -2));
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+
+        final WindowManager.LayoutParams p = lp(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        if (panelLp != null) {
+            p.x = panelLp.x;
+            p.y = Math.max(dp(8), panelLp.y);
+        } else {
+            p.x = Math.max(dp(8), sw - width - dp(10));
+            p.y = Math.max(dp(10), sh / 5);
+        }
+        // 按住标题栏就能把整个弹窗拖走，免得挡住要调的那个键
+        head.setOnTouchListener(new View.OnTouchListener() {
+            private float dx, dy;
+            private int sx, sy;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        dx = e.getRawX();
+                        dy = e.getRawY();
+                        sx = p.x;
+                        sy = p.y;
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (keyEdit == null || keyEditLp == null) return true;
+                        keyEditLp.x = Cfg.clamp(sx + Math.round(e.getRawX() - dx),
+                                -width / 2, Math.max(dp(8), sw - width / 2));
+                        keyEditLp.y = Cfg.clamp(sy + Math.round(e.getRawY() - dy),
+                                0, Math.max(dp(8), sh - dp(80)));
+                        try { wm.updateViewLayout(keyEdit, keyEditLp); } catch (Throwable ignored) {}
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+        try {
+            wm.addView(shell, p);
+            keyEdit = shell;
+            keyEditLp = p;
+        } catch (Throwable t) {
+            Diag.add("键位编辑面板打不开 " + t);
+            Notif.toast(this, "键位编辑面板打不开");
+        }
+    }
+
+    // ---------- 按钮大小预览圈 ----------
+
+    private int keyRadiusPx(MapItem m) {
+        return m.size > 0 ? Math.max(dp(10), m.size) : dp(18);
+    }
+
+    private void showSizePreview(MapItem item, int size) {
+        if (item.x < 0 || item.y < 0) return;
+        final int r = size > 0 ? Math.max(dp(10), size) : dp(18);
+        final int cx = item.x + Cfg.offsetX(this) + item.ox;
+        final int cy = item.y + Cfg.offsetY(this) + item.oy;
+        boolean hit = false;
+        for (MapItem o : Cfg.items(this)) {
+            if (o.id == item.id) continue;
+            if (o.kind != MapItem.KIND_KEY) continue;
+            if (!o.positioned()) continue;
+            int ox = o.x + Cfg.offsetX(this) + o.ox;
+            int oy = o.y + Cfg.offsetY(this) + o.oy;
+            if (Math.hypot(ox - cx, oy - cy) < r + keyRadiusPx(o)) {
+                hit = true;
+                break;
+            }
+        }
+        final int pad = dp(4);
+        final boolean red = hit;
+        SizeCircleView v;
+        if (sizePreview instanceof SizeCircleView) {
+            v = (SizeCircleView) sizePreview;
+        } else {
+            hideSizePreview();
+            v = new SizeCircleView(this);
+            sizePreview = v;
+        }
+        v.red = red;
+        v.r = r;
+        final WindowManager.LayoutParams p = sizePreviewLp != null ? sizePreviewLp
+                : lp(1, 1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        p.width = r * 2 + pad * 2;
+        p.height = r * 2 + pad * 2;
+        p.x = Math.max(-r, cx - r - pad);
+        p.y = Math.max(-r, cy - r - pad);
+        try {
+            if (sizePreviewLp == null) {
+                sizePreviewLp = p;
+                wm.addView(sizePreview, p);
+            } else {
+                wm.updateViewLayout(sizePreview, p);
+            }
+            v.invalidate();
+        } catch (Throwable t) {
+            Diag.add("大小预览失败 " + t);
+        }
+    }
+
+    private void hideSizePreview() {
+        if (sizePreview != null) {
+            remove(sizePreview);
+            sizePreview = null;
+        }
+        sizePreviewLp = null;
+    }
+
+    // ---------------- 宏：二级列表 / 三级编辑 / 录制 ----------------
+
+    private static final int REC_ID = -70;
+
+    private void closeMacroPanel() {
+        if (macroRoot != null) {
+            remove(macroRoot);
+            macroRoot = null;
+        }
+        macroLp = null;
+    }
+
+    /** 应用页点「宏」也走这里：直接把宏面板开在当前面板的位置上。 */
+    public void openMacroFor(String pkg) {
+        if (pkg == null || pkg.length() == 0) {
+            Notif.toast(this, "先选一个应用");
+            return;
+        }
+        closeSheet();
+        closeKeyEdit();
+        closeBatchEdit();
+        openMacroPanel(pkg);
+    }
+
+    private void openMacroPanel(String pkg) {
+        macroPkg = pkg == null ? "" : pkg;
+        macroEditId = 0;
+        buildMacroPanel();
+    }
+
+    private void buildMacroPanel() {
+        closeMacroPanel();
+        if (macroPkg.length() == 0 || macroPkg.equals(getPackageName())) {
+            Notif.toast(this, "先进入要加宏的应用");
+            return;
+        }
+        final int width = panelLp != null && panelLp.width > 0 ? panelLp.width
+                : Math.min(dp(268), Math.max(dp(220), (int) (sw * 0.46f)));
+        final LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackground(round(0xF8FFFFFF, 22, 0x33FFFFFF, 0));
+        shell.setPadding(dp(14), dp(12), dp(14), dp(12));
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        Ico recIco = new Ico(this, Ico.REC).color(0xFF3F6FE0);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(19), dp(19));
+        ilp.rightMargin = dp(7);
+        head.addView(recIco, ilp);
+        TextView title = label(macroEditId == 0 ? "宏" : "编辑宏", 15, 0xFF17171C, true);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        if (macroEditId != 0) {
+            TextView back = label("←", 14, 0xFF6E6E7A, true);
+            back.setGravity(Gravity.CENTER);
+            back.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+            back.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { macroEditId = 0; buildMacroPanel(); }
+            });
+            head.addView(back, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        }
+        TextView x = label("✕", 13, 0xFF6E6E7A, true);
+        x.setGravity(Gravity.CENTER);
+        x.setBackground(round(0xFFF0EEFA, 12, 0, 0));
+        x.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeMacroPanel(); }
+        });
+        LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(dp(30), dp(30));
+        xlp.leftMargin = dp(6);
+        head.addView(x, xlp);
+        shell.addView(head);
+
+        if (macroEditId == 0) buildMacroList(body);
+        else buildMacroEdit(body);
+
+        // 高度按内容来，不再固定 420dp，底下就不会留一大片白
+        LimitScrollView sv = new LimitScrollView(this);
+        sv.maxHeight = Math.max(dp(200), sh - dp(24) - dp(72));
+        sv.addView(body, new ScrollView.LayoutParams(-1, -2));
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+
+        final WindowManager.LayoutParams p = lp(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        if (panelLp != null) {
+            // 和悬浮球面板同一个位置：同 x、同宽、同顶边，等于原地进二级页
+            p.x = panelLp.x;
+            p.y = Math.max(dp(8), panelLp.y);
+        } else {
+            p.x = Math.max(dp(8), sw - width - dp(10));
+            p.y = Math.max(dp(10), sh / 5);
+        }
+        try {
+            wm.addView(shell, p);
+            macroRoot = shell;
+            macroLp = p;
+        } catch (Throwable t) {
+            Diag.add("宏面板打不开 " + t);
+            Notif.toast(this, "宏面板打不开");
+        }
+    }
+
+    private void macroRowWrap(LinearLayout body, String title, String sub, View.OnClickListener l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(9), dp(10), dp(9));
+        row.setBackground(round(0xFFF3F1FB, 12, 0, 0));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(label(title, 13, 0xFF17171C, true));
+        TextView s = label(sub, 10, 0xFF8A8A98, false);
+        s.setPadding(0, dp(2), 0, 0);
+        col.addView(s);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        if (l != null) {
+            row.setClickable(true);
+            row.setOnClickListener(l);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(6);
+        body.addView(row, lp);
+    }
+
+    private void buildMacroList(LinearLayout body) {
+        List<Macros.Macro> list = Macros.list(this, macroPkg);
+        if (list.isEmpty()) {
+            TextView empty = label("还没有宏。点下面的「录制宏」，在游戏里点几下就会记下来。", 11, 0xFF8A8A98, false);
+            empty.setPadding(dp(2), dp(10), dp(2), dp(6));
+            body.addView(empty);
+        }
+        for (final Macros.Macro m : list) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(8), dp(8), dp(8));
+            row.setBackground(round(0xFFF3F1FB, 12, 0, 0));
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(label(m.name == null || m.name.length() == 0 ? "未命名" : m.name,
+                    13, 0xFF17171C, true));
+            TextView sub = label(m.sub(), 10, 0xFF8A8A98, false);
+            sub.setPadding(0, dp(2), 0, 0);
+            col.addView(sub);
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+            Switch sw = new Switch(this);
+            Ui.tintSwitch(sw);
+            sw.setChecked(m.on);
+            sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                    m.on = checked;
+                    Macros.upsert(OverlayService.this, macroPkg, m);
+                }
+            });
+            row.addView(sw, new LinearLayout.LayoutParams(-2, -2));
+            row.setClickable(true);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    macroEditId = m.id;
+                    buildMacroPanel();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.topMargin = dp(6);
+            body.addView(row, lp);
+        }
+        TextView add = Ui.button(this, "＋ 录制宏", true, 40);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startMacroRecord(macroPkg, 0); }
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, dp(40));
+        alp.topMargin = dp(12);
+        body.addView(add, alp);
+    }
+
+    private void buildMacroEdit(LinearLayout body) {
+        final Macros.Macro m = Macros.byId(this, macroPkg, macroEditId);
+        if (m == null) {
+            macroEditId = 0;
+            buildMacroPanel();
+            return;
+        }
+        // 顶部两颗并排按钮：重新录制 / 预览指令
+        LinearLayout tops = new LinearLayout(this);
+        tops.setOrientation(LinearLayout.HORIZONTAL);
+        TextView re = Ui.button(this, "重新录制", false, 40);
+        re.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startMacroRecord(macroPkg, m.id); }
+        });
+        TextView pv = Ui.button(this, "预览指令", false, 40);
+        pv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (MapService.I != null) MapService.I.playMacro(m);
+            }
+        });
+        tops.addView(re, new LinearLayout.LayoutParams(0, dp(40), 1));
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, dp(40), 1);
+        plp.leftMargin = dp(8);
+        tops.addView(pv, plp);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.topMargin = dp(2);
+        body.addView(tops, tlp);
+
+        // 指令名称 + 右侧「编辑」
+        LinearLayout nameCard = macroCard();
+        LinearLayout nameRow = new LinearLayout(this);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout nameCol = new LinearLayout(this);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
+        nameCol.addView(label("指令名称", 13, 0xFF17171C, true));
+        TextView nameVal = label(m.name == null || m.name.length() == 0 ? "未命名" : m.name,
+                10, 0xFF8A8A98, false);
+        nameVal.setPadding(0, dp(2), 0, 0);
+        nameCol.addView(nameVal);
+        nameRow.addView(nameCol, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView edit = label("编辑", 12, Ui.ACCENT, true);
+        edit.setPadding(dp(10), dp(6), dp(2), dp(6));
+        edit.setClickable(true);
+        edit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                KfDialog.input(OverlayService.this, true, "指令名称",
+                        m.name == null ? "" : m.name, "给这个宏起个名字", "保存",
+                        new KfDialog.InputAction() {
+                            @Override public void onText(String text) {
+                                if (text != null && text.length() > 0) m.name = text;
+                                Macros.upsert(OverlayService.this, macroPkg, m);
+                                buildMacroPanel();
+                            }
+                        });
+            }
+        });
+        nameRow.addView(edit);
+        nameCard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                KfDialog.input(OverlayService.this, true, "指令名称",
+                        m.name == null ? "" : m.name, "给这个宏起个名字", "保存",
+                        new KfDialog.InputAction() {
+                            @Override public void onText(String text) {
+                                if (text != null && text.length() > 0) m.name = text;
+                                Macros.upsert(OverlayService.this, macroPkg, m);
+                                buildMacroPanel();
+                            }
+                        });
+            }
+        });
+        nameCard.addView(nameRow);
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, -2);
+        nlp.topMargin = dp(8);
+        body.addView(nameCard, nlp);
+
+        TextView setTag = Ui.section(this, "按键设置");
+        setTag.setPadding(dp(2), dp(14), 0, dp(2));
+        body.addView(setTag);
+
+        // 按键设置：执行次数（点开数值弹窗）+ 执行速率（滑杆）
+        LinearLayout setCard = macroCard();
+        LinearLayout timesRow = new LinearLayout(this);
+        timesRow.setOrientation(LinearLayout.HORIZONTAL);
+        timesRow.setGravity(Gravity.CENTER_VERTICAL);
+        timesRow.setPadding(0, dp(2), 0, dp(2));
+        timesRow.setClickable(true);
+        timesRow.addView(label("执行次数", 13, 0xFF17171C, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView timesVal = label(m.times + " 次", 12, 0xFF6E6E7A, false);
+        timesVal.setPadding(0, 0, dp(4), 0);
+        timesRow.addView(timesVal);
+        timesRow.addView(label("›", 15, 0xFFB6B4C6, true));
+        timesRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                KfDialog.number(OverlayService.this, true, "执行次数", "请输入 1~999 内的整数",
+                        m.times, 1, 999, new KfDialog.IntAction() {
+                            @Override public void onValue(int v) {
+                                m.times = v;
+                                Macros.upsert(OverlayService.this, macroPkg, m);
+                                timesVal.setText(v + " 次");
+                                buildMacroPanel();
+                            }
+                        });
+            }
+        });
+        setCard.addView(timesRow);
+
+        View line = new View(this);
+        line.setBackgroundColor(0x14000000);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(0.7f)));
+        llp.topMargin = dp(8);
+        llp.bottomMargin = dp(6);
+        setCard.addView(line, llp);
+
+        LinearLayout speedRow = new LinearLayout(this);
+        speedRow.setOrientation(LinearLayout.HORIZONTAL);
+        speedRow.setGravity(Gravity.CENTER_VERTICAL);
+        speedRow.addView(label("执行速率", 13, 0xFF17171C, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        final TextView speedVal = label(speedText(m.speed), 12, 0xFF6E6E7A, false);
+        speedRow.addView(speedVal);
+        setCard.addView(speedRow);
+
+        SeekBar speed = Ui.slider(this);
+        speed.setMax(250);
+        speed.setProgress(Math.max(0, Math.min(250, m.speed - 50)));
+        speed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                if (!fromUser) return;
+                m.speed = 50 + progress;
+                speedVal.setText(speedText(m.speed));
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) { }
+            @Override public void onStopTrackingTouch(SeekBar sb) {
+                Macros.upsert(OverlayService.this, macroPkg, m);
+            }
+        });
+        setCard.addView(speed, new LinearLayout.LayoutParams(-1, dp(34)));
+        body.addView(setCard, new LinearLayout.LayoutParams(-1, -2));
+
+        // 触发按键：按下这个键就在游戏里跑一遍
+        LinearLayout keyCard = macroCard();
+        LinearLayout keyRow = new LinearLayout(this);
+        keyRow.setOrientation(LinearLayout.HORIZONTAL);
+        keyRow.setGravity(Gravity.CENTER_VERTICAL);
+        keyRow.setClickable(true);
+        LinearLayout keyCol = new LinearLayout(this);
+        keyCol.setOrientation(LinearLayout.VERTICAL);
+        keyCol.addView(label("触发按键", 13, 0xFF17171C, true));
+        TextView keyVal = label(m.key < 0 ? "未绑定（点一下选个键）" : Keys.name(m.key),
+                10, 0xFF8A8A98, false);
+        keyVal.setPadding(0, dp(2), 0, 0);
+        keyCol.addView(keyVal);
+        keyRow.addView(keyCol, new LinearLayout.LayoutParams(0, -2, 1));
+        keyRow.addView(label("›", 15, 0xFFB6B4C6, true));
+        keyRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { captureMacroKey(m); }
+        });
+        keyCard.addView(keyRow);
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(-1, -2);
+        klp.topMargin = dp(6);
+        body.addView(keyCard, klp);
+
+        // 底部：删除 / 保存
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.HORIZONTAL);
+        TextView del = Ui.button(this, "删除", false, 44);
+        del.setTextColor(Ui.RED);
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                KfDialog.message(OverlayService.this, true, "删除宏",
+                        "确定删除「" + (m.name == null || m.name.length() == 0 ? "未命名" : m.name) + "」？",
+                        "删除", new KfDialog.Action() {
+                            @Override public void run() {
+                                Macros.remove(OverlayService.this, macroPkg, m.id);
+                                macroEditId = 0;
+                                buildMacroPanel();
+                                Notif.toast(OverlayService.this, "已删除");
+                            }
+                        }, "取消", null);
+            }
+        });
+        TextView save = Ui.button(this, "保存", true, 44);
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Macros.upsert(OverlayService.this, macroPkg, m);
+                macroEditId = 0;
+                buildMacroPanel();
+                Notif.toast(OverlayService.this, "已保存");
+            }
+        });
+        bottom.addView(del, new LinearLayout.LayoutParams(0, dp(44), 1));
+        LinearLayout.LayoutParams slp2 = new LinearLayout.LayoutParams(0, dp(44), 1);
+        slp2.leftMargin = dp(8);
+        bottom.addView(save, slp2);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.topMargin = dp(12);
+        body.addView(bottom, blp);
+    }
+
+    /** 宏二级页里的一张白卡片。 */
+    private LinearLayout macroCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(11), dp(9), dp(10), dp(9));
+        card.setBackground(round(0xFFF3F1FB, 12, 0, 0));
+        return card;
+    }
+
+    private String speedText(int speed) {
+        return String.format("%.1f倍", speed / 100f);
+    }
+
+    private MapService.KeyCapture macroKeyCapture;
+
+    private void captureMacroKey(final Macros.Macro m) {
+        if (MapService.I == null) {
+            Notif.toast(this, "先开启无障碍服务");
+            return;
+        }
+        clearMacroKeyCapture();
+        MapService.KeyCapture cap = new MapService.KeyCapture() {
+            @Override public void onCaptured(final int code) {
+                h.post(new Runnable() {
+                    @Override public void run() {
+                        if (code == KeyEvent.KEYCODE_BACK) {
+                            clearMacroKeyCapture();
+                            Notif.toast(OverlayService.this, "已取消");
+                            return;
+                        }
+                        m.key = code;
+                        Macros.upsert(OverlayService.this, macroPkg, m);
+                        macroKeyCapture = null;
+                        Notif.toast(OverlayService.this, "执行键：" + Keys.name(code));
+                        buildMacroPanel();
+                    }
+                });
+            }
+        };
+        macroKeyCapture = cap;
+        MapService.capture = cap;
+        Notif.toast(this, "按一个键来执行这个宏（返回键取消）");
+    }
+
+    private void clearMacroKeyCapture() {
+        if (macroKeyCapture != null) {
+            if (MapService.capture == macroKeyCapture) MapService.capture = null;
+            macroKeyCapture = null;
+        }
+    }
+
+    /**
+     * 录制：不再用全屏可触摸层拦屏幕——那样游戏收不到触摸，人也看不见动作。
+     * 现在只挂一个小工具条，靠按键事件录制：每按一个已定位的键，正常注入给游戏（看得见），
+     * 同时把这一步记下来。所以「录到的」和你「看到的」永远一致。
+     */
+    private void startMacroRecord(final String pkg, final int editId) {
+        closeMacroPanel();
+        closePanel();
+        closeSheet();
+        closeKeyEdit();
+        closeWheelEdit();
+        closeBatchEdit();
+        clearMarkers();
+        clearJoysticks();
+        recSteps.clear();
+        recStartAt = 0;
+        recLastEnd = 0;
+        recPendingItem = null;
+        recPendingStep = -1;
+        recPkg = pkg == null ? "" : pkg;
+        recEditId = editId;
+
+        MapService.macroHook = new MapService.MacroHook() {
+            @Override public void onKeyRecorded(MapItem it, long downAt, long upAt, boolean down) {
+                handleRecordKey(it, downAt, upAt, down);
+            }
+        };
+        buildRecBar();
+        Notif.toast(this, "按下按键开始录制；按的每一步都会同步注入到游戏里");
+        Diag.add("开始录制宏（按键录制）");
+    }
+
+    /**
+     * 录制：按下就把这一步记进来（不等抬手），抬手时只把这一段的按住时长补准确。
+     * 这样按第一个键时步数就 +1，绝不会出现「按了三四个键之后才开始录」；
+     * 上一个键的抬手事件丢了也不会再吞掉后面的按键。
+     */
+    private void handleRecordKey(final MapItem it, long downAt, long upAt, boolean down) {
+        if (it == null) return;
+        if (it.kind != MapItem.KIND_KEY) return;
+        if (!it.positioned()) return;
+        if (down) {
+            if (downAt <= 0) downAt = android.os.SystemClock.uptimeMillis();
+            if (recStartAt == 0) recStartAt = downAt;
+            Macros.Step st = new Macros.Step();
+            long prevEnd = recLastEnd == 0 ? downAt : recLastEnd;
+            st.gap = (int) Math.max(0, Math.min(3000, downAt - prevEnd));
+            st.x = it.x + Cfg.offsetX(this) + it.ox;
+            st.y = it.y + Cfg.offsetY(this) + it.oy;
+            if (it.isSwipe()) {
+                st.type = Macros.STEP_SWIPE;
+                st.x = it.sx + Cfg.offsetX(this) + it.ox;
+                st.y = it.sy + Cfg.offsetY(this) + it.oy;
+                st.x2 = it.x + Cfg.offsetX(this) + it.ox;
+                st.y2 = it.y + Cfg.offsetY(this) + it.oy;
+                st.dur = 140;
+            } else {
+                st.type = Macros.STEP_TAP;
+                st.dur = 32;
+            }
+            recSteps.add(st);
+            recPendingStep = recSteps.size() - 1;
+            recPendingItem = it;
+            recPendingDown = downAt;
+            recLastEnd = downAt;
+            recLastKeyName = it.title();
+            buildRecBar();
+            return;
+        }
+        // 抬手：把刚才那一步的按住时长改成真实按住时长
+        if (recPendingStep < 0 || recPendingItem == null || recPendingItem.id != it.id) return;
+        if (upAt <= 0) upAt = android.os.SystemClock.uptimeMillis();
+        int dur = (int) Math.max(28, Math.min(2000, upAt - recPendingDown));
+        if (recPendingStep < recSteps.size()) {
+            Macros.Step st = recSteps.get(recPendingStep);
+            st.dur = it.isSwipe() ? Math.max(120, dur) : dur;
+        }
+        recLastEnd = upAt;
+        recPendingStep = -1;
+        recPendingItem = null;
+        buildRecBar();
+    }
+
+    /** 顶部那一条：没录时只有「取消」，录起来之后才有步数、计时和「完成」。只建一次，后面改字。 */
+    private void buildRecBar() {
+        if (recBar != null) {
+            refreshRecBar();
+            return;
+        }
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(round(0xE6151520, 22, 0x33FFFFFF, 0));
+        bar.setPadding(dp(12), dp(7), dp(7), dp(7));
+        bar.setClickable(true);
+        bar.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent ev) { return true; }
+        });
+        recTimeText = label("按下按键开始录制", 12, 0xFFFFFFFF, true);
+        bar.addView(recTimeText);
+        recCountText = label("", 11, 0xFFC9C6DC, false);
+        recCountText.setPadding(dp(8), 0, dp(8), 0);
+        bar.addView(recCountText, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView cancel = label("取消", 12, 0xFFE4E1F2, true);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(round(0x24FFFFFF, 16, 0, 0));
+        cancel.setPadding(dp(12), 0, dp(12), 0);
+        cancel.setClickable(true);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { closeRecorder(); }
+        });
+        bar.addView(cancel, new LinearLayout.LayoutParams(-2, dp(32)));
+        recDoneBtn = label("完成", 13, 0xFFFFFFFF, true);
+        recDoneBtn.setGravity(Gravity.CENTER);
+        recDoneBtn.setBackground(Ui.accentGrad(this, 16));
+        recDoneBtn.setPadding(dp(14), 0, dp(14), 0);
+        recDoneBtn.setClickable(true);
+        recDoneBtn.setVisibility(View.GONE);
+        recDoneBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { finishMacroRecord(recPkg, recEditId); }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, dp(32));
+        slp.leftMargin = dp(8);
+        bar.addView(recDoneBtn, slp);
+
+        recBar = bar;
+        WindowManager.LayoutParams p = lp(WindowManager.LayoutParams.WRAP_CONTENT, dp(46),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+        // 横屏游戏顶栏那一条：水平居中、离顶边一点，别贴左上角
+        p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        p.y = dp(14);
+        try {
+            wm.addView(recBar, p);
+            recBarLp = p;
+        } catch (Throwable t) {
+            recBar = null;
+            Diag.add("录制条打不开 " + t);
+        }
+        refreshRecBar();
+        if (recTick != null) h.removeCallbacks(recTick);
+        recTick = new Runnable() {
+            @Override public void run() {
+                if (recBar == null) return;
+                if (recStartAt > 0) refreshRecBar();
+                h.postDelayed(this, 500);
+            }
+        };
+        h.postDelayed(recTick, 500);
+    }
+
+    /** 只改字，不动窗口，避免每秒闪一下。 */
+    private void refreshRecBar() {
+        if (recBar == null || recTimeText == null) return;
+        if (recStartAt > 0) {
+            long s = (android.os.SystemClock.uptimeMillis() - recStartAt) / 1000;
+            recTimeText.setText("● 录制中 " + String.format("%02d:%02d", s / 60, s % 60));
+        } else {
+            recTimeText.setText("按下按键开始录制");
+        }
+        String tail;
+        if (recSteps.isEmpty()) tail = recLastKeyName.length() == 0 ? "" : recLastKeyName;
+        else tail = recSteps.size() + " 步" + (recLastKeyName.length() == 0 ? "" : " · " + recLastKeyName);
+        recCountText.setText(tail);
+        if (recDoneBtn != null) {
+            recDoneBtn.setVisibility(recSteps.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+    }
+
+    private void closeRecorder() {
+        if (recTick != null) h.removeCallbacks(recTick);
+        recTick = null;
+        MapService.macroHook = null;
+        recPendingItem = null;
+        recPendingStep = -1;
+        recStartAt = 0;
+        recLastEnd = 0;
+        if (recBar != null) {
+            remove(recBar);
+            recBar = null;
+        }
+        recBarLp = null;
+        recTimeText = null;
+        recCountText = null;
+        recDoneBtn = null;
+        refreshMarkers();
+    }
+
+    private void finishMacroRecord(final String pkg, final int editId) {
+        final List<Macros.Step> steps = new ArrayList<>(recSteps);
+        closeRecorder();
+        if (steps.isEmpty()) {
+            Notif.toast(this, "什么都没录到");
+            return;
+        }
+        if (editId > 0) {
+            Macros.Macro m = Macros.byId(this, pkg, editId);
+            if (m != null) {
+                m.steps = steps;
+                Macros.upsert(this, pkg, m);
+                Notif.toast(this, "已更新「" + m.name + "」· " + steps.size() + " 步");
+            }
+            macroEditId = editId;
+            buildMacroPanel();
+            return;
+        }
+        KfDialog.input(this, true, "指令名称", "宏 " + (Macros.list(this, pkg).size() + 1),
+                "给这个宏起个名字", "保存", new KfDialog.InputAction() {
+                    @Override public void onText(String text) {
+                        Macros.Macro m = new Macros.Macro();
+                        m.id = Macros.nextId(OverlayService.this, pkg);
+                        m.name = (text == null || text.length() == 0) ? "未命名" : text;
+                        m.steps = steps;
+                        m.layout = Cfg.activeLayout(OverlayService.this, pkg);
+                        Macros.upsert(OverlayService.this, pkg, m);
+                        Notif.toast(OverlayService.this, "已保存 · " + steps.size() + " 步，记得绑一个执行键");
+                        macroEditId = m.id;
+                        buildMacroPanel();
+                    }
+                });
     }
 
     // ---------- 按键捕获 / 新键位 ----------
@@ -2701,15 +3873,9 @@ public class OverlayService extends Service {
             KfDialog.message(this, true, "生成失败", "生成键位码失败，请重试", "知道了", null, null, null);
             return;
         }
+        // 悬浮窗里不弹长码，复制进剪贴板 + 一句提示就够了
         LayoutCode.copyToClipboard(this, code);
         Notif.toast(this, "键位码已复制");
-        KfDialog.message(this, true, "键位码 · " + name, code,
-                "再复制一次", new KfDialog.Action() {
-                    @Override public void run() {
-                        LayoutCode.copyToClipboard(OverlayService.this, code);
-                        Notif.toast(OverlayService.this, "键位码已复制");
-                    }
-                }, "关闭", null, 0.5f);
     }
 
     /** 悬浮窗里导入键位码：先切到正在看的方案，再整体覆盖进去。 */
@@ -2717,7 +3883,7 @@ public class OverlayService extends Service {
         final String scope = pkg == null ? "" : pkg;
         final String target = (lay == null || lay.length() == 0)
                 ? Cfg.activeLayout(this, scope) : lay;
-        KfDialog.codeInput(this, true, "导入键位码",
+        android.app.Dialog dlg = KfDialog.codeInput(this, true, "导入键位码",
                 "粘贴 KF1- 开头的键位码，会写进方案「" + target + "」", "导入",
                 new KfDialog.InputAction() {
                     @Override public void onText(String text) {
@@ -2745,6 +3911,38 @@ public class OverlayService extends Service {
                         }
                     }
                 });
+        fitToPanel(dlg);
+    }
+
+    /** 把悬浮窗里的弹窗压到左侧面板那块区域：同 x、同宽、同顶边，高度跟着内容走。 */
+    private void fitToPanel(android.app.Dialog d) {
+        if (d == null || panelLp == null) return;
+        android.view.Window w = d.getWindow();
+        if (w == null) return;
+        try {
+            int width = panelLp.width > 0 ? panelLp.width : Math.min(dp(268), sw - dp(24));
+            w.setBackgroundDrawable(
+                    new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+            w.setGravity(Gravity.TOP | Gravity.LEFT);
+            WindowManager.LayoutParams p = w.getAttributes();
+            p.x = panelLp.x;
+            p.y = Math.max(dp(8), panelLp.y);
+            p.width = width;
+            // 高度交给内容，别把面板底下整块空白也撑出来
+            p.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            p.dimAmount = 0f;
+            p.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            // 面板用的是 NO_LIMITS + 短边裁切，弹窗要一样，否则会被状态栏/刘海往里挤，位置对不上
+            p.flags |= WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+            if (Build.VERSION.SDK_INT >= 28) {
+                p.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            }
+            w.setAttributes(p);
+            w.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        } catch (Throwable t) {
+            Diag.add("键位码弹窗定位失败 " + t);
+        }
     }
 
     private static final class Chip {

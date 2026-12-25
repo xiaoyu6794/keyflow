@@ -404,6 +404,130 @@ public class MapService extends AccessibilityService {
         startForegroundTracking();
     }
 
+    // ---------------- 方案热键 / 宏 ----------------
+
+    private Runnable hkHoldRun;
+    private int hkHoldCode = -1;
+    private String hkSeqId = "";
+    private int hkSeqAt = 0;
+    private long hkSeqAtMs = 0;
+
+    /** 按下的键是不是某个方案的热键；命中就切方案，并吃掉这个键。 */
+    private boolean hotkeyDown(int code, String fg, long now) {
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return false;
+        java.util.Map<String, Hotkeys.Hk> all = Hotkeys.all(this, fg);
+        if (all.isEmpty()) return false;
+        for (java.util.Map.Entry<String, Hotkeys.Hk> e : all.entrySet()) {
+            final String layout = e.getKey();
+            final Hotkeys.Hk hk = e.getValue();
+            if (!hk.valid()) continue;
+            boolean hit = false;
+            if (hk.keys.length == 1) {
+                hit = hk.keys[0] == code;
+            } else if (hk.combo == Hotkeys.COMBO_SIM) {
+                // 同时按：这个键属于组合，且其余键此刻都按着
+                if (MapItem.has(hk.keys, code)) {
+                    hit = true;
+                    for (int k : hk.keys) {
+                        if (k != code && !keyDown.containsKey(k)) { hit = false; break; }
+                    }
+                }
+            } else {
+                // 顺序按：按录制顺序逐个命中，超时重来
+                String id = fg + "|" + layout;
+                if (!id.equals(hkSeqId) || now - hkSeqAtMs > 1200) hkSeqAt = 0;
+                hkSeqId = id;
+                hkSeqAtMs = now;
+                if (code == hk.keys[hkSeqAt]) {
+                    hkSeqAt++;
+                    hit = hkSeqAt >= hk.keys.length;
+                    if (hit) hkSeqAt = 0;
+                } else {
+                    hkSeqAt = code == hk.keys[0] ? 1 : 0;
+                }
+            }
+            if (!hit) continue;
+            if (hk.trig == Hotkeys.TRIG_HOLD) {
+                cancelHotkeyHold(code);
+                hkHoldCode = code;
+                hkHoldRun = new Runnable() {
+                    @Override public void run() {
+                        hkHoldRun = null;
+                        switchToLayout(layout);
+                    }
+                };
+                h.postDelayed(hkHoldRun, Math.max(150, hk.holdMs));
+            } else {
+                switchToLayout(layout);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void cancelHotkeyHold(int code) {
+        if (hkHoldRun != null && hkHoldCode == code) {
+            h.removeCallbacks(hkHoldRun);
+            hkHoldRun = null;
+            hkHoldCode = -1;
+        }
+    }
+
+    private void switchToLayout(String layout) {
+        String fg = lastPkg;
+        if (fg == null || fg.length() == 0) return;
+        if (layout.equals(Cfg.activeLayout(this, fg))) {
+            Notif.toast(this, "当前就是「" + layout + "」");
+            return;
+        }
+        Cfg.switchLayout(this, fg, layout);
+        Notif.toast(this, "已切到「" + layout + "」");
+        Diag.add("方案热键 → " + layout);
+    }
+
+    /** 绑了宏的键：按下就把整串回放一遍。 */
+    private boolean macroDown(int code, String fg) {
+        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return false;
+        Macros.Macro m = Macros.byKey(this, fg, code);
+        if (m == null) return false;
+        playMacro(m);
+        return true;
+    }
+
+    /** 按「执行次数 / 执行速率」把宏里的步骤挨个打出去。 */
+    public void playMacro(final Macros.Macro m) {
+        if (m == null || m.steps == null || m.steps.isEmpty()) {
+            Notif.toast(this, "这个宏还没有录制内容");
+            return;
+        }
+        if (inj == null) {
+            Notif.toast(this, "注入后端没准备好");
+            return;
+        }
+        final float scale = 100f / Cfg.clamp(m.speed, 30, 300);
+        int times = Cfg.clamp(m.times, 1, 999);
+        Notif.toast(this, "执行「" + m.name + "」");
+        for (int rep = 0; rep < times; rep++) {
+            long t = 0;
+            for (final Macros.Step st : m.steps) {
+                t += Math.max(0, st.gap);
+                h.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (inj == null) return;
+                        if (st.type == Macros.STEP_SWIPE) {
+                            inj.swipe(st.x, st.y, st.x2, st.y2, Math.max(40, st.dur));
+                        } else {
+                            inj.tap(st.x, st.y, Math.max(24, st.dur));
+                        }
+                    }
+                }, Math.round(t * scale));
+            }
+        }
+    }
+
+    /** 悬浮窗录制宏时要借注入器把手势转给游戏。 */
+    public TouchInjector injector() { return inj; }
+
     public void reload() {
         syncInjectorMode();
         items = Cfg.items(this);
@@ -794,6 +918,8 @@ public class MapService extends AccessibilityService {
      * 最高优先级：Shizuku shell 读取 dumpsys window 的 mCurrentFocus / mFocusedApp。
      * 事件到来时缓存失效；无事件时最多 500ms 查一次，不做高频轮询。
      */
+    private String fgLoggedPkg = "";
+
     private String shizukuDumpsysFg() {
         try {
             if (!Shizuku.pingBinder()) return "";
@@ -804,7 +930,7 @@ public class MapService extends AccessibilityService {
             }
             shizukuDumpsysAt = now;
             String out = ShizukuActivation.runShell(
-                    "dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp'", 900L);
+                    "dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp'", 1500L);
             String pkg = parseDumpsysWindow(out);
             shizukuDumpsysPkg = pkg;
             return pkg;
@@ -1147,6 +1273,10 @@ public class MapService extends AccessibilityService {
         if (s == null || s.length() == 0) return;
         CharSequence cn = event.getClassName();
         String c = cn == null ? "" : cn.toString();
+        if (!s.equals(fgLoggedPkg)) {
+            fgLoggedPkg = s;
+            Diag.add("[FgEvent] " + s + " · " + (c.length() > 44 ? c.substring(0, 44) : c));
+        }
         int winId = -1;
         try { winId = event.getWindowId(); } catch (Throwable ignored) {}
         long now = SystemClock.uptimeMillis();
@@ -1318,6 +1448,13 @@ public class MapService extends AccessibilityService {
         } catch (Throwable t) { return ""; }
     }
 
+    /** 录宏时的事件钩子：每次真正注入前告诉录制方「哪个键位、什么时候」。 */
+    public interface MacroHook {
+        void onKeyRecorded(MapItem it, long downAt, long upAt, boolean down);
+    }
+
+    public static MacroHook macroHook;
+
     private MapItem resolve(int code, String fg) {
         if (fg == null || fg.length() == 0) return null;
         if (fg.equals(getPackageName())) return null;
@@ -1363,6 +1500,9 @@ public class MapService extends AccessibilityService {
                 return down.containsKey(code) || resolve(code, foreground()) != null;
             }
             String fg = foreground();
+            // 方案热键 / 宏绑定的键优先吃掉，不再当普通键位处理
+            if (hotkeyDown(code, fg, now)) return true;
+            if (macroDown(code, fg)) return true;
             curFg = fg;
             if (comboDown(code, fg)) return true;
             MapItem it = resolve(code, fg);
@@ -1421,11 +1561,17 @@ public class MapService extends AccessibilityService {
                 }
                 dirSrcOf.put(code, src);
                 if (Cfg.antiOn(this)) activeSrc = src;   // 防干扰：后按的那套接管
+                if (macroHook != null) {
+                    try { macroHook.onKeyRecorded(it, now, 0, true); } catch (Throwable ignored) {}
+                }
                 applyDirs();
                 return true;
             }
             down.put(code, it);
             Diag.downs++;
+            if (macroHook != null) {
+                try { macroHook.onKeyRecorded(it, now, 0, true); } catch (Throwable ignored) {}
+            }
             if (it.trigHold > 0) scheduleTrigger(code, it);   // 长按触发：按住够久才执行
             else fire(it);
             return true;
@@ -1434,10 +1580,14 @@ public class MapService extends AccessibilityService {
         if (action == KeyEvent.ACTION_UP) {
             keyDown.remove(code);
             cancelTrigger(code);
+            cancelHotkeyHold(code);
             comboUp(code);
             MapItem it = down.remove(code);
             if (it == null) return false;
             Diag.ups++;
+            if (macroHook != null) {
+                try { macroHook.onKeyRecorded(it, 0, now, false); } catch (Throwable ignored) {}
+            }
             stopRepeat(it.id);
             Integer s = dirSrcOf.remove(code);
             int dIdx = it.dir;
@@ -2092,6 +2242,16 @@ public class MapService extends AccessibilityService {
 
     private final java.util.Random rnd = new java.util.Random();
 
+    /** 按钮区域内随机：jitter < 0 时半径跟着按钮大小走，不写死数值。 */
+    private int effJitter(MapItem it) {
+        if (it.jitter > 0) return it.jitter;
+        if (it.jitter < 0) {
+            int rr = it.size > 0 ? it.size : (int) (18 * getResources().getDisplayMetrics().density);
+            return Math.max(6, rr);
+        }
+        return 0;
+    }
+
     /** 自动偏移：在以 (x,y) 为圆心、半径 r 的圆里随机取一个落点。 */
     private int[] jittered(int r, int x, int y) {
         if (r <= 0) return new int[]{x, y};
@@ -2123,7 +2283,7 @@ public class MapService extends AccessibilityService {
         int x = it.x + Cfg.offsetX(this) + it.ox;
         int y = it.y + Cfg.offsetY(this) + it.oy;
         if (!it.isSwipe()) {
-            int[] jp = jittered(it.jitter, x, y);
+            int[] jp = jittered(effJitter(it), x, y);
             x = jp[0];
             y = jp[1];
         }
@@ -2175,7 +2335,7 @@ public class MapService extends AccessibilityService {
     private void startRepeat(final MapItem it, final int x, final int y) {
         stopRepeat(it.id);
         final int gap = it.repeatMs > 0 ? it.repeatMs : Cfg.repeatMs(this);
-        final int jr = it.jitter;
+        final int jr = effJitter(it);
         Runnable r = new Runnable() {
             @Override public void run() {
                 if (!activeItem(it) || inj == null) return;

@@ -13,6 +13,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.ComponentName;
+import android.content.res.Configuration;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -57,6 +58,24 @@ import java.util.Set;
 public class MainActivity extends Activity {
     private LinearLayout content;
     private ScrollView pageScroll;
+    /** 上一次 render 画的是哪个页签：相同就保住滚动位置，不同才回到顶部。 */
+    private int renderedTab = -1;
+    /** 滚动恢复的代际号：每次重绘自增，旧的恢复任务看到号变了就退出。 */
+    private int scrollGen = 0;
+    /**
+     * 进后台（比如弹系统配对框）时记住的滚动位置，按页签存。
+     * 回来重建时如果现场 scrollY 已经是 0（被布局夹掉了），就用它兜底；用一次即作废。
+     */
+    private static final int[] heldScroll = new int[]{-1, -1, -1};
+    /**
+     * 连续重绘（同一处操作会连着触发好几次 render）时，第一次已经把内容清空，
+     * 后面的 render 再也读不到 scrollY，所以把要还原的目标记在这里，1.5 秒内复用。
+     */
+    private int pendingRestoreY = -1;
+    private int pendingRestoreTab = -1;
+    private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
+    private int lastDensityDpi = -1;
+    private float lastFontScale = -1f;
     private LinearLayout nav;
     private final List<LinearLayout> navItems = new ArrayList<>();
     private final List<Ico> navIcons = new ArrayList<>();
@@ -127,6 +146,19 @@ public class MainActivity extends Activity {
             };
 
     private BroadcastReceiver batReceiver;
+    /** 已配对设备行的槽位：只在原位换徽标，不整页重建（重建会闪一下并跳回顶部）。 */
+    private final java.util.List<Object[]> devRows = new java.util.ArrayList<>();
+    /** 已配对设备卡片的宿主：配对列表变了就只换这一张卡，不动整页（滑到哪儿就还在哪儿）。 */
+    private FrameLayout devCardHost;
+    private boolean devRowsDirty = false;
+    private final android.os.Handler devTick = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable devTickRun = new Runnable() {
+        @Override public void run() {
+            if (devRows.isEmpty()) return;
+            refreshDeviceBadges();
+            devTick.postDelayed(this, 2000);
+        }
+    };
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
@@ -135,6 +167,10 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         applySystemBars();
         if (b != null) tab = b.getInt("tab", lastTab);
+        Configuration c0 = getResources().getConfiguration();
+        lastOrientation = c0.orientation;
+        lastDensityDpi = c0.densityDpi;
+        lastFontScale = c0.fontScale;
         setContentView(buildRoot());
         registerShizukuListeners();
         registerBatteryReceiver();
@@ -147,13 +183,23 @@ public class MainActivity extends Activity {
 
     /** iconsNow=false 时只切底色，状态栏/导航栏的亮暗图标留到扩散动画结束再切。 */
     private void applySystemBars(boolean iconsNow) {
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Ui.dark ? Ui.BG : Color.WHITE);
+        // 状态栏不做底色：置透明，露出页面自己的背景（深浅色都自动跟），内容从它下面穿过
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);   // 底部也不铺底色，跟页面背景连成一片
         if (iconsNow) applyBarIcons();
     }
 
+    /** 状态栏高度：状态栏透明后内容要自己让出这一段。 */
+    private int sbInset() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        int h = id > 0 ? getResources().getDimensionPixelSize(id) : Ui.dp(this, 28);
+        return h;
+    }
+
     private void applyBarIcons() {
-        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        // LAYOUT_FULLSCREEN：窗口延伸到状态栏下面，配合透明状态栏才有「页面背景透上去」的效果
+        int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
         if (!Ui.dark) {
             flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
         }
@@ -310,6 +356,14 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        devTick.removeCallbacks(devTickRun);
+        // 被系统配对框之类顶到后台时，先把当前滚动位置存下来，回来重建要还原
+        int stopIdx = Math.max(0, Math.min(2, tab));
+        int stopY = pageScroll == null ? 0 : pageScroll.getScrollY();
+        if (stopY == 0 && pendingRestoreTab == stopIdx && pendingRestoreY > 0) {
+            stopY = pendingRestoreY;
+        }
+        heldScroll[stopIdx] = stopY;
         Life.onStop(this);
     }
 
@@ -342,6 +396,8 @@ public class MainActivity extends Activity {
                     : "无障碍服务没开启，键位不会生效");
         }
         render();
+        devTick.removeCallbacks(devTickRun);
+        devTick.postDelayed(devTickRun, 2000);
         MapService.refreshForeground("resume");
         Life.applyHideRecents(this);
         if (keepDialog != null && keepDialog.isShowing()) {
@@ -418,11 +474,20 @@ public class MainActivity extends Activity {
 
         ScrollView sc = Ui.scroll(this);
         pageScroll = sc;
+        sc.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
+                if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) dropPendingScroll();
+                return false;                    // 不拦截，正常滚动
+            }
+        });
         sc.setFillViewport(true);
         sc.setClipToPadding(false);
+        // 滚到顶/底继续拉时，系统的边缘回弹光晕会在状态栏那块画一条实色，
+        // 看起来就是「透明状态栏又变不透明了」；直接关掉回弹效果。
+        sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
         content = Ui.col(this);
         int pad = Ui.sidePad(this);
-        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 278));
+        content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, Ui.dp(this, 278));
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new FrameLayout.LayoutParams(-1, -1));
 
@@ -486,7 +551,7 @@ public class MainActivity extends Activity {
         int navW = Math.min(Ui.dp(this, 392), screenW - Ui.dp(this, 110));
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(navW, Ui.dp(this, 48),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        nlp.bottomMargin = Ui.dp(this, 16);
+        nlp.bottomMargin = Ui.dp(this, 16) + Ui.navBarH(this);
         // 只在胶囊底下留一点点渐隐
         View scrim = new View(this);
         android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable(
@@ -654,12 +719,51 @@ public class MainActivity extends Activity {
 
     @Override public void onConfigurationChanged(android.content.res.Configuration cfg) {
         super.onConfigurationChanged(cfg);
-        recreate();
+        // 以前这里无条件 recreate()：系统配对框返回、深浅色/字体/窗口尺寸等任意配置抖动
+        // 都会把整个 Activity 拆了重建 —— 新实例的 ScrollView 从 0 开始，页面就跳回顶部。
+        // 只有「旋转 / 改显示大小 / 改字体大小」真的需要重建，其余就地重绘，滚动位置保住。
+        boolean layoutChanged =
+                (lastOrientation != Configuration.ORIENTATION_UNDEFINED
+                        && cfg.orientation != lastOrientation)
+                        || (lastDensityDpi > 0 && cfg.densityDpi != lastDensityDpi)
+                        || (lastFontScale > 0f && Math.abs(cfg.fontScale - lastFontScale) > 0.01f);
+        lastOrientation = cfg.orientation;
+        lastDensityDpi = cfg.densityDpi;
+        lastFontScale = cfg.fontScale;
+        if (layoutChanged) {
+            recreate();
+            return;
+        }
+        Ui.applyTheme(this);
+        applySystemBars();
+        render();
     }
 
     private void render() {
         if (content == null) return;
         Ui.applyTheme(this);   // 从「按键颜色」回来时立刻换色
+        // 同一个页签重绘（回前台、配对变化、权限返回…）要守住滚动位置：
+        // content 清空时 ScrollView 会把 scrollY 夹成 0，所以先记住再放回去。
+        // 换页签才从顶部开始。
+        final boolean samePage = renderedTab == tab && pageScroll != null;
+        final int idx = Math.max(0, Math.min(2, tab));
+        final int liveY = pageScroll == null ? 0 : pageScroll.getScrollY();
+        int kept = samePage ? liveY : 0;
+        if (kept == 0 && heldScroll[idx] > 0) {
+            kept = heldScroll[idx];                 // 现场已被夹成 0，用进后台时记的数
+        }
+        heldScroll[idx] = -1;                       // 只用一次
+        if (kept == 0 && pendingRestoreTab == idx && pendingRestoreY > 0) {
+            kept = pendingRestoreY;                 // 同一页签的连环重绘，沿用上一轮目标
+        }
+        if (kept > 0) {
+            pendingRestoreY = kept;
+            pendingRestoreTab = idx;
+        } else if (pendingRestoreTab != idx) {
+            pendingRestoreY = -1;
+            pendingRestoreTab = -1;
+        }
+        final int keepY = kept;
         content.removeAllViews();
         if (tab == 0) pageKeys();
         else if (tab == 1) pageOverlay();
@@ -667,6 +771,62 @@ public class MainActivity extends Activity {
         updateNav();
         Ui.noScrollbars(content);
         lastOv = OverlayService.I != null && Cfg.overlayOn(this);
+        renderedTab = tab;
+        scrollGen++;
+        Diag.add("render tab=" + tab + " live=" + liveY + " keep=" + keepY
+                + " by=" + caller());
+        if (keepY > 0) restoreScrollSoon(pageScroll, keepY, scrollGen);
+    }
+
+    /** 用户自己动了页面：作废待还原的目标，之后的重绘不再把它拉回去。 */
+    private void dropPendingScroll() {
+        pendingRestoreY = -1;
+        pendingRestoreTab = -1;
+    }
+
+    /** 找出调用 render 的那个方法，诊断日志用。 */
+    private String caller() {
+        try {
+            StackTraceElement[] st = Thread.currentThread().getStackTrace();
+            for (StackTraceElement e : st) {
+                String cn = e.getClassName();
+                if (cn.endsWith("MainActivity") && !"render".equals(e.getMethodName())
+                        && !"caller".equals(e.getMethodName())) {
+                    return e.getMethodName() + ":" + e.getLineNumber();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "?";
+    }
+
+    /**
+     * 重建后把滚动位置放回去。不能只 scrollTo 一次：重建那一帧内容还没量完，
+     * ScrollView 会把 scrollY 夹回 0，所以按帧重试到内容够高为止（最多 800ms）。
+     */
+    private void restoreScrollSoon(final ScrollView ns, final int y, final int gen) {
+        if (ns == null || y <= 0) return;
+        final long deadline = SystemClock.uptimeMillis() + 800;
+        final Runnable[] task = new Runnable[1];
+        task[0] = new Runnable() {
+            @Override public void run() {
+                if (gen != scrollGen) return;                 // 期间换了页签/又重绘，放弃
+                if (ns.getParent() == null) return;
+                View child = ns.getChildCount() > 0 ? ns.getChildAt(0) : null;
+                int h = child == null ? 0 : child.getHeight();
+                int viewport = ns.getHeight();
+                if (h - viewport >= y) {
+                    ns.scrollTo(0, y);
+                    Diag.add("scroll back y=" + y + " h=" + h);
+                    return;
+                }
+                if (SystemClock.uptimeMillis() < deadline) {
+                    ns.postDelayed(task[0], 16);
+                } else {
+                    ns.scrollTo(0, Math.max(0, Math.min(y, Math.max(0, h - viewport))));
+                }
+            }
+        };
+        ns.post(task[0]);
     }
 
     // ---------------- 键位页 ----------------
@@ -920,7 +1080,7 @@ public class MainActivity extends Activity {
         } else {
             pad = Ui.sidePad(this);
         }
-        content.setPadding(pad, Ui.dp(this, 8), pad, Ui.dp(this, 110));
+        content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, Ui.dp(this, 110));
     }
 
     // 主题开关角度接力：切完主题重建视图后，新开关接着把没转完的角度转完
@@ -1027,6 +1187,7 @@ public class MainActivity extends Activity {
     }
 
     private View pairedDevicesCard() {
+        devRows.clear();                 // 每次重建都重新登记行槽位
         LinearLayout card = Ui.card(this);
         if (!hasBtConnect()) {
             boolean rationale = false;
@@ -1098,8 +1259,12 @@ public class MainActivity extends Activity {
             TextView name = Ui.text(this, names.get(d), 13, Ui.INK, true);
             name.setSingleLine(true);
             row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-            int lv = btBattery(d);
-            row.addView(deviceBadge(on, lv));
+            FrameLayout slot = new FrameLayout(this);
+            int lv0 = btBattery(d);
+            slot.setTag(on + "/" + lv0);
+            slot.addView(deviceBadge(on, lv0));
+            row.addView(slot, new LinearLayout.LayoutParams(-2, -2));
+            devRows.add(new Object[]{d, slot});
             card.addView(row);
         }
         return card;
@@ -1124,6 +1289,7 @@ public class MainActivity extends Activity {
         if (lv >= 0) {
             boolean good = lv > 20;
             b.setBackground(Ui.round(good ? Ui.GREEN_BG : Ui.RED_BG, 9, this, 0, 0));
+            addBadgeDot(b, good ? Ui.GREEN : Ui.RED);       // 已连接：电量左侧的小圆点
             addBadgeIco(b, Ico.BATTERY, good ? Ui.GREEN : Ui.RED);
             b.addView(Ui.text(this, lv + "%", 10, good ? Ui.GREEN : Ui.RED, true));
             return b;
@@ -1180,21 +1346,74 @@ public class MainActivity extends Activity {
                     try {
                         BluetoothDevice dev = it.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
                         int lv = it.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1);
-                        if (dev == null || lv < 0 || lv > 100) return;
-                        Cfg.sp(MainActivity.this).edit()
-                                .putInt("bat_" + dev.getAddress(), lv).apply();
-                        render();
+                        if (dev == null) { refreshDeviceBadges(); return; }
+                        if (lv >= 0 && lv <= 100) {
+                            Cfg.sp(MainActivity.this).edit()
+                                    .putInt("bat_" + dev.getAddress(), lv).apply();
+                        }
+                        devRowsDirty = true;
+                        refreshDeviceBadges();
                     } catch (Throwable ignored) {}
                 }
             };
             android.content.IntentFilter f =
                     new android.content.IntentFilter("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED");
+            f.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+            f.addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED);
+            f.addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(batReceiver, f, Context.RECEIVER_EXPORTED);
             } else {
                 registerReceiver(batReceiver, f);
             }
         } catch (Throwable ignored) {}
+    }
+
+    /** 配对新设备 / 删掉设备时，只把这张卡片换掉，页面滚动位置保持不动。 */
+    private void rebuildDeviceCardInPlace() {
+        if (devCardHost == null) return;
+        final int keep = pageScroll == null ? 0 : pageScroll.getScrollY();
+        devRows.clear();
+        View card = pairedDevicesCard();
+        devCardHost.removeAllViews();
+        devCardHost.addView(card);
+        if (pageScroll != null && keep > 0) {
+            pageScroll.post(new Runnable() {
+                @Override public void run() { pageScroll.scrollTo(0, keep); }
+            });
+        }
+        devRowsDirty = false;
+    }
+
+    /** 只重算每台设备的连接状态和电量，原地替换徽标——不闪、不跳滚动位置。 */
+    void refreshDeviceBadges() {
+        if (devRows.isEmpty()) return;
+        BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter adapter = null;
+        try { adapter = bm == null ? null : bm.getAdapter(); } catch (Throwable ignored) {}
+        // 新配对 / 删掉设备时行数会变，这时才需要整页重建
+        int bondedCount = -1;
+        try {
+            Set<BluetoothDevice> bonded = adapter == null ? null : adapter.getBondedDevices();
+            if (bonded != null) bondedCount = bonded.size();
+        } catch (Throwable ignored) {}
+        if (bondedCount >= 0 && bondedCount != devRows.size()) {
+            rebuildDeviceCardInPlace();
+            return;
+        }
+        for (Object[] pair : devRows) {
+            BluetoothDevice d = (BluetoothDevice) pair[0];
+            FrameLayout slot = (FrameLayout) pair[1];
+            if (d == null || slot == null) continue;
+            boolean on = btConnected(d, bm);
+            int lv = btBattery(d);
+            String sig = on + "/" + lv;
+            if (sig.equals(slot.getTag())) continue;      // 没变就不动，省得一直重绘
+            slot.setTag(sig);
+            slot.removeAllViews();
+            slot.addView(deviceBadge(on, lv));
+        }
+        devRowsDirty = false;
     }
 
     private void registerShizukuListeners() {
@@ -2128,7 +2347,11 @@ public class MainActivity extends Activity {
         });
         content.addView(hero);
 
-        LinearLayout bgCard = Ui.card(this);
+
+        content.addView(Ui.section(this, "显示"));
+        LinearLayout show = Ui.card(this);
+        // 第一行换成「游戏进入前台时自动开启」（原来的「显示键位点」总开关拿掉了，
+        // 键位点的显示与否由下面这行「定位后自动隐藏键位点」间接控制）
         LinearLayout bgRow = Ui.row(this);
         LinearLayout bgCol = Ui.col(this);
         bgCol.addView(Ui.text(this, "游戏进入前台时自动开启", 14, Ui.INK, true));
@@ -2146,41 +2369,9 @@ public class MainActivity extends Activity {
             }
         });
         bgRow.addView(bgSw);
-        bgCard.addView(bgRow);
-        LinearLayout.LayoutParams bglp = new LinearLayout.LayoutParams(-1, -2);
-        bglp.topMargin = Ui.dp(this, 10);
-        content.addView(bgCard, bglp);
-
-        content.addView(Ui.section(this, "显示"));
-        LinearLayout show = Ui.card(this);
-        LinearLayout srow = Ui.row(this);
-        LinearLayout scol = Ui.col(this);
-        scol.addView(Ui.text(this, "显示键位点", 14, Ui.INK, true));
-        TextView ss = Ui.text(this, "已定位的键位会用彩色圆点浮在屏幕上", 10, Ui.FAINT, false);
-        ss.setPadding(0, Ui.dp(this, 1), 0, 0);
-        scol.addView(ss);
-        srow.addView(scol, new LinearLayout.LayoutParams(0, -2, 1));
-        final Switch asw = new Switch(this);
-        final boolean[] sync = {false};
-        Switch sw = new Switch(this);
-        Ui.tintSwitch(sw);
-        sw.setChecked(Cfg.showMarkers(this));
-        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                if (sync[0]) return;
-                // 显示键位点 = 开 -> 自动隐藏 = 关；显示键位点 = 关 -> 自动隐藏 = 开
-                Cfg.setBool(MainActivity.this, "markers", checked);
-                Cfg.setBool(MainActivity.this, "marker_lock", checked);
-                Cfg.setBool(MainActivity.this, "auto_hide", !checked);
-                sync[0] = true;
-                if (asw.isChecked() == checked) asw.setChecked(!checked);
-                sync[0] = false;
-                if (OverlayService.I != null) OverlayService.I.refreshMarkers();
-            }
-        });
-        srow.addView(sw);
-        show.addView(srow);
+        show.addView(bgRow);
         show.addView(divider());
+        final Switch asw = new Switch(this);
         LinearLayout arow = Ui.row(this);
         arow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
         LinearLayout acol = Ui.col(this);
@@ -2193,14 +2384,10 @@ public class MainActivity extends Activity {
         asw.setChecked(Cfg.autoHideMarkers(this));
         asw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                if (sync[0]) return;
-                // 自动隐藏 = 开 -> 显示键位点 = 关；自动隐藏 = 关 -> 显示键位点 = 开
+                // 自动隐藏 = 开 -> 键位点不显示；自动隐藏 = 关 -> 键位点显示出来
                 Cfg.setBool(MainActivity.this, "auto_hide", checked);
                 Cfg.setBool(MainActivity.this, "markers", !checked);
                 Cfg.setBool(MainActivity.this, "marker_lock", !checked);
-                sync[0] = true;
-                if (sw.isChecked() == checked) sw.setChecked(!checked);
-                sync[0] = false;
                 if (OverlayService.I != null) OverlayService.I.refreshMarkers();
             }
         });
@@ -2422,7 +2609,9 @@ public class MainActivity extends Activity {
 content.addView(look);
 
         content.addView(Ui.section(this, "已配对的设备"));
-        content.addView(pairedDevicesCard());
+        devCardHost = new FrameLayout(this);
+        devCardHost.addView(pairedDevicesCard());
+        content.addView(devCardHost);
 
         content.addView(Ui.section(this, "提醒"));
         LinearLayout warn = Ui.card(this);

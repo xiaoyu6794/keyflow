@@ -18,6 +18,7 @@ public final class KfDialog {
     public interface OnItem { void onItem(int which); }
     public interface Action { void run(); }
     public interface InputAction { void onText(String text); }
+    public interface IntAction { void onValue(int v); }
 
     private KfDialog() {}
 
@@ -171,6 +172,62 @@ public final class KfDialog {
         });
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, Ui.dp(c, 44), 1);
         plp.leftMargin = Ui.dp(c, 8);
+        btns.addView(pos, plp);
+        card.addView(btns);
+        d.setContentView(scroll(c, card, 0f));
+        show(c, d, overlay, 0f);
+        return d;
+    }
+
+    /** 数字输入：键流风格卡片（标题 + 一句范围说明 + 数字输入 + 取消/确认），不用系统弹窗。 */
+    public static Dialog number(Context c, boolean overlay, String title, String hint,
+                                int initial, final int min, final int max, final IntAction cb) {
+        final Dialog d = new Dialog(c);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card = card(c, title);
+        if (hint != null && hint.length() > 0) {
+            TextView tv = Ui.text(c, hint, 12, Ui.SUB, false);
+            tv.setPadding(0, Ui.dp(c, 6), 0, 0);
+            card.addView(tv);
+        }
+        final EditText et = new EditText(c);
+        et.setSingleLine(true);
+        et.setText(String.valueOf(initial));
+        et.setSelection(et.getText().length());
+        et.setTextColor(Ui.INK);
+        et.setTextSize(20f);
+        et.setGravity(android.view.Gravity.CENTER);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER);
+        et.setBackground(Ui.round(Ui.LAV, 14, c, 0, 0));
+        et.setPadding(Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 10));
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-1, -2);
+        elp.topMargin = Ui.dp(c, 12);
+        card.addView(et, elp);
+        LinearLayout btns = Ui.row(c);
+        btns.setPadding(0, Ui.dp(c, 14), 0, 0);
+        TextView neg = Ui.button(c, "取消", false, 46);
+        neg.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); }
+        });
+        btns.addView(neg, new LinearLayout.LayoutParams(0, Ui.dp(c, 46), 1));
+        TextView pos = Ui.button(c, "确认", true, 46);
+        pos.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String s = et.getText().toString().trim();
+                int num;
+                try {
+                    num = Integer.parseInt(s);
+                } catch (Throwable t) {
+                    num = min;
+                }
+                if (num < min) num = min;
+                if (num > max) num = max;
+                d.dismiss();
+                if (cb != null) cb.onValue(num);
+            }
+        });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, Ui.dp(c, 46), 1);
+        plp.leftMargin = Ui.dp(c, 10);
         btns.addView(pos, plp);
         card.addView(btns);
         d.setContentView(scroll(c, card, 0f));

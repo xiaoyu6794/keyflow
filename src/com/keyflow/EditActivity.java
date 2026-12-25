@@ -99,8 +99,7 @@ public class EditActivity extends ZoomActivity {
         repeatMs = item.repeatMs > 0 ? item.repeatMs : Cfg.repeatMs(this);
         ox = item.ox;
         oy = item.oy;
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        Ui.sysBars(this);
         setContentView(build());
         updateAll();
         if (isNew && kind == MapItem.KIND_KEY && item.keyCode == -1) {
@@ -132,31 +131,23 @@ public class EditActivity extends ZoomActivity {
         } else if (kind == MapItem.KIND_JOY) {
             content.addView(joyCard());
         } else {
+            // 普通按键只留「按键 / 组合 / 模式」：摇杆方向、范围、位置、微调都收进悬浮窗里做
             content.addView(keyCard());
             content.addView(comboCard());
             content.addView(Ui.section(this, "模式"));
             content.addView(modeCard());
-            dirSection = Ui.section(this, "摇杆方向");
-            content.addView(dirSection);
-            dirCardBox = dirCard();
-            content.addView(dirCardBox);
-
         }
 
-        content.addView(Ui.section(this, "范围"));
-        content.addView(targetCard());
+        if (kind != MapItem.KIND_KEY) {
+            content.addView(Ui.section(this, "范围"));
+            content.addView(targetCard());
+        }
 
         TextView hint = Ui.text(this, "定位用屏幕像素，不做比例换算；换设备或改分辨率后要重新定位。", 10.5f, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 14), 0, 0);
         hint.setLineSpacing(Ui.dp(this, 3), 1f);
 
-        if (kind != MapItem.KIND_VIEW && kind != MapItem.KIND_WHEEL) {
-            content.addView(Ui.section(this, "位置"));
-            content.addView(positionCard());
-            content.addView(Ui.section(this, "微调"));
-            content.addView(fineCard());
-            content.addView(hint);
-        } else if (kind == MapItem.KIND_WHEEL) {
+        if (kind == MapItem.KIND_JOY || kind == MapItem.KIND_WHEEL || kind == MapItem.KIND_VIEW) {
             content.addView(Ui.section(this, "位置"));
             content.addView(positionCard());
             content.addView(hint);

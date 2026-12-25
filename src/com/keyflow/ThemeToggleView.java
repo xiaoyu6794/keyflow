@@ -18,16 +18,12 @@ import android.view.animation.OvershootInterpolator;
 public class ThemeToggleView extends View {
     private static final long BOUNCE_MS = 120;
     private static final long LONG_PRESS_MS = 280;
-    // 长按自旋速度：太阳 8 芒有 45° 对称，超过 22.5°/帧就会被看成倒转（60fps 下 720°/s=12°/帧 刚好正转）；
-    // 月亮是单个弯月、无对称，3600°/s（60°/帧）仍是明确的正转。
-    private static final float SUN_SPIN_DEG_PER_SEC = 720.0f;
-    private static final float MOON_SPIN_DEG_PER_SEC = 3600.0f;
+    private static final float LONG_SPIN_DEG_PER_SEC = 1800.0f;
     private static final float ROTATE_DEG = 1080.0f;
     private static final long ROTATE_MS = 650;
     private static final long SCALE_MS = 160;
     private static final long SHRINK_MS = 75;
     private static final float SHRINK_SCALE = 0.76f;
-    private static final float ROT_OVERSHOOT = 0.060f; // 末尾转过头约 6%（1080° 里约 65°）再平滑收回
     private final Paint bgPaint;
     private ValueAnimator bounceAnim;
     private boolean canceled;
@@ -58,7 +54,6 @@ public class ThemeToggleView extends View {
     private float scale;
     private ValueAnimator scaleAnim;
     private final boolean showSun;
-    private final float spinDegPerSec;
     private ValueAnimator shrinkAnim;
     private final Runnable spinRunnable;
     private final int strokeColor;
@@ -94,14 +89,13 @@ public class ThemeToggleView extends View {
                 long uptimeMillis = SystemClock.uptimeMillis();
                 float max = Math.max(0.0f, (uptimeMillis - ThemeToggleView.this.lastSpinTime) / 1000.0f);
                 ThemeToggleView.this.lastSpinTime = uptimeMillis;
-                ThemeToggleView.this.rotation = (ThemeToggleView.this.rotation + (max * ThemeToggleView.this.spinDegPerSec)) % 360.0f;
+                ThemeToggleView.this.rotation = (ThemeToggleView.this.rotation + (max * ThemeToggleView.LONG_SPIN_DEG_PER_SEC)) % 360.0f;
                 ThemeToggleView.this.invalidate();
                 ThemeToggleView.this.postOnAnimation(this);
             }
         };
         this.darkMode = Ui.dark;
         this.showSun = this.darkMode;
-        this.spinDegPerSec = this.showSun ? SUN_SPIN_DEG_PER_SEC : MOON_SPIN_DEG_PER_SEC;
         this.fillColor = this.darkMode ? -14474455 : -1;
         this.strokeColor = this.darkMode ? 872415231 : 335544320;
         this.iconColor = this.darkMode ? -11654 : -10592654;
@@ -226,6 +220,7 @@ public class ThemeToggleView extends View {
         if (this.outerR <= 0.0f) {
             measureDims();
         }
+        // 官方 2.5.4 的做法：先把角度归一到 0~360（画面完全不变），再从这个当前位置起转
         this.rotation = norm360(this.rotation);
         this.scaleAnim = ValueAnimator.ofFloat(this.scale, this.targetScale);
         this.scaleAnim.setDuration(SCALE_MS);
@@ -242,7 +237,7 @@ public class ThemeToggleView extends View {
         this.pressStartTime = SystemClock.uptimeMillis();
         this.rotAnim = ValueAnimator.ofFloat(this.pressStartRot, this.pressStartRot + ROTATE_DEG);
         this.rotAnim.setDuration(ROTATE_MS);
-        this.rotAnim.setInterpolator(rotCurve(ROT_OVERSHOOT));
+        this.rotAnim.setInterpolator(new DecelerateInterpolator(2.5f));
         this.rotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.ThemeToggleView.4
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
@@ -261,7 +256,8 @@ public class ThemeToggleView extends View {
             @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
             public void onAnimationEnd(Animator animator) {
                 if (animator == ThemeToggleView.this.rotAnim && !this.wasCanceled) {
-                    ThemeToggleView.this.rotation = ThemeToggleView.norm360(ThemeToggleView.this.pressStartRot + ThemeToggleView.ROTATE_DEG);
+                    ThemeToggleView.this.rotation = ThemeToggleView.norm360(
+                            ThemeToggleView.this.pressStartRot + ThemeToggleView.ROTATE_DEG);
                     ThemeToggleView.this.invalidate();
                 }
             }
@@ -323,39 +319,37 @@ public class ThemeToggleView extends View {
         } else {
             this.scale = 1.0f;
         }
-        float f2 = this.rotation;
-        float f3 = f2 % 360.0f;
-        if (f3 > 180.0f) {
-            f3 -= 360.0f;
-        } else if (f3 < -180.0f) {
-            f3 += 360.0f;
+        // 官方 2.5.4：松手后把角度平滑收回最近的整圈（360° 的倍数），画面朝向不变
+        float rot = this.rotation;
+        float rem = rot % 360.0f;
+        if (rem > 180.0f) {
+            rem -= 360.0f;
+        } else if (rem < -180.0f) {
+            rem += 360.0f;
         }
-        final float f4 = f2 - f3;
-        if (Math.abs(f3) > 0.01f) {
+        final float target = rot - rem;
+        if (Math.abs(rem) > 0.01f) {
             cancelAnim(this.restoreRotAnim);
-            this.restoreRotAnim = ValueAnimator.ofFloat(f2, f4);
+            this.restoreRotAnim = ValueAnimator.ofFloat(rot, target);
             this.restoreRotAnim.setDuration(220L);
             this.restoreRotAnim.setInterpolator(new DecelerateInterpolator(1.8f));
-            this.restoreRotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.ThemeToggleView.7
+            this.restoreRotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override // android.animation.ValueAnimator.AnimatorUpdateListener
                 public void onAnimationUpdate(ValueAnimator valueAnimator) {
                     ThemeToggleView.this.rotation = ((Float) valueAnimator.getAnimatedValue()).floatValue();
                     ThemeToggleView.this.invalidate();
                 }
             });
-            this.restoreRotAnim.addListener(new AnimatorListenerAdapter() { // from class: com.dsh.keyflow.ThemeToggleView.8
+            this.restoreRotAnim.addListener(new AnimatorListenerAdapter() {
                 @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
                 public void onAnimationEnd(Animator animator) {
-                    if (animator != ThemeToggleView.this.restoreRotAnim) {
-                        return;
-                    }
-                    ThemeToggleView.this.rotation = f4 % 360.0f;
+                    ThemeToggleView.this.rotation = target;
                     ThemeToggleView.this.invalidate();
                 }
             });
             this.restoreRotAnim.start();
         } else {
-            this.rotation = f4 % 360.0f;
+            this.rotation = target % 360.0f;
         }
         invalidate();
     }
@@ -398,10 +392,14 @@ public class ThemeToggleView extends View {
                     ThemeToggleView.this.invalidate();
                     if (ThemeToggleView.this.listener != null) {
                         if (z) {
-                            long max = Math.max(0L, Math.min(ThemeToggleView.ROTATE_MS, SystemClock.uptimeMillis() - ThemeToggleView.this.pressStartTime));
+                            long done = Math.max(0L, Math.min(ThemeToggleView.ROTATE_MS,
+                                    SystemClock.uptimeMillis() - ThemeToggleView.this.pressStartTime));
                             float f = ThemeToggleView.this.pressStartRot + ThemeToggleView.ROTATE_DEG;
                             float f2 = ThemeToggleView.this.rotation;
-                            ThemeToggleView.this.listener.onToggleConfirmed(ThemeToggleView.this, ThemeToggleView.norm360(f2), Math.max(0.0f, f - f2), Math.max(0L, ThemeToggleView.ROTATE_MS - max), max / 650.0f);
+                            ThemeToggleView.this.listener.onToggleConfirmed(ThemeToggleView.this,
+                                    ThemeToggleView.norm360(f2), Math.max(0.0f, f - f2),
+                                    Math.max(0L, ThemeToggleView.ROTATE_MS - done),
+                                    (float) done / ThemeToggleView.ROTATE_MS);
                         } else {
                             ThemeToggleView.this.listener.onToggleConfirmed(ThemeToggleView.this, 0.0f, 0.0f, 0L, 1.0f);
                         }
@@ -463,8 +461,8 @@ public class ThemeToggleView extends View {
             final float f5 = f2 + f4;
             this.rotAnim = ValueAnimator.ofFloat(f4, f5);
             this.rotAnim.setDuration(j);
-            // 用带过冲的曲线一次转完：0~80% 冲到 1+2.2%，最后 20% 平滑收回，终点精确
-            this.rotAnim.setInterpolator(rotCurve(ROT_OVERSHOOT));
+            // 官方 2.5.4：按「已经转了多少」接着用同一条五次缓停曲线转完剩下的一段
+            this.rotAnim.setInterpolator(remainingCurve(f3));
             this.rotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.ThemeToggleView.13
                 @Override // android.animation.ValueAnimator.AnimatorUpdateListener
                 public void onAnimationUpdate(ValueAnimator valueAnimator) {
@@ -486,23 +484,6 @@ public class ThemeToggleView extends View {
         }
         invalidate();
         startBounceBack();
-    }
-
-    /** 快出慢入 + 末尾轻微转过头再回正的曲线：t=0.8 时到 1+over，t=1 精确回到 1。 */
-    private static TimeInterpolator rotCurve(final float over) {
-        return new TimeInterpolator() {
-            @Override public float getInterpolation(float t) {
-                final float split = 0.70f;
-                if (t < split) {
-                    float u = t / split;
-                    float e = 1.0f - (float) Math.pow(1.0f - u, 2.6);
-                    return e * (1.0f + over);
-                }
-                float u = (t - split) / (1.0f - split);
-                float back = (float) ((1.0 + Math.cos(Math.PI * u)) * 0.5);
-                return 1.0f + (over * back);
-            }
-        };
     }
 
     private static TimeInterpolator remainingCurve(float f) {

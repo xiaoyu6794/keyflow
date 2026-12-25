@@ -55,8 +55,7 @@ public class DiagActivity extends ZoomActivity {
         Ui.applyTheme(this);
         Nav.enter(this);
         super.onCreate(b);
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        Ui.sysBars(this);
         setContentView(build());
     }
 

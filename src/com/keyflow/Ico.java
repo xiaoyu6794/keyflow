@@ -13,7 +13,8 @@ public class Ico extends View {
     public static final int GRID = 0, LAYERS = 1, SLIDERS = 2, CHECK = 3, CHEVRON = 4,
             PLUS = 5, CLOSE = 6, BELL = 7, SHIELD = 8, TARGET = 9, BACK = 10,
             TRASH = 11, KEY = 12, INFO = 13, DOT = 14, ARROW_UP = 15,
-            SUN = 16, MOON = 17, BATTERY = 18;
+            SUN = 16, MOON = 17, BATTERY = 18, CODE = 19, HOTKEY = 20, EYE = 21,
+            REC = 22, RESET = 23;
 
     private final int type;
     private int color = 0xFF17171C;
@@ -200,6 +201,71 @@ public class Ico extends View {
                 p.setStyle(Paint.Style.FILL);
                 r.set(cx + 7f * u, cy - 2f * u, cx + 9.2f * u, cy + 2f * u);
                 canvas.drawRoundRect(r, 1f * u, 1f * u, p);
+                break;
+            }
+            case CODE: {
+                // 键位码：卡片 + 条码，一眼看出是「码」
+                r.set(cx - 9 * u, cy - 6.5f * u, cx + 9 * u, cy + 6.5f * u);
+                canvas.drawRoundRect(r, 2.6f * u, 2.6f * u, p);
+                canvas.drawLine(cx - 5.5f * u, cy - 3 * u, cx - 5.5f * u, cy + 3 * u, p);
+                canvas.drawLine(cx - 2.5f * u, cy - 3 * u, cx - 2.5f * u, cy + 3.4f * u, p);
+                canvas.drawLine(cx + 0.5f * u, cy - 3.6f * u, cx + 0.5f * u, cy + 3 * u, p);
+                p.setStyle(Paint.Style.FILL);
+                r.set(cx + 3.4f * u, cy - 3.2f * u, cx + 6.6f * u, cy);
+                canvas.drawRoundRect(r, 1.2f * u, 1.2f * u, p);
+                r.set(cx + 3.4f * u, cy + 1.2f * u, cx + 6.6f * u, cy + 3.6f * u);
+                canvas.drawRoundRect(r, 1.2f * u, 1.2f * u, p);
+                break;
+            }
+            case HOTKEY: {
+                // 方案热键：键帽 + 闪电（按一下就切）
+                r.set(cx - 9.5f * u, cy - 1.5f * u, cx + 2.5f * u, cy + 8.5f * u);
+                canvas.drawRoundRect(r, 2.8f * u, 2.8f * u, p);
+                canvas.drawCircle(cx - 3.5f * u, cy + 3.5f * u, 1.5f * u, p);
+                Path bolt = new Path();
+                bolt.moveTo(cx + 3.2f * u, cy - 9 * u);
+                bolt.lineTo(cx + 9.2f * u, cy - 9 * u);
+                bolt.lineTo(cx + 5.6f * u, cy - 3.4f * u);
+                bolt.lineTo(cx + 9.6f * u, cy - 3.4f * u);
+                bolt.lineTo(cx + 2.6f * u, cy + 4.2f * u);
+                bolt.lineTo(cx + 4.6f * u, cy - 2 * u);
+                bolt.lineTo(cx + 1.4f * u, cy - 2 * u);
+                bolt.close();
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawPath(bolt, p);
+                break;
+            }
+            case EYE: {
+                // 视野滑动：眼睛
+                Path eye = new Path();
+                eye.moveTo(cx - 10 * u, cy);
+                eye.quadTo(cx, cy - 8.6f * u, cx + 10 * u, cy);
+                eye.quadTo(cx, cy + 8.6f * u, cx - 10 * u, cy);
+                eye.close();
+                canvas.drawPath(eye, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy, 3 * u, p);
+                break;
+            }
+            case REC: {
+                // 宏：录制圆点 + 外面一圈回放箭头
+                canvas.drawCircle(cx, cy, 8.6f * u, p);
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy, 3.4f * u, p);
+                p.setStyle(Paint.Style.STROKE);
+                break;
+            }
+            case RESET: {
+                // 重置：红色圆形箭头
+                r.set(cx - 8 * u, cy - 8 * u, cx + 8 * u, cy + 8 * u);
+                canvas.drawArc(r, -55f, 285f, false, p);
+                Path head = new Path();
+                head.moveTo(cx + 8f * u, cy - 8.4f * u);
+                head.lineTo(cx + 8.6f * u, cy - 1.4f * u);
+                head.lineTo(cx + 1.8f * u, cy - 3.4f * u);
+                head.close();
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawPath(head, p);
                 break;
             }
             default:

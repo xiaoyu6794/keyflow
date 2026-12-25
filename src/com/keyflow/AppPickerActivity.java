@@ -53,7 +53,7 @@ public class AppPickerActivity extends ZoomActivity {
         Ui.applyTheme(this);
         Nav.enter(this);
         super.onCreate(b);
-        getWindow().setStatusBarColor(Ui.BG);
+        Ui.sysBars(this);
         single = getIntent().getBooleanExtra("single", false);
         String init = getIntent().getStringExtra(EXTRA_PKGS);
         if (init != null) {

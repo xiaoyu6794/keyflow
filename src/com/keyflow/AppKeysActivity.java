@@ -12,6 +12,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -32,10 +33,7 @@ public class AppKeysActivity extends ZoomActivity {
         super.onCreate(b);
         String p = getIntent().getStringExtra("pkg");
         pkg = p == null ? "" : p;
-        getWindow().setStatusBarColor(Ui.BG);
-        getWindow().setNavigationBarColor(Color.WHITE);
-        getWindow().getDecorView().setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        Ui.sysBars(this);
         setContentView(build());
     }
 
@@ -208,7 +206,10 @@ public class AppKeysActivity extends ZoomActivity {
                     + " · " + Cfg.activeLayout(this, pkg));
         }
         listCol.addView(layoutBar());
+        // 下面这一组是「功能」区域：键位码 / 方案热键 / 视野滑动
+        listCol.addView(Ui.section(this, "功能"));
         listCol.addView(codeCard());
+        listCol.addView(hotkeyCard());
         listCol.addView(viewCard());
 
         listCol.addView(Ui.section(this, "键位 " + (shown == 0 ? "" : "· " + shown)));
@@ -388,19 +389,26 @@ public class AppKeysActivity extends ZoomActivity {
         lp.bottomMargin = Ui.dp(this, 10);
         card.setLayoutParams(lp);
         LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(icoBadge(Ico.CODE, badgeBg(), badgeFg(), 38));
         LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 12), 0, 0, 0);
         col.addView(Ui.text(this, "键位码", 15, Ui.INK, true));
         TextView sub = Ui.text(this, "备份 / 跨设备迁移当前方案", 10, Ui.FAINT, false);
         sub.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(sub);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView reset = Ui.pill(this, "重置", Ui.dark ? 0xFFE0878A : 0xFFE5484D,
-                Ui.dark ? 0xFF2E1719 : 0xFFFDECEC);
-        reset.setTextSize(11);
+        // 重置：红色圆形箭头，不再用文字
+        FrameLayout reset = new FrameLayout(this);
+        reset.setBackground(Ui.round(Ui.dark ? 0xFF2E1719 : 0xFFFDECEC, 15, this, 0, 0));
+        int rs = Ui.dp(this, 16);
+        reset.addView(new Ico(this, Ico.RESET).color(Ui.dark ? 0xFFE0878A : 0xFFE5484D),
+                new FrameLayout.LayoutParams(rs, rs, Gravity.CENTER));
+        reset.setClickable(true);
         reset.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirmResetLayout(); }
         });
-        row.addView(reset);
+        row.addView(reset, new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30)));
         card.addView(row);
         LinearLayout opts = Ui.row(this);
         opts.setPadding(0, Ui.dp(this, 10), 0, 0);
@@ -422,6 +430,65 @@ public class AppKeysActivity extends ZoomActivity {
         card.addView(opts);
         return card;
     }
+
+    /** 方案热键：每个方案一条，按下就切过去。 */
+    private View hotkeyCard() {
+        LinearLayout card = Ui.card(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = Ui.dp(this, 10);
+        card.setLayoutParams(lp);
+        final String lay = Cfg.activeLayout(this, pkg);
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(icoBadge(Ico.HOTKEY, badgeBg(), badgeFg(), 38));
+        LinearLayout col = Ui.col(this);
+        col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 4), 0);
+        // 标题和热键状态放同一行：状态贴右上；没设置=红底，设置了=绿底
+        Hotkeys.Hk hk = Hotkeys.get(this, pkg, lay);
+        LinearLayout titleRow = Ui.row(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        titleRow.addView(Ui.text(this, "方案热键", 15, Ui.INK, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        TextView cur = Ui.text(this, hk.valid() ? hk.label() : "未设置", 11.5f,
+                hk.valid() ? (Ui.dark ? 0xFF7BE0A8 : 0xFF1F7A47) : (Ui.dark ? 0xFFFF9A9C : 0xFFD93C40), true);
+        cur.setGravity(Gravity.CENTER);
+        cur.setBackground(Ui.round(hk.valid()
+                        ? (Ui.dark ? 0xFF17381F : 0xFFE4F6EB)
+                        : (Ui.dark ? 0xFF3A1A1C : 0xFFFDE7E8),
+                10, this, 0, 0));
+        cur.setPadding(Ui.dp(this, 9), Ui.dp(this, 4), Ui.dp(this, 9), Ui.dp(this, 4));
+        titleRow.addView(cur, new LinearLayout.LayoutParams(-2, -2));
+        col.addView(titleRow);
+        TextView sub = Ui.text(this, "按下就切到「" + lay + "」，游戏中不用开面板", 10, Ui.FAINT, false);
+        sub.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(sub);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        card.addView(row);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                HotkeySheet.show(AppKeysActivity.this, false, pkg, lay, new Runnable() {
+                    @Override public void run() { fill(); }
+                });
+            }
+        });
+        return card;
+    }
+
+    /** 功能图标：圆角底 + 线条图案，一眼看得出是什么功能，不用文字首字代替。 */
+    private View icoBadge(int type, int bg, int fg, int sizeDp) {
+        FrameLayout box = new FrameLayout(this);
+        box.setBackground(Ui.round(bg, 12, this, 0, 0));
+        int inner = Ui.dp(this, sizeDp - 18);
+        Ico ico = new Ico(this, type).color(fg);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(inner, inner, Gravity.CENTER);
+        box.addView(ico, p);
+        box.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, sizeDp), Ui.dp(this, sizeDp)));
+        return box;
+    }
+
+    private int badgeBg() { return Ui.dark ? 0xFF232838 : 0xFFEDF1FF; }
+
+    private int badgeFg() { return Ui.dark ? 0xFF9FB8FF : 0xFF3F6FE0; }
 
     private TextView greyButton(String label) {
         int fg = Ui.dark ? 0xFFC7C7D2 : 0xFF55555F;
@@ -611,7 +678,8 @@ public class AppKeysActivity extends ZoomActivity {
         lp.bottomMargin = Ui.dp(this, 10);
         card.setLayoutParams(lp);
         LinearLayout row = Ui.row(this);
-        row.addView(Ui.keyBadge(this, "视", 0xFF8B5CF6, 42, 14));
+        row.addView(icoBadge(Ico.EYE, Ui.dark ? 0xFF2C2440 : 0xFFF0E9FF,
+                Ui.dark ? 0xFFC4A8FF : 0xFF8B5CF6, 42));
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
         col.addView(Ui.text(this, "视野滑动", 15, Ui.INK, true));

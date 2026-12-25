@@ -417,4 +417,36 @@ public final class Ui {
         t.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
         return t;
     }
+
+    /** 状态栏高度（px）。 */
+    public static int statusBarH(Context c) {
+        int id = c.getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? c.getResources().getDimensionPixelSize(id) : dp(c, 28);
+    }
+
+    /** 底部导航条 / 手势条高度（px）。 */
+    public static int navBarH(Context c) {
+        int id = c.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        return id > 0 ? c.getResources().getDimensionPixelSize(id) : dp(c, 24);
+    }
+
+    /**
+     * 全应用统一：状态栏和底部导航条都透明，页面自己的背景直接铺上去。
+     * 页面根布局用 fitsSystemWindows 让出这一段，或者自己加 padding。
+     */
+    public static void sysBars(android.app.Activity a) {
+        try {
+            android.view.Window w = a.getWindow();
+            w.setStatusBarColor(Color.TRANSPARENT);
+            w.setNavigationBarColor(Color.TRANSPARENT);
+            int f = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+            if (!dark) {
+                f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+            w.getDecorView().setSystemUiVisibility(f);
+            w.setBackgroundDrawable(bg(a));
+        } catch (Throwable ignored) {}
+    }
 }

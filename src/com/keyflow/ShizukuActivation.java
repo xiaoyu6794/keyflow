@@ -115,6 +115,10 @@ public final class ShizukuActivation {
             return read(p.getInputStream());
         } finally {
             if (!done) {
+                // 超时的进程必须收干净：立刻再复用它读流会抛 "process hasn't exited"
+                try { p.destroy(); } catch (Throwable ignored) {}
+                try { p.waitFor(200, java.util.concurrent.TimeUnit.MILLISECONDS); } catch (Throwable ignored) {}
+            } else {
                 try { p.destroy(); } catch (Throwable ignored) {}
             }
         }

@@ -65,14 +65,22 @@ public final class Notif {
         }
     }
 
+    private static Toast shared;
+    private static String lastText = "";
+
+    /** 一条提示都没漏过：上一条还在屏幕上时再来提示，直接换成新的继续显示。 */
     public static void toast(Context c, final String s) {
-        long now = System.currentTimeMillis();
-        if (now - lastToast < 1200) return;
-        lastToast = now;
         final Context app = c.getApplicationContext();
+        if (s != null && s.equals(lastText) && System.currentTimeMillis() - lastToast < 600) return;
+        lastToast = System.currentTimeMillis();
+        lastText = s;
         new Handler(Looper.getMainLooper()).post(new Runnable() {
             @Override public void run() {
-                try { Toast.makeText(app, s, Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) {}
+                try {
+                    if (shared != null) shared.cancel();
+                    shared = Toast.makeText(app, s, Toast.LENGTH_SHORT);
+                    shared.show();
+                } catch (Throwable ignored) {}
             }
         });
     }
