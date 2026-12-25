@@ -1448,12 +1448,93 @@ public class MapService extends AccessibilityService {
         } catch (Throwable t) { return ""; }
     }
 
-    /** 录宏时的事件钩子：每次真正注入前告诉录制方「哪个键位、什么时候」。 */
+    /**
+     * 录宏时的事件钩子：每次真正注入前告诉录制方「哪个键、按哪儿、什么时候」。
+     * d>0 = 方向键（1 上 / 2 下 / 3 左 / 4 右）；sx,sy 非 0 表示要先把手指从这儿滑到 x,y
+     * （摇杆/轮盘/视野都是「按下点当原点」，原地按不会被识别成移动）。
+     */
     public interface MacroHook {
-        void onKeyRecorded(MapItem it, long downAt, long upAt, boolean down);
+        void onKeyRecorded(MapItem it, int code, int d, int x, int y, int sx, int sy,
+                           long downAt, long upAt, boolean down);
     }
 
     public static MacroHook macroHook;
+    /** 录制诊断：录制期间没命中任何键位的按键（前台识别/方案不匹配时会一直涨）。 */
+    public static volatile int recMiss = 0;
+    /** 录制诊断：被方案热键 / 宏执行键 / 组合键吃掉的按键（这些本来就不该进录制）。 */
+    public static volatile int recEaten = 0;
+
+    /**
+     * 录制用：方向键对应的真实手势「起点 → 目标点」。
+     * 走位/摇杆按 applyDirs 的同一套几何算（圆心 → 方向点，起点用 startPoint 退一段），
+     * 这样录下来的滑动轨迹和键盘实际注入的一致。
+     */
+    private int[] recDirGeo(int d, MapItem it) {
+        int dm = getResources().getDisplayMetrics().widthPixels;
+        int dn = getResources().getDisplayMetrics().heightPixels;
+        boolean view = d >= 1 && d <= 4 && vDirItems[d] == it && it != null;
+        int cx, cy;
+        if (view) {
+            MapItem vw = viewItem();
+            cx = vw != null && vw.positioned() ? px(vw) : dm / 2;
+            cy = vw != null && vw.positioned() ? py(vw) : dn / 2;
+            int R = (int) (120 * getResources().getDisplayMetrics().density);
+            int tx = d == 3 ? cx - R : (d == 4 ? cx + R : cx);
+            int ty = d == 1 ? cy - R : (d == 2 ? cy + R : cy);
+            return new int[]{cx, cy, tx, ty};
+        }
+        int[] wc = wheelCenter();
+        if (wc != null) {
+            cx = wc[0];
+            cy = wc[1];
+        } else {
+            cx = dirCenterX(dirItems[1], dirItems[2], dirItems[3], dirItems[4]);
+            cy = dirCenterY(dirItems[1], dirItems[2], dirItems[3], dirItems[4]);
+            if (cx == 0 && cy == 0) {
+                cx = dm / 2;
+                cy = dn / 2;
+            }
+        }
+        MapItem wl = wheelItem();
+        int R = wl != null ? Math.max(60, wl.wheelRadiusPx()) : 170;
+        MapItem up = usable(dirItems[1]), dnm = usable(dirItems[2]);
+        MapItem lf = usable(dirItems[3]), rt = usable(dirItems[4]);
+        int xL = lf != null ? px(lf) : cx - R;
+        int xR = rt != null ? px(rt) : cx + R;
+        int yU = up != null ? py(up) : cy - R;
+        int yD = dnm != null ? py(dnm) : cy + R;
+        int dx = d == 4 ? 1 : (d == 3 ? -1 : 0);
+        int dy = d == 2 ? 1 : (d == 1 ? -1 : 0);
+        int tx = dx != 0 ? (dx < 0 ? xL : xR) : cx;
+        int ty = dy != 0 ? (dy < 0 ? yU : yD) : cy;
+        int[] from = startPoint(tx, ty, cx, cy, dx, dy);
+        return new int[]{from[0], from[1], tx, ty};
+    }
+
+    private void recHook(MapItem it, int code, int d, long downAt, long upAt, boolean down) {
+        MacroHook hook = macroHook;
+        if (hook == null) return;
+        int x = 0, y = 0, sx = 0, sy = 0;
+        if (it != null && it.kind == MapItem.KIND_KEY && it.isSwipe() && d == 0) {
+            // 滑动键：起点 → 终点
+            sx = it.sx + Cfg.offsetX(this) + it.ox;
+            sy = it.sy + Cfg.offsetY(this) + it.oy;
+            x = px(it);
+            y = py(it);
+        } else if (d > 0) {
+            int[] g = recDirGeo(d, it);
+            sx = g[0];
+            sy = g[1];
+            x = g[2];
+            y = g[3];
+        } else if (it != null && it.positioned()) {
+            x = px(it);
+            y = py(it);
+        }
+        try {
+            hook.onKeyRecorded(it, code, d, x, y, sx, sy, downAt, upAt, down);
+        } catch (Throwable ignored) {}
+    }
 
     private MapItem resolve(int code, String fg) {
         if (fg == null || fg.length() == 0) return null;
@@ -1501,10 +1582,10 @@ public class MapService extends AccessibilityService {
             }
             String fg = foreground();
             // 方案热键 / 宏绑定的键优先吃掉，不再当普通键位处理
-            if (hotkeyDown(code, fg, now)) return true;
-            if (macroDown(code, fg)) return true;
+            if (hotkeyDown(code, fg, now)) { if (macroHook != null) recEaten++; return true; }
+            if (macroDown(code, fg)) { if (macroHook != null) recEaten++; return true; }
             curFg = fg;
-            if (comboDown(code, fg)) return true;
+            if (comboDown(code, fg)) { if (macroHook != null) recEaten++; return true; }
             MapItem it = resolve(code, fg);
             // 旧版本没有记录设备：第一次实际用这个键位时补上当前输入设备，方便列表按设备区分。
             boolean needDevice = it != null && lastKeyDeviceName != null
@@ -1532,7 +1613,10 @@ public class MapService extends AccessibilityService {
                 d = it.dir;
                 src = 0;
             }
-            if (d == 0 && it == null) return false;
+            if (d == 0 && it == null) {
+                if (macroHook != null) recMiss++;
+                return false;
+            }
             if (down.containsKey(code)) {
                 if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
                     Diag.add("防抖：忽略重复按下 " + Keys.name(code));
@@ -1561,17 +1645,13 @@ public class MapService extends AccessibilityService {
                 }
                 dirSrcOf.put(code, src);
                 if (Cfg.antiOn(this)) activeSrc = src;   // 防干扰：后按的那套接管
-                if (macroHook != null) {
-                    try { macroHook.onKeyRecorded(it, now, 0, true); } catch (Throwable ignored) {}
-                }
+                recHook(it, code, d, now, 0, true);
                 applyDirs();
                 return true;
             }
             down.put(code, it);
             Diag.downs++;
-            if (macroHook != null) {
-                try { macroHook.onKeyRecorded(it, now, 0, true); } catch (Throwable ignored) {}
-            }
+            recHook(it, code, 0, now, 0, true);
             if (it.trigHold > 0) scheduleTrigger(code, it);   // 长按触发：按住够久才执行
             else fire(it);
             return true;
@@ -1585,9 +1665,6 @@ public class MapService extends AccessibilityService {
             MapItem it = down.remove(code);
             if (it == null) return false;
             Diag.ups++;
-            if (macroHook != null) {
-                try { macroHook.onKeyRecorded(it, 0, now, false); } catch (Throwable ignored) {}
-            }
             stopRepeat(it.id);
             Integer s = dirSrcOf.remove(code);
             int dIdx = it.dir;
@@ -1596,6 +1673,7 @@ public class MapService extends AccessibilityService {
                 MapItem vw = viewItem();
                 if (vw != null) dIdx = vw.dirFor(code);
             }
+            recHook(it, code, dIdx, 0, now, false);
             if (dIdx > 0) {
                 MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
                 MapItem[] other = arr == vDirItems ? dirItems : vDirItems;

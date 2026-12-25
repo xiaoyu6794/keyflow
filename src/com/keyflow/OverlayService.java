@@ -98,22 +98,29 @@ public class OverlayService extends Service {
     private TextView recTimeText, recCountText, recDoneBtn;
     private long recPendingDown = 0;
     private int recPendingStep = -1;
-    private int recPendingId = 0;
+    private int recPendingCode = -1;
+    /** 同时按住的多个键：code → 待补时长的步序号（多指同时按才不错配） */
+    private final java.util.HashMap<Integer, Integer> recPending = new java.util.HashMap<>();
+    private final java.util.HashMap<Integer, Long> recPendingAt = new java.util.HashMap<>();
     // 录制走「事件入队 + 独立线程消费」：输入回调里只打时间戳入队，绝不在这里建步 / 读配置 / 刷 UI
     private static final class RecEvent {
         MapItem it;
         long t;
         boolean down;
         boolean swipe;
+        int code, dir;
         int x, y, sx, sy;
     }
+    // 无界队列（永不因满而丢）；offer 的返回值仍然检查并计数，方便分诊时自证
     private final java.util.concurrent.LinkedBlockingQueue<RecEvent> recQ =
             new java.util.concurrent.LinkedBlockingQueue<>();
+    private final java.util.ArrayList<RecEvent> recBuf = new java.util.ArrayList<>();
     private volatile boolean recStop;
     private Thread recThread;
     private final Object recLock = new Object();
     private long recUiPostAt = 0;
     private int recEnq = 0, recTaken = 0;
+    private int recOfferFail = 0, recExCount = 0, recDefDur = 0, recDropped = 0;
     private int recOffX = 0, recOffY = 0;
     private final Runnable recUiRefresh = new Runnable() {
         @Override public void run() { refreshRecBar(); }
@@ -981,27 +988,18 @@ public class OverlayService extends Service {
         if (pgH > 0) p.height = pgH;
     }
 
-    /** 二级页从悬浮窗右侧滑进来（x 从 +一圈宽 回到面板位置）。 */
+    /**
+     * 二级页的「滑入」：窗口本身已经贴在一级面板的位置，只让页面内容在窗口内做一次
+     * 从右往左的位移（视图会被窗口边界裁掉），跟应用里「设置-外观-页面动画-滑入」一个感觉，
+     * 不会先露出面板外面那块游戏画面。
+     */
     private void slideInPage(final View v, final WindowManager.LayoutParams p) {
-        final int tx = p.x;
-        p.x = tx + Math.max(dp(24), p.width);
-        try {
-            wm.updateViewLayout(v, p);
-        } catch (Throwable ignored) {
-        }
-        final long t0 = android.os.SystemClock.uptimeMillis();
-        h.post(new Runnable() {
-            @Override public void run() {
-                float t = Math.min(1f, (android.os.SystemClock.uptimeMillis() - t0) / 180f);
-                float e = 1f - (float) Math.pow(1f - t, 3);
-                p.x = tx + Math.round((1f - e) * Math.max(dp(24), p.width));
-                try {
-                    wm.updateViewLayout(v, p);
-                } catch (Throwable ignored) {
-                }
-                if (t < 1f) h.postDelayed(this, 16);
-            }
-        });
+        final float w = p.width > 0 ? p.width : dp(280);
+        v.setTranslationX(w);
+        v.animate().cancel();
+        v.animate().translationX(0f).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f))
+                .start();
     }
 
     /** 在键流自己界面里点悬浮球：列已配置的应用，点一个就跳过去。 */
@@ -3078,6 +3076,8 @@ public class OverlayService extends Service {
     private static final int REC_ID = -70;
 
     private void closeMacroPanel() {
+        macroPageShown = false;
+        macroKeyValView = null;
         if (macroRoot != null) {
             remove(macroRoot);
             macroRoot = null;
@@ -3100,6 +3100,7 @@ public class OverlayService extends Service {
     private void openMacroPanel(String pkg) {
         macroPkg = pkg == null ? "" : pkg;
         macroEditId = 0;
+        macroPageShown = false;    // 从面板进来才播一次滑入
         buildMacroPanel();
     }
 
@@ -3178,7 +3179,10 @@ public class OverlayService extends Service {
             wm.addView(shell, p);
             macroRoot = shell;
             macroLp = p;
-            slideInPage(shell, p);
+            if (!macroPageShown) {          // 内容刷新时原地重画，别每次都从右边滑一下
+                macroPageShown = true;
+                slideInPage(shell, p);
+            }
         } catch (Throwable t) {
             Diag.add("宏面板打不开 " + t);
             Notif.toast(this, "宏面板打不开");
@@ -3312,7 +3316,7 @@ public class OverlayService extends Service {
                             @Override public void onText(String text) {
                                 if (text != null && text.length() > 0) m.name = text;
                                 Macros.upsert(OverlayService.this, macroPkg, m);
-                                buildMacroPanel();
+                                nameVal.setText(m.name);
                             }
                         });
             }
@@ -3326,7 +3330,7 @@ public class OverlayService extends Service {
                             @Override public void onText(String text) {
                                 if (text != null && text.length() > 0) m.name = text;
                                 Macros.upsert(OverlayService.this, macroPkg, m);
-                                buildMacroPanel();
+                                nameVal.setText(m.name);
                             }
                         });
             }
@@ -3337,8 +3341,11 @@ public class OverlayService extends Service {
         body.addView(nameCard, nlp);
 
         TextView setTag = Ui.section(this, "按键设置");
-        setTag.setPadding(dp(2), dp(8), 0, dp(2));
-        body.addView(setTag);
+        setTag.setPadding(dp(2), 0, 0, 0);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(-2, -2);
+        stlp.topMargin = dp(9);       // section 默认 20dp，这里跟上面那张卡贴紧
+        stlp.bottomMargin = dp(4);
+        body.addView(setTag, stlp);
 
         // 按键设置：执行次数（点开数值弹窗）+ 执行速率（滑杆）
         LinearLayout setCard = macroCard();
@@ -3361,7 +3368,6 @@ public class OverlayService extends Service {
                                 m.times = v;
                                 Macros.upsert(OverlayService.this, macroPkg, m);
                                 timesVal.setText(v + " 次");
-                                buildMacroPanel();
                             }
                         });
             }
@@ -3387,6 +3393,13 @@ public class OverlayService extends Service {
         SeekBar speed = Ui.slider(this);
         speed.setMax(250);
         speed.setProgress(Math.max(0, Math.min(250, m.speed - 50)));
+        speed.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        speed.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        try {
+            speed.setProgressBackgroundTintList(
+                    android.content.res.ColorStateList.valueOf(0xFFE4E1F2));
+        } catch (Throwable ignored) {
+        }
         speed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
                 if (!fromUser) return;
@@ -3412,6 +3425,7 @@ public class OverlayService extends Service {
         keyCol.addView(label("触发按键", 13, 0xFF17171C, true));
         TextView keyVal = label(m.key < 0 ? "未绑定（点一下选个键）" : Keys.name(m.key),
                 10, 0xFF8A8A98, false);
+        macroKeyValView = keyVal;
         keyVal.setPadding(0, dp(2), 0, 0);
         keyCol.addView(keyVal);
         keyRow.addView(keyCol, new LinearLayout.LayoutParams(0, -2, 1));
@@ -3475,6 +3489,8 @@ public class OverlayService extends Service {
     }
 
     private MapService.KeyCapture macroKeyCapture;
+    private boolean macroPageShown;
+    private TextView macroKeyValView;
 
     private void captureMacroKey(final Macros.Macro m) {
         if (MapService.I == null) {
@@ -3495,7 +3511,12 @@ public class OverlayService extends Service {
                         Macros.upsert(OverlayService.this, macroPkg, m);
                         macroKeyCapture = null;
                         Notif.toast(OverlayService.this, "执行键：" + Keys.name(code));
-                        buildMacroPanel();
+                        // 只把这一行的字换掉，别关窗重建（重建会重新播一遍滑入）
+                        if (macroKeyValView != null) {
+                            macroKeyValView.setText(Keys.name(code));
+                        } else {
+                            buildMacroPanel();
+                        }
                     }
                 });
             }
@@ -3529,8 +3550,10 @@ public class OverlayService extends Service {
         synchronized (recLock) {
             recSteps.clear();
             recPendingStep = -1;
-            recPendingId = 0;
+            recPendingCode = -1;
             recPendingDown = 0;
+            recPending.clear();
+            recPendingAt.clear();
         }
         recStartAt = 0;
         recLastEnd = 0;
@@ -3541,9 +3564,13 @@ public class OverlayService extends Service {
         recOffY = Cfg.offsetY(this);
         startRecConsumer();
 
+        MapService.recMiss = 0;
+        MapService.recEaten = 0;
         MapService.macroHook = new MapService.MacroHook() {
-            @Override public void onKeyRecorded(MapItem it, long downAt, long upAt, boolean down) {
-                handleRecordKey(it, downAt, upAt, down);
+            @Override public void onKeyRecorded(MapItem it, int code, int d, int x, int y,
+                                                int sx, int sy, long downAt, long upAt,
+                                                boolean down) {
+                handleRecordKey(it, code, d, x, y, sx, sy, downAt, upAt, down);
             }
         };
         buildRecBar();
@@ -3556,6 +3583,10 @@ public class OverlayService extends Service {
         recQ.clear();
         recEnq = 0;
         recTaken = 0;
+        recOfferFail = 0;
+        recExCount = 0;
+        recDefDur = 0;
+        recDropped = 0;
         recUiPostAt = 0;
         recStop = false;
         Thread t = new Thread(new Runnable() {
@@ -3570,42 +3601,56 @@ public class OverlayService extends Service {
      * 输入回调侧：只做「读事件 → 打时间戳 → 入队 → 立即返回」。
      * 注入手势由 MapService 紧接着发出，这里但凡多做一点事，都会表现成「慢一拍」。
      */
-    private void handleRecordKey(final MapItem it, long downAt, long upAt, boolean down) {
-        if (it == null || it.kind != MapItem.KIND_KEY || !it.positioned()) return;
+    private void handleRecordKey(final MapItem it, final int code, final int dir,
+                                 int x, int y, int sx, int sy,
+                                 long downAt, long upAt, boolean down) {
+        // 只要「按在哪儿」是明确的就录：普通键、滑动键、轮盘/摇杆/视野方向键都算
+        if (!down && it == null) return;
         RecEvent ev = new RecEvent();
         ev.it = it;
+        ev.code = code;
+        ev.dir = dir;
         ev.down = down;
-        ev.swipe = it.isSwipe();
         ev.t = down ? downAt : upAt;
         if (ev.t <= 0) ev.t = android.os.SystemClock.uptimeMillis();
         if (down) {
-            // 只读字段拼坐标，不做字符串、不碰 SharedPreferences
-            ev.x = it.x + recOffX + it.ox;
-            ev.y = it.y + recOffY + it.oy;
-            if (ev.swipe) {
-                ev.sx = it.sx + recOffX + it.ox;
-                ev.sy = it.sy + recOffY + it.oy;
-            }
+            ev.swipe = (sx != 0 || sy != 0) || (it != null && it.isSwipe());
+            ev.x = x;
+            ev.y = y;
+            ev.sx = sx;
+            ev.sy = sy;
         }
         recEnq++;
-        if (!recQ.offer(ev)) Diag.add("录制队列满，丢了一步");
+        if (!recQ.offer(ev)) {          // 无界队列不会满；真满了必须记下来，别静默丢
+            recOfferFail++;
+            if (recOfferFail == 1) Diag.add("录制队列 offer 失败（第 1 次）");
+        }
     }
 
     /** 消费线程：把事件变成步骤。绝对时间戳，回放时再算等待时长。 */
     private void recLoop() {
         while (true) {
-            RecEvent ev;
+            recBuf.clear();
             try {
-                ev = recQ.poll(40, java.util.concurrent.TimeUnit.MILLISECONDS);
+                RecEvent first = recQ.poll(40, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (first != null) recBuf.add(first);
             } catch (InterruptedException e) {
                 break;
             }
-            if (ev == null) {
+            if (recBuf.isEmpty()) {
                 if (recStop) break;
                 continue;
             }
-            recTaken++;
-            applyRec(ev);
+            recQ.drainTo(recBuf);      // 一次把积压全取走：原来一次只取 1 个，快速连按必积压
+            for (int i = 0, n = recBuf.size(); i < n; i++) {
+                recTaken++;
+                try {
+                    applyRec(recBuf.get(i));
+                } catch (Throwable t) {
+                    recExCount++;      // 消费线程绝不能因为一次异常就静默死掉
+                    Diag.add("录制消费异常：" + t);
+                }
+            }
             // UI 更新节流：最多每 120ms 刷一次字，别让主线程一直重排
             long now = android.os.SystemClock.uptimeMillis();
             if (now - recUiPostAt >= 120) {
@@ -3616,7 +3661,7 @@ public class OverlayService extends Service {
         h.post(recUiRefresh);
     }
 
-    /** 只在消费线程里跑：按下即建步，抬手只补按住时长。 */
+    /** 只在消费线程里跑：按下即建步，抬手只补按住时长（按 keyCode 配对，多键同按不错配）。 */
     private void applyRec(RecEvent ev) {
         synchronized (recLock) {
             if (ev.down) {
@@ -3624,12 +3669,19 @@ public class OverlayService extends Service {
                 Macros.Step st = new Macros.Step();
                 long prevEnd = recLastEnd == 0 ? ev.t : recLastEnd;
                 st.gap = (int) Math.max(0, Math.min(3000, ev.t - prevEnd));
-                if (ev.swipe) {
+                if (ev.swipe || ev.dir > 0) {
+                    int sx = ev.sx, sy = ev.sy, ex = ev.x, ey = ev.y;
+                    if (sx == 0 && sy == 0) {           // 没给起点就退一小段，保证是「滑动」
+                        if (ev.dir == 1) { sx = ex; sy = ey + 120; }
+                        else if (ev.dir == 2) { sx = ex; sy = ey - 120; }
+                        else if (ev.dir == 3) { sx = ex + 120; sy = ey; }
+                        else { sx = ex - 120; sy = ey; }
+                    }
                     st.type = Macros.STEP_SWIPE;
-                    st.x = ev.sx;
-                    st.y = ev.sy;
-                    st.x2 = ev.x;
-                    st.y2 = ev.y;
+                    st.x = sx;
+                    st.y = sy;
+                    st.x2 = ex;
+                    st.y2 = ey;
                     st.dur = 140;
                 } else {
                     st.type = Macros.STEP_TAP;
@@ -3638,22 +3690,32 @@ public class OverlayService extends Service {
                     st.dur = 32;
                 }
                 recSteps.add(st);
-                recPendingStep = recSteps.size() - 1;
-                recPendingId = ev.it.id;
+                int idx = recSteps.size() - 1;
+                recPending.put(ev.code, idx);
+                recPendingAt.put(ev.code, ev.t);
+                recPendingStep = idx;
+                recPendingCode = ev.code;
                 recPendingDown = ev.t;
                 recLastEnd = ev.t;
-                recLastKeyName = ev.it.title();
+                recLastKeyName = ev.it != null ? ev.it.title()
+                        : (ev.dir > 0 ? "方向" + ev.dir : "按键 " + ev.code);
                 return;
             }
-            if (recPendingStep < 0 || recPendingId != ev.it.id) return;
-            int dur = (int) Math.max(28, Math.min(2000, ev.t - recPendingDown));
-            if (recPendingStep < recSteps.size()) {
-                Macros.Step st = recSteps.get(recPendingStep);
-                st.dur = ev.swipe ? Math.max(120, dur) : dur;
+            Integer idxObj = recPending.remove(ev.code);
+            Long atObj = recPendingAt.remove(ev.code);
+            if (idxObj == null) return;     // 抬手没配对：按下那步已经在了，不丢
+            int idx = idxObj;
+            long from = atObj == null ? ev.t : atObj;
+            int dur = (int) Math.max(28, Math.min(2000, ev.t - from));
+            if (idx >= 0 && idx < recSteps.size()) {
+                Macros.Step st = recSteps.get(idx);
+                st.dur = st.type == Macros.STEP_SWIPE ? Math.max(120, dur) : dur;
             }
             recLastEnd = ev.t;
-            recPendingStep = -1;
-            recPendingId = 0;
+            if (recPendingCode == ev.code) {
+                recPendingStep = -1;
+                recPendingCode = -1;
+            }
         }
     }
 
@@ -3669,21 +3731,48 @@ public class OverlayService extends Service {
             } catch (InterruptedException ignored) {
             }
         }
+        long waitUntil = android.os.SystemClock.uptimeMillis() + 2000;   // 极端情况最多再等 2s
         RecEvent left;
-        while ((left = recQ.poll()) != null) {   // 保险：join 超时也别丢
-            recTaken++;
-            applyRec(left);
+        while (true) {
+            while ((left = recQ.poll()) != null) {   // 保险：join 超时也别丢
+                recTaken++;
+                try {
+                    applyRec(left);
+                } catch (Throwable ex) {
+                    recExCount++;
+                }
+            }
+            synchronized (recLock) {
+                if (recPending.isEmpty()) break;
+            }
+            if (android.os.SystemClock.uptimeMillis() > waitUntil) break;
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException ignored) {
+                break;
+            }
         }
         synchronized (recLock) {
-            if (recPendingStep >= 0 && recPendingStep < recSteps.size()) {
-                // 最后一步还没等到抬手：按默认按住时长收尾，别把这一步丢掉
-                Macros.Step st = recSteps.get(recPendingStep);
-                if (st.dur <= 0) st.dur = 32;
+            // 没等到抬手的那些步：按默认按住时长收尾，并单独计数（这就是抬手丢失率）
+            for (java.util.Map.Entry<Integer, Integer> e : recPending.entrySet()) {
+                int idx = e.getValue();
+                if (idx >= 0 && idx < recSteps.size()) {
+                    Macros.Step st = recSteps.get(idx);
+                    if (st.dur <= 0) st.dur = 32;
+                    if (st.dur <= 32) recDefDur++;
+                }
             }
+            recDropped = recPending.size();
+            recPending.clear();
+            recPendingAt.clear();
             recPendingStep = -1;
-            recPendingId = 0;
+            recPendingCode = -1;
             Diag.add("录制收尾：入队 " + recEnq + " / 消费 " + recTaken
                     + " / 步数 " + recSteps.size());
+            Diag.add("录制诊断：offer失败 " + recOfferFail + " · 消费异常 " + recExCount
+                    + " · 默认时长收尾 " + recDefDur + " · 未等到抬手 " + recDropped
+                    + " · 未映射按键 " + MapService.recMiss
+                    + " · 被热键/宏/组合吃掉 " + MapService.recEaten);
         }
         h.removeCallbacks(recUiRefresh);
     }
@@ -5231,33 +5320,32 @@ public class OverlayService extends Service {
         rangeView = null;
     }
 
+    /** 面板里点出来的选择页 / 菜单页：和宏页一样整块盖住一级面板，从右滑入。 */
     private void showPanelSheet(final LinearLayout card) {
         closeSheet();
-        int width = Math.min(dp(268), sw - dp(24));
+        int width = pgW > 0 ? pgW : Math.min(dp(268), sw - dp(24));
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.setVerticalScrollBarEnabled(false);
         sv.setHorizontalScrollBarEnabled(false);
         sv.setScrollbarFadingEnabled(false);
         sv.setClipToPadding(false);
         sv.addView(card, new android.widget.ScrollView.LayoutParams(-1, -2));
-        card.measure(View.MeasureSpec.makeMeasureSpec(width - dp(2), View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.UNSPECIFIED);
-        int hMax = Math.max(dp(220), sh - dp(24));
-        int h = Math.min(card.getMeasuredHeight(), hMax);
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackground(round(0xF2FFFFFF, 22, 0x66FFFFFF, 1));
+        shell.setBackgroundColor(0x00000000);
         shell.setClickable(true);
-        shell.addView(sv, new LinearLayout.LayoutParams(-1, -1));
-        WindowManager.LayoutParams p = lp(width, h, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        shell.setClipChildren(true);
+        shell.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        WindowManager.LayoutParams p = lp(width, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                 | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
-        int[] xy = sideXY(width, h);
-        p.x = xy[0];
-        p.y = xy[1];
+        pageGeometry(p, width);
         try {
             wm.addView(shell, p);
             sheet = shell;
             sheetLp = p;
+            slideInPage(shell, p);
         } catch (Throwable t) {
             sheet = null;
         }
