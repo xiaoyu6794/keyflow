@@ -499,6 +499,14 @@ public class MapService extends AccessibilityService {
         Diag.add("已载入 " + items.size() + " 个键位");
     }
 
+    /** 授权成功 / Shizuku 服务回来时调用：解除禁用并立刻切回 Shizuku 注入（手感最好）。 */
+    public static void refreshInjectorBackend() {
+        MapService s = I;
+        if (s == null) return;
+        s.shizukuBlocked = false;
+        try { s.syncInjectorMode(); } catch (Throwable t) { Diag.add("切换注入后端失败 " + t); }
+    }
+
     /** 无障碍 ↔ Shizuku 输入注入切换；旧后端的触点先全部抬起。 */
     public void onActivationChanged() {
         shizukuBlocked = false;
@@ -2272,7 +2280,7 @@ public class MapService extends AccessibilityService {
             try { inj.shutdown(); } catch (Throwable ignored) {}
             inj = null;
             syncInjectorMode();
-            Notif.toast(this, "Shizuku 注入不可用，已切回无障碍注入，再按一下键试试");
+            // 静默切换：只写诊断日志，不弹任何提示（用户明确不要这种提示条）
         }
         // 加按新手指之前，先把“待松”的方向真正松开，别让新手势把它打断
         if (zeroPending) {

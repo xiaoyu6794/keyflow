@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
                         @Override public void run() {
                             shizukuRequesting = false;
                             if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                                MapService.refreshInjectorBackend();   // 授权到手就切回 Shizuku 注入
                                 if (Cfg.ACT_SHIZUKU.equals(activeFlow)) {
                                     Notif.toast(MainActivity.this, "Shizuku 已授权，正在开启无障碍服务…");
                                     runShizukuEnable(true);
@@ -134,6 +135,7 @@ public class MainActivity extends Activity {
                 @Override public void onBinderReceived() {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
+                            MapService.refreshInjectorBackend();   // Shizuku 服务起来了，切回 Shizuku 注入
                             render();
                         }
                     });
@@ -435,6 +437,7 @@ public class MainActivity extends Activity {
         devTick.removeCallbacks(devTickRun);
         devTick.postDelayed(devTickRun, 2000);
         MapService.refreshForeground("resume");
+        MapService.refreshInjectorBackend();   // 回到应用时对一次注入后端，Shizuku 好了就切回去
         Life.applyHideRecents(this);
         if (keepDialog != null && keepDialog.isShowing()) {
             keepDialog.dismiss();
