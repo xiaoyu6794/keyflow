@@ -352,6 +352,7 @@ public class MapService extends AccessibilityService {
                     releaseAll();
                 }
             }
+            try { dropOrphanCapture(); } catch (Throwable ignored) {}
             h.postDelayed(this, 5000);
         }
     };
@@ -385,6 +386,8 @@ public class MapService extends AccessibilityService {
         Diag.add("触点分配 PIVOT_ID=-1 JOY_ID=-1 MOUSE_ID=-2 JOY_TOUCH_ID=-3 已生效");
         Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
                 + " 重建=" + Cfg.rebuildMs(this) + "ms");
+        capture = null;          // 上次进程残留的捕获态一并清掉
+        liveCapture = null;
         inj = null;
         syncInjectorMode();
         checkUpgrade();   // 必须在 inj 创建之后
@@ -531,6 +534,8 @@ public class MapService extends AccessibilityService {
     @Override public void onDestroy() {
         Diag.service = "未连接";
         Diag.add("无障碍服务断开");
+        capture = null;          // 服务死了绝不能再挂着「捕获键」，否则整机按键都被吞
+        liveCapture = null;
         stopForegroundTracking();
         releaseAll();
         if (inj != null) inj.shutdown();
@@ -1434,8 +1439,29 @@ public class MapService extends AccessibilityService {
         return null;
     }
 
+    /**
+     * 捕获按键（改键/方案热键/键位码录制）现在是否还该生效。
+     * 这些捕获都是「界面里选一下键」，界面一关就该失效。以前 capture 忘了清就会
+     * 永久吞掉所有按键 —— 连手机里别的键位 App 都跟着按不动，必须兜住。
+     */
+    private boolean captureOwnerAlive() {
+        String fg = lastPkg == null ? "" : lastPkg;
+        if (getPackageName().equals(fg)) return true;      // 在键流自己的界面里
+        OverlayService o = OverlayService.I;
+        return o != null && o.uiShowing();                 // 悬浮面板/编辑页开着
+    }
+
+    private void dropOrphanCapture() {
+        if ((capture != null || liveCapture != null) && !captureOwnerAlive()) {
+            Diag.add("捕获来源界面已关闭，丢弃捕获状态，恢复正常按键映射");
+            capture = null;
+            liveCapture = null;
+        }
+    }
+
     @Override protected boolean onKeyEvent(KeyEvent event) {
         if (event == null) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN) dropOrphanCapture();
         if (event.getAction() == KeyEvent.ACTION_DOWN) noteKeyDevice(event);
         int code = event.getKeyCode();
         int action = event.getAction();

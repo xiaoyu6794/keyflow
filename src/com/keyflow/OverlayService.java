@@ -60,6 +60,12 @@ public class OverlayService extends Service {
     private View bubble;
     private WindowManager.LayoutParams bubbleLp;
     private View panel;
+
+    /** 悬浮面板（含二级页/编辑页）是否正开着：捕获按键只在界面开着时才该生效。 */
+    public boolean uiShowing() {
+        return panel != null || keyEdit != null || wheelEdit != null
+                || sizePreview != null || batchRoot != null;
+    }
     private WindowManager.LayoutParams panelLp;
     // 一级悬浮面板的最终几何：所有二级页面（键位编辑…）照抄这一份，等于原地进二级页
     private int pgX = -1, pgY = -1, pgW = 0, pgH = 0;
