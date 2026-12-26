@@ -36,6 +36,12 @@ public final class Ui {
     public static boolean dark = false;
 
     /** 在建界面之前调用，按设置切亮/暗。 */
+    /** 状态栏高度：状态栏透明后，页面要自己让出这一段（不要靠 fitsSystemWindows，它晚一帧才生效）。 */
+    public static int sbInset(Context c) {
+        int id = c.getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? c.getResources().getDimensionPixelSize(id) : dp(c, 28);
+    }
+
     /**
      * 换树/重建后把滚动位置摆回原处。
      * 用 onPreDraw 在「第一帧画之前」摆好，不要 post：post 是下一帧才摆，

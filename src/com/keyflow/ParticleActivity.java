@@ -54,13 +54,16 @@ public class ParticleActivity extends ZoomActivity {
     private View buildShell() {
         host = new FrameLayout(this);
         host.setBackground(Ui.bg(this));
-        host.setFitsSystemWindows(true);
+        // 不用 fitsSystemWindows：insets 要等挂上窗口才派发，换树那一帧还没让位，
+        // 页面就会「先上移一截、再弹回来」。和主页一样自己留出状态栏高度。
+        host.setFitsSystemWindows(false);
 
         LinearLayout root = Ui.col(this);
 
         LinearLayout topBar = Ui.row(this);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+        topBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8) + Ui.sbInset(this),
+                Ui.dp(this, 14), Ui.dp(this, 8));
         Ico back = new Ico(this, Ico.BACK);
         back.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         back.setOnClickListener(new View.OnClickListener() {

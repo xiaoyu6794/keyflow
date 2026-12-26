@@ -581,12 +581,20 @@ public class MainActivity extends Activity {
         bar.setClipToPadding(false);
         bar.setBackground(Ui.glass(this, 24));
         bar.setElevation(Ui.dp(this, 10));
+        // 导航条宽度是算出来的（不依赖布局），滑块的宽度/位置建的时候就能摆准，
+        // 这样整页重建后第一帧就是最终形状，不会出现「先窄再撑开」的变形。
+        int screenW0 = getResources().getDisplayMetrics().widthPixels;
+        int navW0 = Math.min(Ui.dp(this, 392), screenW0 - Ui.dp(this, 110));
+        navItemW = navW0 / 3;
+        navP = tab;
         navThumb = new View(this);
         navThumb.setBackground(Ui.dark
                 ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
                 : Ui.round(0x66BFC3CC, 20, this, 0x99FFFFFF, 2));
-        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(Ui.dp(this, 80), -1);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+                Math.max(1, navItemW - Ui.dp(this, 12)), -1);
         tlp.setMargins(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
+        navThumb.setTranslationX(tab * (float) navItemW);
         bar.addView(navThumb, tlp);
         // 整条导航自己接管触摸：子项不抢，按住才能拖着走
         bar.touch = new NavBar.Touch() {
@@ -630,8 +638,7 @@ public class MainActivity extends Activity {
             navLabels.add(tv);
         }
         navBox.addView(nav, new FrameLayout.LayoutParams(-1, -1));
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        int navW = Math.min(Ui.dp(this, 392), screenW - Ui.dp(this, 110));
+        int navW = navW0;
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(navW, Ui.dp(this, 48),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         nlp.bottomMargin = Ui.dp(this, 16) + Ui.navBarH(this);
