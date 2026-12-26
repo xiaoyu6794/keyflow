@@ -269,9 +269,7 @@ public class MainActivity extends Activity {
         applySystemBars(true);
         if (pageHost != null) pageHost.setBackground(Ui.bg(this));
         if (navBox != null) navBox.setBackground(Ui.glass(this, 24));
-        if (navThumb != null) navThumb.setBackground(Ui.dark
-                ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
-                : Ui.round(0x66BFC3CC, 20, this, 0x99FFFFFF, 2));
+        if (navThumb != null) navThumb.setBackground(Ui.glassThumb(this, 20));
         if (navScrim != null) navScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Ui.BG & 0x00FFFFFF, Ui.BG}));
@@ -628,9 +626,7 @@ public class MainActivity extends Activity {
         navItemW = navW0 / 3;
         navP = tab;
         navThumb = new View(this);
-        navThumb.setBackground(Ui.dark
-                ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
-                : Ui.round(0x66BFC3CC, 20, this, 0x99FFFFFF, 2));
+        navThumb.setBackground(Ui.glassThumb(this, 20));
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                 Math.max(1, navItemW - Ui.dp(this, 12)), -1);
         tlp.setMargins(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
@@ -683,14 +679,12 @@ public class MainActivity extends Activity {
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         nlp.bottomMargin = Ui.dp(this, 16) + Ui.navBarH(this);
         // 只在胶囊底下留一点点渐隐
-        View scrim = new View(this);
+        View scrim = null;      // 柔光场是连续渐变的，铺一层死色渐隐反而会切出一条边：去掉
         navScrim = scrim;
         android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Ui.BG & 0x00FFFFFF, Ui.BG});
-        scrim.setBackground(sg);
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 44), Gravity.BOTTOM);
-        root.addView(scrim, slp);
         root.setClipChildren(false);
         root.addView(navBox, nlp);
         Ui.noScrollbars(root);          // 主页面：页面/方案条/输入框都不显示滚动条
@@ -731,8 +725,8 @@ public class MainActivity extends Activity {
                 navDownX = e.getX();
                 navStartP = navP;
                 navThumb.animate().cancel();
-                navThumb.animate().scaleX(1.42f).scaleY(1.42f)
-                        .setDuration(210)
+                navThumb.animate().scaleX(1.10f).scaleY(1.10f)
+                        .setDuration(180)
                         .setInterpolator(new android.view.animation.OvershootInterpolator(1.7f))
                         .start();
                 return true;
@@ -743,8 +737,11 @@ public class MainActivity extends Activity {
                 }
                 if (navDragging) {
                     navThumb.animate().cancel();
-                    navThumb.setScaleX(1.42f);
-                    navThumb.setScaleY(1.42f);
+                    // 水滴被拖拽：沿运动方向拉长、横向压扁，拉得越远越明显
+                    float frac = navItemW <= 0 ? 0f
+                            : Math.min(1f, Math.abs(e.getX() - navDownX) / navItemW);
+                    navThumb.setScaleX(1.08f + 0.30f * frac);
+                    navThumb.setScaleY(1.08f - 0.12f * frac);
                     // 相对位移：从按下时的位置跟着手指走，不会瞬移
                     float p = navStartP + (e.getX() - navDownX) / navItemW;
                     p = Math.max(0f, Math.min(navItems.size() - 1, p));
@@ -990,10 +987,9 @@ public class MainActivity extends Activity {
         boolean no = notifOn();
         int missing = (active ? 0 : 1) + (ov ? 0 : 1) + (no ? 0 : 1);
 
-        LinearLayout banner = Ui.col(this);
         boolean ready = missing == 0;
-        banner.setBackground(Ui.round(ready ? Ui.GREEN_BG : Ui.AMBER_BG, 20, this,
-                Ui.dark ? (ready ? 0x332A7F52 : 0x33A0761F) : (ready ? 0xFFC4EBD4 : 0xFFF3DFB8), 1));
+        // 全屏只留这一块「主角卡」：玻璃内部透一层翡翠/琥珀柔光（二八法则的那 20%）
+        LinearLayout banner = Ui.cardHero(this, ready ? 0xFF10B981 : 0xFFF59E0B);
         banner.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16));
         LinearLayout brow = Ui.row(this);
         View badge = new View(this);

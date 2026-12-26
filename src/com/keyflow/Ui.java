@@ -2,8 +2,11 @@ package com.keyflow;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
@@ -70,36 +73,36 @@ public final class Ui {
         int accent = Cfg.accent(c);
         // 暗色下把自定义色提亮一点，和默认蓝变浅蓝同一个思路
         ACCENT = accent == 0
-                ? (dark ? 0xFF7CA8FF : 0xFF518BFF)
+                ? (dark ? 0xFF7CB2FF : 0xFF3898FF)
                 : (dark ? lighten(accent, 0.25f) : accent);
-        if (dark) {
-            BG = 0xFF0E0E11;
-            CARD = 0xFF1A1A1F;
-            INK = 0xFFF3F3F8;
-            SUB = 0xFF9D9DAC;
-            FAINT = 0xFF76768A;
-            LINE = 0xFF2B2B33;
-            LAV = 0xFF23232B;
-            GREEN = 0xFF34C759;
-            GREEN_BG = 0xFF12301D;
-            AMBER = 0xFFE3A63C;
-            AMBER_BG = 0xFF2E2617;
-            RED = 0xFFFF5A5F;
-            RED_BG = 0xFF2E1719;
-        } else {
-            BG = 0xFFEDEBF6;
+        if (dark) {                             // 暗夜 Obsidian Mica
+            BG = 0xFF0A0D12;
+            CARD = 0xFF101720;
+            INK = 0xFFF8FAFC;
+            SUB = 0xFF94A3B8;
+            FAINT = 0xFF64748B;
+            LINE = 0x1FFFFFFF;
+            LAV = 0xFF141A26;
+            GREEN = 0xFF34D399;
+            GREEN_BG = 0xFF0E2A22;
+            AMBER = 0xFFFBBF24;
+            AMBER_BG = 0xFF2A2113;
+            RED = 0xFFFF6B6B;
+            RED_BG = 0xFF2C1418;
+        } else {                                // 日光空间液态光学
+            BG = 0xFFDCE7F5;
             CARD = 0xFFFFFFFF;
-            INK = 0xFF17171C;
-            SUB = 0xFF6E6E7A;
-            FAINT = 0xFF8A8A98;
-            LINE = 0xFFE2DFF0;
-            LAV = 0xFFF0EEFA;
-            GREEN = 0xFF1DB954;
-            GREEN_BG = 0xFFE7F8ED;
-            AMBER = 0xFFD98A00;
-            AMBER_BG = 0xFFFFF3DC;
-            RED = 0xFFE5484D;
-            RED_BG = 0xFFFDECEC;
+            INK = 0xFF0B1320;
+            SUB = 0xFF475569;
+            FAINT = 0xFF64748B;
+            LINE = 0x1A0F172A;
+            LAV = 0xFFEAF1FB;
+            GREEN = 0xFF10B981;
+            GREEN_BG = 0xFFD8F5E9;
+            AMBER = 0xFFF59E0B;
+            AMBER_BG = 0xFFFDEFD7;
+            RED = 0xFFE11D48;
+            RED_BG = 0xFFFDE7EC;
         }
     }
 
@@ -180,21 +183,99 @@ public final class Ui {
     }
 
     /** 液态玻璃：上浅下深的半透明白 + 细高光边。 */
-    /** 页面背景：淡紫渐变，卡片半透明叠在上面才有"玻璃"的感觉。 */
-    public static GradientDrawable bg(Context c) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xFF16161B, 0xFF0C0C10, 0xFF121216}
-                        : new int[]{0xFFF7F5FE, 0xFFE7E4F5, 0xFFF1EFFB});
-        g.setGradientType(GradientDrawable.LINEAR_GRADIENT);
-        return g;
+    /**
+     * 页面背景：四极柔光场。
+     * 玻璃之所以像玻璃，是因为它背后有「可折的光」——先铺 3~4 团低饱和柔光，
+     * 半透明卡片压上去才有厚度；铺成一块死色，玻璃就只剩发白发闷的磨砂膜。
+     * 柔光场是静态的，按屏幕尺寸渲一次位图缓存（半分辨率，放大插值），所有页面共用。
+     */
+    public static Drawable bg(Context c) {
+        return new Field();
+    }
+
+    static class Field extends Drawable {
+        // 位图按「这个背景自己的尺寸」缓存：不同页面/弹窗尺寸不同，
+        // 用全局单槽会在同一帧里反复重建，等于每帧重新渲染一遍柔光。
+        private android.graphics.Bitmap bmp;
+        private int bw, bh;
+        private boolean bDark = true;
+
+        @Override public void setAlpha(int a) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
+
+        @Override public void draw(android.graphics.Canvas cv) {
+            Rect r = getBounds();
+            int w = r.width(), h = r.height();
+            if (w <= 0 || h <= 0) return;
+            if (bmp == null || bw != w || bh != h || bDark != dark) build(w, h);
+            if (bmp == null) return;
+            cv.drawBitmap(bmp, null, r, null);
+        }
+
+        private void build(int w, int h) {
+            int sw = Math.max(2, w / 2), sh = Math.max(2, h / 2);   // 半分辨率足够，柔光是连续的
+            bmp = android.graphics.Bitmap.createBitmap(sw, sh,
+                    android.graphics.Bitmap.Config.ARGB_8888);
+            bw = w; bh = h; bDark = dark;
+            android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+            cv.drawColor(dark ? 0xFF0A0D12 : 0xFFDCE7F5);
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            p.setFilterBitmap(true);
+            // 8 位色号按参考规范：日光 蓝 / 琥珀 / 翡翠 / 紫；暗夜 青 / 翡翠
+            float[][] blobs = dark
+                    ? new float[][]{{0.20f, 0.22f, 0.62f}, {0.82f, 0.76f, 0.64f}}
+                    : new float[][]{{0.18f, 0.20f, 0.64f}, {0.84f, 0.22f, 0.60f},
+                                    {0.52f, 0.86f, 0.64f}, {0.88f, 0.82f, 0.58f}};
+            int[] tint = dark
+                    ? new int[]{0x290EA5E9, 0x2110B981}
+                    : new int[]{0x4D3898FF, 0x42FFA66C, 0x4724C896, 0x298A7AF8};
+            for (int i = 0; i < blobs.length; i++) {
+                float cx = blobs[i][0] * sw, cy = blobs[i][1] * sh;
+                float rr = blobs[i][2] * Math.max(sw, sh);
+                p.setShader(new android.graphics.RadialGradient(cx, cy, rr, tint[i], 0x00FFFFFF,
+                        android.graphics.Shader.TileMode.CLAMP));
+                cv.drawRect(0, 0, sw, sh, p);
+            }
+            p.setShader(null);
+        }
     }
 
     public static GradientDrawable glass(Context c, float radiusDp) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xCC1D1D23, 0xB314141A} : new int[]{0xDDFFFFFF, 0xBEF6F4FD});
+        // 正面清透：中心不铺厚白底，上左偏亮、对角略暗，像一块有厚度的玻璃
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{0x17FFFFFF, 0x9E141A26, 0x0DFFFFFF}
+                     : new int[]{0xAFFFFFFF, 0x52F0F8FF, 0x8FFFFFFF});
         g.setCornerRadius(dp(c, radiusDp));
-        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x1FFFFFFF : 0xE6FFFFFF);
+        g.setStroke(Math.max(1, dp(c, 1.4f)), dark ? 0x2EFFFFFF : 0xF0FFFFFF);
         return g;
+    }
+
+    /** 焦散彩影：卡片底影不用死灰，透一抹同色光（API 28+ 才支持给阴影上色）。 */
+    public static void caustic(View v, int color, float elevationDp) {
+        if (v == null) return;
+        Context c = v.getContext();
+        v.setElevation(dp(c, elevationDp));
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            try {
+                v.setOutlineSpotShadowColor(color);
+                v.setOutlineAmbientShadowColor(color);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 二八法则里那 20%：玻璃内部透彩光的主角卡（只给 1~2 块核心数据卡用）。 */
+    public static LinearLayout cardHero(Context c, int tintColor) {
+        LinearLayout v = card(c);
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(0.24f, 0.22f);
+        glow.setGradientRadius(dp(c, 260));
+        glow.setColors(new int[]{(tintColor & 0x00FFFFFF) | 0x3D000000, 0x00FFFFFF});
+        glow.setCornerRadius(dp(c, 26));
+        v.setBackground(new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{glass(c, 26), glow}));
+        return v;
     }
 
     /** 液态玻璃：半透明白 + 顶部高光 + 细边 + 底部内阴影。 */
@@ -216,8 +297,9 @@ public final class Ui {
         LinearLayout v = new PressCard(c);
         v.setClipChildren(false);
         v.setClipToPadding(false);
-        v.setBackground(glass(c, 22));
+        v.setBackground(glass(c, 26));
         v.setPadding(dp(c, 16), dp(c, 14), dp(c, 16), dp(c, 14));
+        caustic(v, dark ? 0xFF0B4A6B : 0xFF9CCBEA, dark ? 6 : 8);
         return v;
     }
 
@@ -356,7 +438,7 @@ public final class Ui {
 
     public static GradientDrawable softGrad(Context c, float radiusDp) {
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xFF2C2C35, 0xFF23232B} : new int[]{0xFFFBFAFF, 0xFFEDEAF8});
+                dark ? new int[]{0xFF232B38, 0xFF161C26} : new int[]{0xF2FFFFFF, 0xB3EDF4FE});
         g.setCornerRadius(dp(c, radiusDp));
         return g;
     }
@@ -378,10 +460,10 @@ public final class Ui {
 
         GradientDrawable on = new GradientDrawable();
         on.setCornerRadius(trackH / 2f);
-        on.setColor(0xFF34C759);
+        on.setColor(dark ? 0xFF34D399 : 0xFF10B981);
         GradientDrawable off = new GradientDrawable();
         off.setCornerRadius(trackH / 2f);
-        off.setColor(dark ? 0xFF3A3A44 : 0xFFDCDAE7);
+        off.setColor(dark ? 0xFF2A323D : 0xFFD9E2EE);
 
         android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
         track.addState(new int[]{android.R.attr.state_checked}, on);
