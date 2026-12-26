@@ -82,8 +82,13 @@ public class ParticleView extends View {
         Cfg.setBool(c, "particle_on", on);
     }
 
+    /** 该模式的出厂默认色；暗色默认是 0（跟随主题）。 */
+    public static int defColor(boolean dark) {
+        return dark ? 0 : 0xFF1067FF;
+    }
+
     public static int color(Context c, boolean dark) {
-        return Cfg.sp(c).getInt(key("particle_color", dark), dark ? 0 : 0xFF1067FF);
+        return Cfg.sp(c).getInt(key("particle_color", dark), defColor(dark));
     }
 
     public static void setColor(Context c, boolean dark, int color) {
@@ -140,7 +145,7 @@ public class ParticleView extends View {
 
     /** 只恢复当前模式的默认值（不动另一套、不动总开关）。 */
     public static void resetMode(Context c, boolean dark) {
-        Cfg.setInt(c, key("particle_color", dark), dark ? 0 : 0xFF1067FF);
+        Cfg.setInt(c, key("particle_color", dark), defColor(dark));
         Cfg.setInt(c, key("particle_density", dark), dark ? DEF_DENSITY_DARK : DEF_DENSITY_LIGHT);
         Cfg.setInt(c, key("particle_size", dark), dark ? 161 : 190);
         Cfg.setInt(c, key("particle_speed", dark), dark ? 100 : 147);

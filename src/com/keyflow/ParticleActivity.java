@@ -296,6 +296,26 @@ public class ParticleActivity extends ZoomActivity {
         pill.setTextSize(11);
         pill.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
         followPill = pill;
+
+        // 「默认」：把当前模式这个颜色恢复成出厂值（暗色默认就是跟随主题）
+        TextView dft = Ui.pill(this, "默认", Ui.SUB, Ui.dark ? 0xFF26262E : 0xFFF1EFF9);
+        dft.setTextSize(11);
+        dft.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+        dlp.rightMargin = Ui.dp(this, 6);
+        cHead.addView(dft, dlp);
+        dft.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int c0 = ParticleView.defColor(editDark);
+                ParticleView.setColor(ParticleActivity.this, editDark, c0);
+                int show = ParticleView.resolveColor(ParticleActivity.this, editDark);
+                if (wheelRef != null) wheelRef.setColor(show);
+                if (hexView != null) hexView.setText(String.format("#%06X", 0xFFFFFF & show));
+                updatePill();
+                reloadLayer();
+                Notif.toast(ParticleActivity.this, "已恢复默认颜色");
+            }
+        });
         cHead.addView(pill);
         cCard.addView(cHead);
 
