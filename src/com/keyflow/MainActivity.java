@@ -269,7 +269,6 @@ public class MainActivity extends Activity {
         applySystemBars(true);
         if (pageHost != null) pageHost.setBackground(Ui.bg(this));
         navGlass();
-        buildKeysFooter();
         if (navThumb != null) navThumb.setBackground(Ui.glassThumb(this, 20));
         if (navScrim != null) navScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -578,23 +577,7 @@ public class MainActivity extends Activity {
     private NavBar navBox;
     private View navThumb;
     private View navScrim;
-    private android.widget.FrameLayout keysFooter;
     /** 纯 XML 仿毛玻璃胶囊底（res/drawable/nav_glass_*.xml），不再抓屏做实时模糊。 */
-    /** 常驻底栏按钮：主题切换后要跟着重建材质。 */
-    private void buildKeysFooter() {
-        if (keysFooter == null) return;
-        keysFooter.removeAllViews();
-        TextView add = Ui.button(this, "＋ 添加键位", true, 52);
-        add.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Zoom.startForResult(MainActivity.this, v,
-                        new Intent(MainActivity.this, AppPickerActivity.class).putExtra("single", true),
-                        REQ_APP_PICK);
-            }
-        });
-        keysFooter.addView(add, new android.widget.FrameLayout.LayoutParams(-1, Ui.dp(this, 52)));
-    }
-
     private void navGlass() {
         if (navBox == null) return;
         // 工程没有 R（aapt2 只链接、不生成 R.java），按资源名取 id
@@ -712,19 +695,6 @@ public class MainActivity extends Activity {
                 new int[]{Ui.BG & 0x00FFFFFF, Ui.BG});
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 44), Gravity.BOTTOM);
         root.setClipChildren(false);
-
-        // 键位页的「＋ 添加键位」常驻在导航胶囊正上方：不跟随内容滚动，
-        // 也就不会出现滚动到底时按钮底下再压出一层底的情况。
-        keysFooter = new android.widget.FrameLayout(this);
-        keysFooter.setVisibility(View.GONE);
-        int fs = Ui.sidePad(this);
-        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        flp.leftMargin = fs;
-        flp.rightMargin = fs;
-        flp.bottomMargin = Ui.dp(this, 14) + Ui.navBarH(this) + Ui.dp(this, 48);
-        root.addView(keysFooter, flp);
-        buildKeysFooter();
-
         root.addView(navBox, nlp);
         Ui.noScrollbars(root);          // 主页面：页面/方案条/输入框都不显示滚动条
         return root;
@@ -947,8 +917,6 @@ public class MainActivity extends Activity {
         }
         final int keepY = kept;
         content.removeAllViews();
-        buildKeysFooter();
-        if (keysFooter != null) keysFooter.setVisibility(tab == 0 ? View.VISIBLE : View.GONE);
         if (tab == 0) pageKeys();
         else if (tab == 1) pageOverlay();
         else pageSettings();
@@ -1120,6 +1088,20 @@ public class MainActivity extends Activity {
         } else {
             for (String p : order) b.addView(appGroupCard(p, groups.get(p)));
         }
+
+        LinearLayout addRow = Ui.row(this);
+        TextView addApp = Ui.button(this, "＋ 添加键位", true, 52);
+        addApp.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Zoom.startForResult(MainActivity.this, v,
+                        new Intent(MainActivity.this, AppPickerActivity.class).putExtra("single", true),
+                        REQ_APP_PICK);
+            }
+        });
+        addRow.addView(addApp, new LinearLayout.LayoutParams(-1, Ui.dp(this, 52)));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+        alp.topMargin = Ui.dp(this, 14);
+        b.addView(addRow, alp);
 
         TextView tip = Ui.text(this, "仅限单机或自用，联机竞技有封号风险", 10.5f, Ui.RED, false);
         tip.setPadding(0, Ui.dp(this, 14), 0, 0);

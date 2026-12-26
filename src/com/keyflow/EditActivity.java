@@ -997,6 +997,7 @@ public class EditActivity extends ZoomActivity {
         save.setTextColor(Ui.ACCENT_DEEP);
         save.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 27)));
         Ui.caustic(save, Ui.dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
+        save.setElevation(Ui.dp(this, 8));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (kind == MapItem.KIND_KEY && item.keyCode == -1) {

@@ -545,10 +545,10 @@ public final class Ui {
         if (primary) {
             t.setTextColor(ACCENT_DEEP);
             t.setBackground(ripple(c, accentGlassBg(c, 16)));
+            caustic(t, dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
         } else {
-            t.setBackground(ripple(c, glass(c, 16)));
+            t.setBackground(halo(c, ripple(c, softGrad(c, 15)), 15, 1.5f));
         }
-        t.setClipToOutline(false);
         t.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, heightDp)));
         t.setClickable(true);
         return t;
