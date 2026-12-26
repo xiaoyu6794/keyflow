@@ -2,6 +2,7 @@ package com.keyflow;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -62,16 +63,19 @@ public class ParticleActivity extends ZoomActivity {
 
         LinearLayout topBar = Ui.row(this);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8) + Ui.sbInset(this),
-                Ui.dp(this, 14), Ui.dp(this, 8));
+        // 和主页 header 同一套边距：右边让出 sidePad，标题 34sp 黑体，
+        // 右上角图标就落在主页那个图标的位置上。
+        topBar.setPadding(Ui.dp(this, 6), Ui.dp(this, 8) + Ui.sbInset(this),
+                Ui.sidePad(this), Ui.dp(this, 8));
         Ico back = new Ico(this, Ico.BACK);
         back.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
         topBar.addView(back);
-        topBar.addView(Ui.text(this, "背景粒子", 20, Ui.INK, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
+        TextView title = Ui.text(this, "背景粒子", 34, Ui.INK, true);
+        title.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
+        topBar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         // 应用里现成的亮暗切换控件（首页右上角同一个），动画也照搬
         ThemeToggleView tt = new ThemeToggleView(this);
         tt.setOnToggleListener(new ThemeToggleView.OnToggleListener() {
@@ -129,7 +133,8 @@ public class ParticleActivity extends ZoomActivity {
 
         Cfg.setBool(this, "dark_mode", !Ui.dark);
         Ui.applyTheme(this);                   // 调色板换成新主题，下面读的就是新那套配置
-        Ui.themeDirty = true;                  // 告诉主页：你的视图树还是旧配色，回去要整页重建
+        Ui.themeDirty = true;                  // 主页万一已经没了，回来照样按新主题建
+        MainActivity.themeChangedElsewhere();   // 主页正被这页盖着：趁看不见先重建好，回去不闪
         editDark = Ui.dark;
 
         // 下一帧再换树：别在这个控件自己的触摸回调里把它拆掉

@@ -168,6 +168,34 @@ public class MainActivity extends Activity {
         }
     };
 
+    /** 当前活着的实例：别的页面（设置-背景粒子）换主题时，趁主界面看不见就先把它重建好。 */
+    private static java.lang.ref.WeakReference<MainActivity> live;
+
+    /**
+     * 从别的页面换了主题。主界面此刻被它盖住、看不见，
+     * 所以整页重建放在这里做，用户返回时看到的第一帧就已经是新配色 + 摆好的导航滑块，
+     * 不会出现「回来那一瞬间滑块先画窄再撑开」。
+     */
+    static void themeChangedElsewhere() {
+        MainActivity a = live == null ? null : live.get();
+        if (a == null || a.isFinishing()) return;
+        a.rebuildForTheme();
+    }
+
+    private void rebuildForTheme() {
+        if (themeBusy || pendingFresh != null) return;   // 正在扩散：交给 onResume 兜底
+        final int keepY = pageScroll != null ? pageScroll.getScrollY() : 0;
+        pendingRestoreY = -1;
+        pendingRestoreTab = -1;
+        for (int i = 0; i < heldScroll.length; i++) heldScroll[i] = -1;
+        Ui.applyTheme(this);
+        applySystemBars(true);
+        setContentView(buildRoot());
+        render();
+        Ui.stickScroll(pageScroll, keepY);
+        Ui.themeDirty = false;          // 已经按新主题建完了，回来不用再重建一次
+    }
+
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
         
@@ -451,12 +479,14 @@ public class MainActivity extends Activity {
             try { Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener); } catch (Throwable ignored) {}
             shizukuListeners = false;
         }
+        if (live != null && live.get() == this) live = null;
         super.onDestroy();
     }
 
 
     @Override protected void onResume() {
         super.onResume();
+        live = new java.lang.ref.WeakReference<MainActivity>(this);
         Zoom.maybeRestore(this);
         if (OverlayService.I == null && Cfg.overlayOn(this)) {
             Cfg.setBool(this, "overlay_on", false);
