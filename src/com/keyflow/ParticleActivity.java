@@ -59,14 +59,18 @@ public class ParticleActivity extends ZoomActivity {
         // 页面就会「先上移一截、再弹回来」。和主页一样自己留出状态栏高度。
         host.setFitsSystemWindows(false);
 
-        LinearLayout root = Ui.col(this);
+        // 顶栏要压住滚动内容：内容从标题下面滚过去时不能盖住标题，也不能和标题糊在一起。
+        FrameLayout stage = new FrameLayout(this);
+        LinearLayout header = Ui.col(this);
+        header.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                Ui.round(Ui.dark ? 0xF2141822 : 0xF4F7FBFF, 22, this, Ui.dark ? 0x2EFFFFFF : 0xF0FFFFFF, 1.2f),
+                Ui.glass(this, 22)}));
 
         LinearLayout topBar = Ui.row(this);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         // 和主页 header 同一套边距：右边让出 sidePad，标题 34sp 黑体，
         // 右上角图标就落在主页那个图标的位置上。
-        topBar.setPadding(Ui.dp(this, 6), Ui.dp(this, 8) + Ui.sbInset(this),
-                Ui.sidePad(this), Ui.dp(this, 8));
+        topBar.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
         Ico back = new Ico(this, Ico.BACK);
         back.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         back.setOnClickListener(new View.OnClickListener() {
@@ -85,15 +89,37 @@ public class ParticleActivity extends ZoomActivity {
             }
         });
         topBar.addView(tt, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
-        root.addView(topBar);
+        header.addView(topBar);
 
         pageScroll = Ui.scroll(this);
+        pageScroll.setClipChildren(true);
+        pageScroll.setClipToPadding(true);
         content = Ui.col(this);
-        content.setPadding(Ui.sidePad(this), Ui.dp(this, 4), Ui.sidePad(this), Ui.dp(this, 26));
+        content.setPadding(Ui.sidePad(this), Ui.sbInset(this) + Ui.dp(this, 70), Ui.sidePad(this), Ui.dp(this, 26));
         pageScroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        stage.addView(pageScroll, new FrameLayout.LayoutParams(-1, -1));
 
-        host.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        // 顶栏永远画在内容之上
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        hlp.leftMargin = Ui.dp(this, 10);
+        hlp.rightMargin = Ui.dp(this, 10);
+        hlp.topMargin = Ui.sbInset(this) + Ui.dp(this, 6);
+        stage.addView(header, hlp);
+
+        // 顶部留白按顶栏实际高度来算，别让第一张卡贴到顶栏底下或被顶栏压住
+        stage.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                if (header.getHeight() <= 0) return true;
+                int want = header.getBottom() + Ui.dp(ParticleActivity.this, 10);
+                if (content.getPaddingTop() != want) {
+                    content.setPadding(Ui.sidePad(ParticleActivity.this), want,
+                            Ui.sidePad(ParticleActivity.this), Ui.dp(ParticleActivity.this, 26));
+                }
+                return true;
+            }
+        });
+
+        host.addView(stage, new FrameLayout.LayoutParams(-1, -1));
         return host;
     }
 
