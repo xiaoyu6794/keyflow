@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -35,6 +36,26 @@ public final class Ui {
     public static boolean dark = false;
 
     /** 在建界面之前调用，按设置切亮/暗。 */
+    /**
+     * 换树/重建后把滚动位置摆回原处。
+     * 用 onPreDraw 在「第一帧画之前」摆好，不要 post：post 是下一帧才摆，
+     * 用户看到的就是「先跳到顶、再弹回去」的位移。
+     */
+    public static void stickScroll(final ScrollView sv, final int y) {
+        if (sv == null) return;
+        sv.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            private boolean done = false;
+            @Override public boolean onPreDraw() {
+                if (done) return true;
+                done = true;
+                sv.scrollTo(0, y < 0 ? 0 : y);
+                ViewTreeObserver vt = sv.getViewTreeObserver();
+                if (vt.isAlive()) vt.removeOnPreDrawListener(this);
+                return true;
+            }
+        });
+    }
+
     /** 别的页面（如设置-背景粒子）换过主题、主界面视图树还是旧的：回主页时靠它触发整页重建。 */
     public static boolean themeDirty = false;
 

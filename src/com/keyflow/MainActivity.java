@@ -239,10 +239,7 @@ public class MainActivity extends Activity {
         applySystemBars(true);
         setContentView(buildRoot());
         render();
-        if (pageScroll != null) {
-            final ScrollView ns = pageScroll;
-            ns.post(new Runnable() { @Override public void run() { ns.scrollTo(0, keepY); } });
-        }
+        Ui.stickScroll(pageScroll, keepY);
     }
 
     /** 背景粒子层：开着就垫在最底下，关掉就摘掉；开关变了不用重建整页。 */
@@ -332,11 +329,7 @@ public class MainActivity extends Activity {
                 pendingFresh = fresh;
                 render();                       // 新内容先填满，再开始揭示
                 // 精确回到切换前的滚动位置（用户滑到顶就是 0，别再往回拽）
-                if (pageScroll != null) {
-                    final ScrollView ns = pageScroll;
-                    ns.post(new Runnable() { @Override public void run() { ns.scrollTo(0, keepY); } });
-                    if (keepY > 0) restoreScrollSoon(ns, keepY, scrollGen);
-                }
+                Ui.stickScroll(pageScroll, keepY);   // 第一帧就摆回原位，不做「跳顶再弹回」
                 final boolean[] started = {false};
                 final Runnable fire = new Runnable() {
                     @Override public void run() {
@@ -1467,11 +1460,7 @@ public class MainActivity extends Activity {
         View card = pairedDevicesCard();
         devCardHost.removeAllViews();
         devCardHost.addView(card);
-        if (pageScroll != null && keep > 0) {
-            pageScroll.post(new Runnable() {
-                @Override public void run() { pageScroll.scrollTo(0, keep); }
-            });
-        }
+        if (pageScroll != null && keep > 0) Ui.stickScroll(pageScroll, keep);
         devRowsDirty = false;
     }
 

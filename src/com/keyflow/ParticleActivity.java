@@ -142,10 +142,7 @@ public class ParticleActivity extends ZoomActivity {
                 syncLayer();
                 deco.addView(fresh, new FrameLayout.LayoutParams(-1, -1));
                 pendingFresh = fresh;
-                if (pageScroll != null) {
-                    final ScrollView ps = pageScroll;
-                    ps.post(new Runnable() { @Override public void run() { ps.scrollTo(0, keepY); } });
-                }
+                Ui.stickScroll(pageScroll, keepY);   // 第一帧就摆回原位，不做「跳顶再弹回」
                 final boolean[] started = {false};
                 final Runnable fire = new Runnable() {
                     @Override public void run() {
