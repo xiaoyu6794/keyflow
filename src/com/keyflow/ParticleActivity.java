@@ -62,15 +62,14 @@ public class ParticleActivity extends ZoomActivity {
         // 顶栏要压住滚动内容：内容从标题下面滚过去时不能盖住标题，也不能和标题糊在一起。
         FrameLayout stage = new FrameLayout(this);
         LinearLayout header = Ui.col(this);
-        header.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                Ui.round(Ui.dark ? 0xF2141822 : 0xF4F7FBFF, 22, this, Ui.dark ? 0x2EFFFFFF : 0xF0FFFFFF, 1.2f),
-                Ui.glass(this, 22)}));
+        header.setBackground(Ui.glass(this, 26));      // 和下面卡片同一套玻璃，圆角也一样
+        header.setPadding(Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
 
         LinearLayout topBar = Ui.row(this);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         // 和主页 header 同一套边距：右边让出 sidePad，标题 34sp 黑体，
         // 右上角图标就落在主页那个图标的位置上。
-        topBar.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        topBar.setPadding(0, 0, 0, 0);
         Ico back = new Ico(this, Ico.BACK);
         back.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         back.setOnClickListener(new View.OnClickListener() {
@@ -101,8 +100,8 @@ public class ParticleActivity extends ZoomActivity {
 
         // 顶栏永远画在内容之上
         FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-        hlp.leftMargin = Ui.dp(this, 10);
-        hlp.rightMargin = Ui.dp(this, 10);
+        hlp.leftMargin = Ui.sidePad(this);            // 和卡片等宽
+        hlp.rightMargin = Ui.sidePad(this);
         hlp.topMargin = Ui.sbInset(this) + Ui.dp(this, 6);
         stage.addView(header, hlp);
 
@@ -174,6 +173,7 @@ public class ParticleActivity extends ZoomActivity {
                 final View fresh = buildShell();
                 renderContent();
                 syncLayer();
+                fresh.setVisibility(View.INVISIBLE);       // 先别露脸：等揭示从 1 半径开始那一帧再显示
                 deco.addView(fresh, new FrameLayout.LayoutParams(-1, -1));
                 pendingFresh = fresh;
                 Ui.stickScroll(pageScroll, keepY);   // 第一帧就摆回原位，不做「跳顶再弹回」
@@ -207,6 +207,7 @@ public class ParticleActivity extends ZoomActivity {
                             }
                         });
                         themeAnim = anim;
+                        fresh.setVisibility(View.VISIBLE);
                         anim.start();
                     }
                 };
