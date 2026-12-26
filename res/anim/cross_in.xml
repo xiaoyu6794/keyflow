@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 叠化进入：新页面在旧页面之上由透明渐到不透明，旧页面保持不动，中间不会露底 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:zAdjustment="top"
+    android:interpolator="@android:anim/accelerate_decelerate_interpolator">
+    <alpha android:fromAlpha="0.0" android:toAlpha="1.0" android:duration="240" />
+</set>

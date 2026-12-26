@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.keyflow"
-    android:versionCode="294"
+    android:versionCode="295"
     android:versionName="2.5.5-mod">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 叠化退出：当前页渐隐露出下面已经就位的页面 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:anim/accelerate_decelerate_interpolator">
+    <alpha android:fromAlpha="1.0" android:toAlpha="0.0" android:duration="220" />
+</set>

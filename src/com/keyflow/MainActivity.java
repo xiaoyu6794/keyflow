@@ -2662,7 +2662,7 @@ public class MainActivity extends Activity {
         animRow.setPadding(0, Ui.dp(this, 12), 0, 0);
         animRow.addView(Ui.text(this, "页面动画", 13.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
         boolean isSlide = "slide".equals(Cfg.sp(this).getString("anim", "fade"));
-        final TextView anFade = animChip("渐隐", !isSlide);
+        final TextView anFade = animChip("叠化", !isSlide);
         final TextView anSlide = animChip("滑入", isSlide);
         animRow.addView(anFade);
         animRow.addView(anSlide);

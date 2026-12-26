@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 叠化用的“不动”侧：保持原样，让另一侧在上面渐变，形成交叉溶解 -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:anim/accelerate_decelerate_interpolator">
+    <alpha android:fromAlpha="1.0" android:toAlpha="1.0" android:duration="240" />
+</set>
