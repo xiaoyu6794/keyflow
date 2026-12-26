@@ -173,8 +173,9 @@ public class AppKeysActivity extends ZoomActivity {
         android.widget.FrameLayout box = new android.widget.FrameLayout(this);
         box.setBackgroundColor(Color.TRANSPARENT);
         TextView add = Ui.button(this, "＋ 添加键位", true, 52);
+        add.setTextColor(Ui.ACCENT_DEEP);
         add.setBackground(Ui.ripple(this, Ui.primaryBg(this, 26)));
-        Ui.caustic(add, Ui.dark ? 0xFF12507F : 0x6651A8FF, 7);
+        Ui.caustic(add, Ui.dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Zoom.startForResult(AppKeysActivity.this, v, new Intent(AppKeysActivity.this, EditActivity.class)

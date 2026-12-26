@@ -27,6 +27,8 @@ public final class Ui {
     public static int FAINT = 0xFF8A8A98;
     public static int LINE = 0xFFE2DFF0;
     public static int ACCENT = 0xFF518BFF;
+    /** 浅色玻璃上的主色文字（比 ACCENT 深一档，保证可读）。 */
+    public static int ACCENT_DEEP = 0xFF1C64C8;
     /** 悬浮窗固定主色：面板永远是浅色皮肤，不跟随应用亮/暗主题。 */
     public static final int OVER_ACCENT = 0xFF518BFF;
     public static int LAV = 0xFFF0EEFA;
@@ -39,6 +41,60 @@ public final class Ui {
     public static boolean dark = false;
 
     /** 在建界面之前调用，按设置切亮/暗。 */
+    /** 两遍可分离盒式模糊（downsample 后的小图上做，成本可以忽略）。 */
+    public static void blur(android.graphics.Bitmap bmp, int radius, float sat) {
+        if (bmp == null || radius < 1) return;
+        int w = bmp.getWidth(), h = bmp.getHeight();
+        if (w < 2 || h < 2) return;
+        int[] px = new int[w * h];
+        bmp.getPixels(px, 0, w, 0, 0, w, h);
+        int[] tmp = new int[w * h];
+        boxPass(px, tmp, w, h, radius, true);
+        boxPass(tmp, px, w, h, radius, false);
+        if (sat != 1f) {
+            for (int i = 0; i < px.length; i++) {
+                int c = px[i];
+                int a = (c >>> 24) & 0xFF, r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+                int l = (r * 77 + g * 151 + b * 28) >> 8;
+                r = clamp(l + (int) ((r - l) * sat));
+                g = clamp(l + (int) ((g - l) * sat));
+                b = clamp(l + (int) ((b - l) * sat));
+                px[i] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        }
+        bmp.setPixels(px, 0, w, 0, 0, w, h);
+    }
+
+    private static int clamp(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
+
+    private static void boxPass(int[] in, int[] out, int w, int h, int r, boolean horiz) {
+        int len = horiz ? w : h, lines = horiz ? h : w;
+        for (int i = 0; i < lines; i++) {
+            int sumA = 0, sumR = 0, sumG = 0, sumB = 0, count = 0;
+            for (int j = -r; j <= r; j++) {
+                int c = at(in, i, j, w, h, len, horiz);
+                sumA += (c >>> 24) & 0xFF; sumR += (c >> 16) & 0xFF; sumG += (c >> 8) & 0xFF; sumB += c & 0xFF;
+                count++;
+            }
+            for (int j = 0; j < len; j++) {
+                int a = sumA / count, rr = sumR / count, gg = sumG / count, bb = sumB / count;
+                int c = (a << 24) | (rr << 16) | (gg << 8) | bb;
+                if (horiz) out[i * w + j] = c; else out[j * w + i] = c;
+                int addc = at(in, i, j + r + 1, w, h, len, horiz);
+                int subc = at(in, i, j - r, w, h, len, horiz);
+                sumA += ((addc >>> 24) & 0xFF) - ((subc >>> 24) & 0xFF);
+                sumR += ((addc >> 16) & 0xFF) - ((subc >> 16) & 0xFF);
+                sumG += ((addc >> 8) & 0xFF) - ((subc >> 8) & 0xFF);
+                sumB += (addc & 0xFF) - (subc & 0xFF);
+            }
+        }
+    }
+
+    private static int at(int[] in, int line, int pos, int w, int h, int len, boolean horiz) {
+        int p = pos < 0 ? 0 : (pos >= len ? len - 1 : pos);
+        return horiz ? in[line * w + p] : in[p * w + line];
+    }
+
     /** 状态栏高度：状态栏透明后，页面要自己让出这一段（不要靠 fitsSystemWindows，它晚一帧才生效）。 */
     public static int sbInset(Context c) {
         int id = c.getResources().getIdentifier("status_bar_height", "dimen", "android");
@@ -75,6 +131,7 @@ public final class Ui {
         ACCENT = accent == 0
                 ? (dark ? 0xFF7CB2FF : 0xFF3898FF)
                 : (dark ? lighten(accent, 0.25f) : accent);
+        ACCENT_DEEP = dark ? lighten(ACCENT, 0.35f) : blend(ACCENT, 0xFF06121F, 0.45f);
         if (dark) {                             // 暗夜 Obsidian Mica
             BG = 0xFF0A0D12;
             CARD = 0xFF101720;
@@ -434,15 +491,14 @@ public final class Ui {
      * 换成主色而已）。实色块看着廉价，问题就在于没有方向、没有内部光。
      */
     public static Drawable primaryBg(Context c, float radiusDp) {
-        GradientDrawable base = accentGrad(c, radiusDp);
-        GradientDrawable sheen = new GradientDrawable();
-        sheen.setGradientType(GradientDrawable.RADIAL_GRADIENT);
-        sheen.setGradientCenter(0.26f, 0.14f);
-        sheen.setGradientRadius(dp(c, 260));
-        sheen.setColors(new int[]{dark ? 0x40FFFFFF : 0x73FFFFFF, 0x00FFFFFF});
-        sheen.setCornerRadius(dp(c, radiusDp));
-        return new android.graphics.drawable.LayerDrawable(
-                new Drawable[]{base, sheen});
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(0.26f, 0.20f);
+        glow.setGradientRadius(dp(c, 300));
+        glow.setColors(new int[]{
+                (ACCENT & 0x00FFFFFF) | (dark ? 0x47000000 : 0x59000000), 0x00FFFFFF});
+        glow.setCornerRadius(dp(c, radiusDp));
+        return new android.graphics.drawable.LayerDrawable(new Drawable[]{glass(c, radiusDp), glow});
     }
 
     /** 悬浮窗专用：固定浅色主色渐变，不受暗色主题影响。 */
@@ -465,8 +521,9 @@ public final class Ui {
         TextView t = text(c, s, 14.5f, primary ? Color.WHITE : INK, true);
         t.setGravity(Gravity.CENTER);
         if (primary) {
+            t.setTextColor(ACCENT_DEEP);
             t.setBackground(ripple(c, primaryBg(c, 16)));
-            caustic(t, dark ? 0xFF12507F : 0x6651A8FF, 7);
+            caustic(t, dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
         } else {
             t.setBackground(halo(c, ripple(c, softGrad(c, 15)), 15, 1.5f));
         }

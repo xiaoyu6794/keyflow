@@ -580,7 +580,16 @@ public class MainActivity extends Activity {
     private View navScrim;
     private boolean frostRetried = false;
     private ImageView navFrost;
-    private android.graphics.Bitmap frostBmp;
+    private int frostGen = 0;
+    private final java.util.concurrent.ExecutorService blurExec =
+            java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
+                @Override public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "nav-frost");
+                    t.setDaemon(true);
+                    t.setPriority(Thread.NORM_PRIORITY + 1);
+                    return t;
+                }
+            });
     private View navTint;
     private long frostAt = 0L;
     private final Runnable frostTask = new Runnable() {
@@ -837,7 +846,7 @@ public class MainActivity extends Activity {
      * 内容从胶囊底下滚过时，就不再是「蓝按钮和胶囊糊在一起」而是被磨成一片柔和色块。
      */
     private void refreshNavFrost() {
-        if (navBox == null || pageHost == null) return;
+        if (navBox == null || pageHost == null || navFrost == null) return;
         int w = navBox.getWidth(), h = navBox.getHeight();
         if (w <= 0 || h <= 0) {                 // 还没量出来：等下一帧再来
             if (!frostRetried) {
@@ -847,37 +856,51 @@ public class MainActivity extends Activity {
             return;
         }
         frostRetried = false;
-        int f = 6;
-        int bw = Math.max(2, w / f), bh = Math.max(2, h / f);
-        if (frostBmp == null || frostBmp.getWidth() != bw || frostBmp.getHeight() != bh) {
-            try {
-                frostBmp = android.graphics.Bitmap.createBitmap(bw, bh,
-                        android.graphics.Bitmap.Config.ARGB_8888);
-            } catch (Throwable t) { return; }
-        }
-        android.graphics.Bitmap bmp = frostBmp;   // 每帧复用，别在滚动里反复分配
-        bmp.eraseColor(0x00000000);
-        android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
-        float sc = bw / (float) w;
+        // 抓 1/3 画面（QmBlurView 的 downsample 思路），模糊在后台线程做，主线程只负责 draw
+        final int f = 3;
+        int bw = Math.max(4, w / f), bh = Math.max(4, h / f);
+        final android.graphics.Bitmap cap;
+        try {
+            cap = android.graphics.Bitmap.createBitmap(bw, bh,
+                    android.graphics.Bitmap.Config.ARGB_8888);
+        } catch (Throwable t) { return; }
+        android.graphics.Canvas cv = new android.graphics.Canvas(cap);
         int[] n = new int[2], r = new int[2];
         navBox.getLocationInWindow(n);
         pageHost.getLocationInWindow(r);
+        float sc = bw / (float) w;
         cv.scale(sc, sc);
         cv.translate(r[0] - n[0], r[1] - n[1]);
-        navBox.setVisibility(View.INVISIBLE);      // 别把自己画进去（同一帧内改回，不会闪）
+        navBox.setVisibility(View.INVISIBLE);
+        // 粒子层不参与抓取：一是抓一次就要多画一遍粒子，滚动里会把它的动画帧饿死；
+        // 二是粒子本身是虚的，模糊后看不出来差别。
+        boolean pvis = particleLayer != null && particleLayer.getVisibility() == View.VISIBLE;
+        if (pvis) particleLayer.setVisibility(View.INVISIBLE);
         try {
             pageHost.draw(cv);
         } catch (Throwable ignored) {
         } finally {
             navBox.setVisibility(View.VISIBLE);
+            if (pvis) particleLayer.setVisibility(View.VISIBLE);
         }
-        if (navFrost != null) navFrost.setImageBitmap(bmp);
+        final int gen = ++frostGen;
+        blurExec.execute(new Runnable() {
+            @Override public void run() {
+                Ui.blur(cap, 5, 1.35f);
+                if (navBox == null) return;
+                navBox.post(new Runnable() {
+                    @Override public void run() {
+                        if (gen == frostGen && navFrost != null) navFrost.setImageBitmap(cap);
+                    }
+                });
+            }
+        });
     }
 
     private void scheduleFrost() {
         if (navBox == null || navFrost == null) return;
         long now = android.os.SystemClock.uptimeMillis();
-        long wait = 33L - (now - frostAt);
+        long wait = 40L - (now - frostAt);
         navBox.removeCallbacks(frostTask);
         if (wait <= 0L) {
             frostAt = now;

@@ -98,9 +98,10 @@ public class ThemeToggleView extends View {
         };
         this.darkMode = Ui.dark;
         this.showSun = this.darkMode;
-        this.fillColor = this.darkMode ? -14474455 : -1;
-        this.strokeColor = this.darkMode ? 872415231 : 335544320;
-        this.iconColor = this.darkMode ? -11654 : -10592654;
+        // 和新 UI 同一套材质：半透明玻璃圆 + 亮棱 + 主色图标
+        this.fillColor = this.darkMode ? 0x8C141A26 : 0xC2FFFFFF;
+        this.strokeColor = this.darkMode ? 0x33FFFFFF : 0xE6FFFFFF;
+        this.iconColor = this.darkMode ? Ui.lighten(Ui.ACCENT, 0.35f) : Ui.ACCENT_DEEP;
         setClickable(true);
         setFocusable(true);
         setLongClickable(false);
@@ -559,6 +560,15 @@ public class ThemeToggleView extends View {
         this.bgPaint.setStyle(Paint.Style.FILL);
         this.bgPaint.setColor(this.fillColor);
         canvas.drawCircle(f, f2, this.outerR, this.bgPaint);
+        // 内部左上柔光：和卡片/按钮同一种打光
+        if (this.outerR > 0) {
+            this.bgPaint.setShader(new android.graphics.RadialGradient(
+                    f - this.outerR * 0.35f, f2 - this.outerR * 0.40f, this.outerR * 1.25f,
+                    this.darkMode ? 0x2EFFFFFF : 0x73FFFFFF, 0x00FFFFFF,
+                    android.graphics.Shader.TileMode.CLAMP));
+            canvas.drawCircle(f, f2, this.outerR, this.bgPaint);
+            this.bgPaint.setShader(null);
+        }
         this.bgPaint.setStyle(Paint.Style.STROKE);
         this.bgPaint.setColor(this.strokeColor);
         this.bgPaint.setStrokeWidth(this.strokeW);
