@@ -171,11 +171,14 @@ public class AppKeysActivity extends ZoomActivity {
 
     private View bottomBar() {
         android.widget.FrameLayout box = new android.widget.FrameLayout(this);
-        box.setBackgroundColor(Color.TRANSPARENT);
+        // 常驻底栏：按钮不再随滚动冒出／消失，也不让列表从半透明按钮底下透出来
+        android.graphics.drawable.GradientDrawable fade = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Ui.BG & 0x00FFFFFF, (Ui.BG & 0x00FFFFFF) | 0xB4000000, Ui.BG});
+        box.setBackground(fade);
         TextView add = Ui.button(this, "＋ 添加键位", true, 52);
         add.setTextColor(Ui.ACCENT_DEEP);
         add.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 26)));
-        Ui.caustic(add, Ui.dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Zoom.startForResult(AppKeysActivity.this, v, new Intent(AppKeysActivity.this, EditActivity.class)
@@ -188,7 +191,6 @@ public class AppKeysActivity extends ZoomActivity {
         android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
                 w, Ui.dp(this, 54), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
         lp.bottomMargin = Ui.dp(this, 16);
-        add.setElevation(Ui.dp(this, 8));
         box.addView(add, lp);
         box.setPadding(0, 0, 0, Ui.dp(this, 6));
         return box;

@@ -358,12 +358,10 @@ public class ParticleActivity extends ZoomActivity {
 
     private TextView segChip(final String text, boolean on) {
         final boolean isDarkChip = "暗色".equals(text);
-        TextView t = Ui.text(this, text, 12, on ? (Ui.dark ? 0xFFFFFFFF : 0xFFFFFFFF) : Ui.FAINT, true);
+        TextView t = Ui.text(this, text, 12, on ? Ui.onGlass(Ui.ACCENT) : Ui.FAINT, true);
         t.setGravity(Gravity.CENTER);
         t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 28)));
-        if (on) {
-            t.setBackground(Ui.round(Ui.dark ? 0xFF3A3A46 : Ui.ACCENT, 8, this, 0, 0));
-        }
+        if (on) t.setBackground(Ui.accentGlassBg(this, 8));
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (Ui.dark == isDarkChip) return;   // 已经在那个模式：不用动
