@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
      */
     private int pendingRestoreY = -1;
     private int pendingRestoreTab = -1;
+    private boolean rebuilding;      // render() 重建内容期间滚动会被系统夹到 0，那不是用户行为
     private int lastOrientation = Configuration.ORIENTATION_UNDEFINED;
     private int lastDensityDpi = -1;
     private float lastFontScale = -1f;
@@ -467,11 +468,7 @@ public class MainActivity extends Activity {
         devTick.removeCallbacks(devTickRun);
         // 被系统配对框之类顶到后台时，先把当前滚动位置存下来，回来重建要还原
         int stopIdx = Math.max(0, Math.min(2, tab));
-        int stopY = pageScroll == null ? 0 : pageScroll.getScrollY();
-        if (stopY == 0 && pendingRestoreTab == stopIdx && pendingRestoreY > 0) {
-            stopY = pendingRestoreY;
-        }
-        heldScroll[stopIdx] = stopY;
+        heldScroll[stopIdx] = pageScroll == null ? 0 : pageScroll.getScrollY();
         Life.onStop(this);
     }
 
@@ -608,6 +605,12 @@ public class MainActivity extends Activity {
             @Override public boolean onTouch(View v, android.view.MotionEvent e) {
                 if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) dropPendingScroll();
                 return false;                    // 不拦截，正常滚动
+            }
+        });
+        // 手指从卡片上开始拖时上面那个 DOWN 收不到，补一层：只要用户自己滚过，目标就作废
+        sc.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+            @Override public void onScrollChange(View v, int x, int y, int ox, int oy) {
+                if (y != oy) dropPendingScroll();
             }
         });
         sc.setFillViewport(true);
@@ -916,10 +919,12 @@ public class MainActivity extends Activity {
             pendingRestoreTab = -1;
         }
         final int keepY = kept;
+        rebuilding = true;
         content.removeAllViews();
         if (tab == 0) pageKeys();
         else if (tab == 1) pageOverlay();
         else pageSettings();
+        rebuilding = false;
         updateNav();
         Ui.noScrollbars(content);
         lastOv = OverlayService.I != null && Cfg.overlayOn(this);
@@ -969,12 +974,14 @@ public class MainActivity extends Activity {
                 if (h - viewport >= y) {
                     ns.scrollTo(0, y);
                     Diag.add("scroll back y=" + y + " h=" + h);
+                    dropPendingScroll();          // 已归位：目标只用一次
                     return;
                 }
                 if (SystemClock.uptimeMillis() < deadline) {
                     ns.postDelayed(task[0], 16);
                 } else {
                     ns.scrollTo(0, Math.max(0, Math.min(y, Math.max(0, h - viewport))));
+                    dropPendingScroll();
                 }
             }
         };
