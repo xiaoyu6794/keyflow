@@ -264,7 +264,7 @@ public class ParticleActivity extends ZoomActivity {
         cHead.addView(Ui.text(this, "粒子颜色", 13.5f, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
         final TextView pill = Ui.pill(this, follow ? "跟随主题色 · 已开" : "跟随主题色",
-                follow ? 0xFFFFFFFF : Ui.SUB,
+                follow ? Ui.onGlass(Ui.ACCENT) : Ui.SUB,
                 follow ? Ui.ACCENT : (Ui.dark ? 0xFF26262E : 0xFFF1EFF9));
         pill.setTextSize(11);
         pill.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
@@ -440,9 +440,9 @@ public class ParticleActivity extends ZoomActivity {
         if (followPill == null) return;
         boolean follow = ParticleView.color(this, editDark) == 0;
         followPill.setText(follow ? "跟随主题色 · 已开" : "跟随主题色");
-        followPill.setTextColor(follow ? 0xFFFFFFFF : Ui.SUB);
+        followPill.setTextColor(follow ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
         followPill.setBackground(follow
-                ? Ui.accentGrad(this, 9)
+                ? Ui.accentGlassBg(this, 9)
                 : Ui.round(Ui.dark ? 0xFF26262E : 0xFFF1EFF9, 9, this, 0, 0));
     }
 

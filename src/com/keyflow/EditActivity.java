@@ -386,8 +386,8 @@ public class EditActivity extends ZoomActivity {
         }
         for (int i = 0; i < 4; i++) {
             boolean on = dir == i + 1;
-            dirChips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
-            dirChips[i].setBackground(on ? Ui.accentGrad(this, 10) : Ui.round(Ui.LAV, 10, this, 0, 0));
+            dirChips[i].setTextColor(on ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+            dirChips[i].setBackground(on ? Ui.accentGlassBg(this, 10) : Ui.round(Ui.LAV, 10, this, 0, 0));
         }
     }
 
@@ -395,10 +395,10 @@ public class EditActivity extends ZoomActivity {
         LinearLayout card = Ui.card(this);
         LinearLayout vhead = Ui.row(this);
         vhead.addView(Ui.text(this, "视野滑动", 17, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        viewModeBar = Ui.text(this, "", 12.5f, Color.WHITE, true);
+        viewModeBar = Ui.text(this, "", 12.5f, Ui.onGlass(Ui.ACCENT), true);
         viewModeBar.setGravity(Gravity.CENTER);
         viewModeBar.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
-        viewModeBar.setBackground(Ui.ripple(this, Ui.accentGrad(this, 10)));
+        viewModeBar.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 10)));
         viewModeBar.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 item.vinput = item.vinput == 1 ? 0 : 1;
@@ -930,9 +930,9 @@ public class EditActivity extends ZoomActivity {
         posText.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(posText);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView go = Ui.text(this, drag ? "定位起点" : "去定位", 12.5f, Color.WHITE, true);
+        TextView go = Ui.text(this, drag ? "定位起点" : "去定位", 12.5f, Ui.onGlass(Ui.ACCENT), true);
         go.setGravity(Gravity.CENTER);
-        go.setBackground(Ui.ripple(this, Ui.accentGrad(this, 11)));
+        go.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 11)));
         go.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
         row.addView(go);
         card.addView(row);
@@ -995,7 +995,7 @@ public class EditActivity extends ZoomActivity {
         bar.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), Ui.dp(this, 16));
         TextView save = Ui.button(this, "保存", true, 54);
         save.setTextColor(Ui.ACCENT_DEEP);
-        save.setBackground(Ui.ripple(this, Ui.primaryBg(this, 27)));
+        save.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 27)));
         Ui.caustic(save, Ui.dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
         save.setElevation(Ui.dp(this, 8));
         save.setOnClickListener(new View.OnClickListener() {
@@ -1094,8 +1094,8 @@ public class EditActivity extends ZoomActivity {
         }
         for (int i = 0; i < comboChips.length; i++) {
             boolean sel = i == item.combo;
-            comboChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
-            comboChips[i].setBackground(sel ? Ui.accentGrad(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
+            comboChips[i].setTextColor(sel ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+            comboChips[i].setBackground(sel ? Ui.accentGlassBg(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
         }
     }
 
@@ -1104,8 +1104,8 @@ public class EditActivity extends ZoomActivity {
         if (dir > 0) mode = MapItem.MODE_HOLD;
         for (int i = 0; i < chips.length; i++) {
             boolean on = i == mode;
-            chips[i].setTextColor(on ? Color.WHITE : Ui.SUB);
-            chips[i].setBackground(on ? Ui.accentGrad(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
+            chips[i].setTextColor(on ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+            chips[i].setBackground(on ? Ui.accentGlassBg(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
         }
         TextView desc = findViewById(android.R.id.text1);
         if (desc != null) {
@@ -1475,9 +1475,9 @@ public class EditActivity extends ZoomActivity {
             cancel.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { dismiss(); }
             });
-            ok = Ui.text(a, "确定", 14, Color.WHITE, true);
+            ok = Ui.text(a, "确定", 14, Ui.onGlass(Ui.ACCENT), true);
             ok.setGravity(Gravity.CENTER);
-            ok.setBackground(Ui.accentGrad(a, 13));
+            ok.setBackground(Ui.accentGlassBg(a, 13));
             ok.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { submit(); }
             });
@@ -1545,8 +1545,8 @@ public class EditActivity extends ZoomActivity {
             if (arrowView != null) arrowView.setVisibility(multi ? View.VISIBLE : View.GONE);
             for (int i = 0; i < comboChips.length; i++) {
                 boolean sel = multi && i == combo;
-                comboChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
-                comboChips[i].setBackground(sel ? Ui.accentGrad(getContext(), 12)
+                comboChips[i].setTextColor(sel ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+                comboChips[i].setBackground(sel ? Ui.accentGlassBg(getContext(), 12)
                         : Ui.round(Ui.LAV, 12, getContext(), 0, 0));
             }
             if (trigBox != null) trigBox.setVisibility(trigHold > 0 ? View.VISIBLE : View.GONE);
@@ -1558,8 +1558,8 @@ public class EditActivity extends ZoomActivity {
             for (int i = 0; i < modeChips.length; i++) {
                 if (modeChips[i] == null) continue;
                 boolean sel = (i == 0) == (trigHold == 0);
-                modeChips[i].setTextColor(sel ? Color.WHITE : Ui.SUB);
-                modeChips[i].setBackground(sel ? Ui.accentGrad(getContext(), 12)
+                modeChips[i].setTextColor(sel ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+                modeChips[i].setBackground(sel ? Ui.accentGlassBg(getContext(), 12)
                         : Ui.round(Ui.LAV, 12, getContext(), 0, 0));
             }
             ok.setAlpha(rec.isEmpty() ? 0.4f : 1f);

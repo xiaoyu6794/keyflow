@@ -109,14 +109,14 @@ content.addView(intro);
         a.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Cfg.setInt(StuckActivity.this, "hold_style", 0);
-                a.setTextColor(Color.WHITE); a.setBackground(Ui.accentGrad(StuckActivity.this, 12));
+                a.setTextColor(Ui.onGlass(Ui.ACCENT)); a.setBackground(Ui.accentGlassBg(StuckActivity.this, 12));
                 b.setTextColor(Ui.SUB); b.setBackground(Ui.round(Ui.LAV, 12, StuckActivity.this, 0, 0));
             }
         });
         b.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Cfg.setInt(StuckActivity.this, "hold_style", 1);
-                b.setTextColor(Color.WHITE); b.setBackground(Ui.accentGrad(StuckActivity.this, 12));
+                b.setTextColor(Ui.onGlass(Ui.ACCENT)); b.setBackground(Ui.accentGlassBg(StuckActivity.this, 12));
                 a.setTextColor(Ui.SUB); a.setBackground(Ui.round(Ui.LAV, 12, StuckActivity.this, 0, 0));
             }
         });
@@ -132,9 +132,9 @@ content.addView(intro);
     }
 
     private TextView styleChip(String s, boolean on) {
-        TextView t = Ui.text(this, s, 12.5f, on ? Color.WHITE : Ui.SUB, true);
+        TextView t = Ui.text(this, s, 12.5f, on ? Ui.onGlass(Ui.ACCENT) : Ui.SUB, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(on ? Ui.accentGrad(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
+        t.setBackground(on ? Ui.accentGlassBg(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
         return t;
     }
 

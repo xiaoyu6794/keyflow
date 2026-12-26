@@ -131,7 +131,7 @@ public final class Ui {
         ACCENT = accent == 0
                 ? (dark ? 0xFF7CB2FF : 0xFF3898FF)
                 : (dark ? lighten(accent, 0.25f) : accent);
-        ACCENT_DEEP = dark ? lighten(ACCENT, 0.35f) : blend(ACCENT, 0xFF06121F, 0.45f);
+        ACCENT_DEEP = dark ? lighten(ACCENT, 0.35f) : blend(ACCENT, 0xFF06121F, 0.58f);
         if (dark) {                             // 暗夜 Obsidian Mica
             BG = 0xFF0A0D12;
             CARD = 0xFF101720;
@@ -487,6 +487,26 @@ public final class Ui {
     }
 
     /**
+     * 主色玻璃块：和卡片同一块玻璃，只是内部透一层主色柔光。
+     * 所有「主题色按钮/徽标」都用它，和卡片一个材质，不再有实色块。
+     */
+    public static Drawable accentGlassBg(Context c, float radiusDp) {
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(0.28f, 0.20f);
+        glow.setGradientRadius(dp(c, 220));
+        glow.setColors(new int[]{(ACCENT & 0x00FFFFFF) | 0x42000000, 0x00FFFFFF});
+        glow.setCornerRadius(dp(c, radiusDp));
+        return new android.graphics.drawable.LayerDrawable(
+                new Drawable[]{glass(c, radiusDp), glow});
+    }
+
+    /** 把任意强调色压深一档，做玻璃块上的文字色（白字压在浅玻璃上根本看不清）。 */
+    public static int onGlass(int color) {
+        return dark ? lighten(color, 0.40f) : blend(color, 0xFF05101C, 0.42f);
+    }
+
+    /**
      * 主色按钮底：主色渐变 + 内部左上柔光（就是「全部就绪」那张卡透光的做法，
      * 换成主色而已）。实色块看着廉价，问题就在于没有方向、没有内部光。
      */
@@ -511,8 +531,10 @@ public final class Ui {
     }
 
     public static GradientDrawable softGrad(Context c, float radiusDp) {
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0xFF232B38, 0xFF161C26} : new int[]{0xF2FFFFFF, 0xB3EDF4FE});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{0x17FFFFFF, 0x9E141A26, 0x0DFFFFFF}
+                     : new int[]{0xAFFFFFFF, 0x52F0F8FF, 0x8FFFFFFF});
+        g.setStroke(Math.max(1, dp(c, 1.4f)), dark ? 0x2EFFFFFF : 0xF0FFFFFF);
         g.setCornerRadius(dp(c, radiusDp));
         return g;
     }
@@ -522,7 +544,7 @@ public final class Ui {
         t.setGravity(Gravity.CENTER);
         if (primary) {
             t.setTextColor(ACCENT_DEEP);
-            t.setBackground(ripple(c, primaryBg(c, 16)));
+            t.setBackground(ripple(c, accentGlassBg(c, 16)));
             caustic(t, dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
         } else {
             t.setBackground(halo(c, ripple(c, softGrad(c, 15)), 15, 1.5f));
@@ -606,17 +628,18 @@ public final class Ui {
     }
 
     public static TextView keyBadge(Context c, String s, int color, int sizeDp, float sp) {
-        TextView t = text(c, s, sp, Color.WHITE, true);
+        TextView t = text(c, s, sp, onGlass(color), true);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
-        // 暗色下把色块整体压深（保留色相），否则这些高饱和方块在深底上会刺眼
-        int base = dark ? blend(color, 0xFF14141A, 0.55f) : color;
-        int top = dark ? lighten(base, 0.10f) : lighten(color, 0.30f);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{top, base});
-        g.setCornerRadius(dp(c, sizeDp * 0.3f));
-        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x2EFFFFFF : 0x77FFFFFF);
-        t.setBackground(g);
+        // 和卡片一块玻璃，内部透这个键位自己的色（不同模式不同色，色相保留）
+        GradientDrawable glow = new GradientDrawable();
+        glow.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glow.setGradientCenter(0.28f, 0.20f);
+        glow.setGradientRadius(dp(c, sizeDp * 3f));
+        glow.setColors(new int[]{(color & 0x00FFFFFF) | 0x4D000000, 0x00FFFFFF});
+        glow.setCornerRadius(dp(c, sizeDp * 0.3f));
+        t.setBackground(new android.graphics.drawable.LayerDrawable(
+                new Drawable[]{glass(c, sizeDp * 0.3f), glow}));
         t.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
         return t;
     }

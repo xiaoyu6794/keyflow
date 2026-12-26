@@ -24,7 +24,7 @@ import android.view.ViewGroup;
 public class ParticleView extends View {
 
     public static final int DEF_DENSITY_DARK = 100;
-    public static final int DEF_DENSITY_LIGHT = 38;
+    public static final int DEF_DENSITY_LIGHT = 100;
 
     private static final int NMAX = 72;
 
@@ -83,7 +83,7 @@ public class ParticleView extends View {
     }
 
     public static int color(Context c, boolean dark) {
-        return Cfg.sp(c).getInt(key("particle_color", dark), 0);
+        return Cfg.sp(c).getInt(key("particle_color", dark), dark ? 0 : 0xFF1067FF);
     }
 
     public static void setColor(Context c, boolean dark, int color) {
@@ -101,7 +101,7 @@ public class ParticleView extends View {
     }
 
     public static int sizeScale(Context c, boolean dark) {
-        int def = dark ? 161 : 100;
+        int def = dark ? 161 : 190;
         int v = Cfg.sp(c).getInt(key("particle_size", dark), def);
         return Math.max(40, Math.min(200, v));
     }
@@ -140,10 +140,10 @@ public class ParticleView extends View {
 
     /** 只恢复当前模式的默认值（不动另一套、不动总开关）。 */
     public static void resetMode(Context c, boolean dark) {
-        Cfg.setInt(c, key("particle_color", dark), 0);
+        Cfg.setInt(c, key("particle_color", dark), dark ? 0 : 0xFF1067FF);
         Cfg.setInt(c, key("particle_density", dark), dark ? DEF_DENSITY_DARK : DEF_DENSITY_LIGHT);
-        Cfg.setInt(c, key("particle_size", dark), dark ? 161 : 100);
-        Cfg.setInt(c, key("particle_speed", dark), 100);
+        Cfg.setInt(c, key("particle_size", dark), dark ? 161 : 190);
+        Cfg.setInt(c, key("particle_speed", dark), dark ? 100 : 147);
     }
 
     private static int withAlpha(int color, int alpha) {

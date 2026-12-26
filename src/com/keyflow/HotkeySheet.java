@@ -267,8 +267,8 @@ public final class HotkeySheet {
     }
 
     private static void styleChip(Context c, TextView chip, boolean on) {
-        chip.setTextColor(on ? Color.WHITE : (Ui.dark ? 0xFFB9B9C9 : 0xFF55555F));
-        chip.setBackground(on ? Ui.accentGrad(c, 12)
+        chip.setTextColor(on ? Ui.onGlass(Ui.ACCENT) : (Ui.dark ? 0xFFB9B9C9 : 0xFF55555F));
+        chip.setBackground(on ? Ui.accentGlassBg(c, 12)
                 : Ui.round(Ui.dark ? 0xFF2C2C34 : 0xFFF0EEFA, 12, c, 0, 0));
     }
 }

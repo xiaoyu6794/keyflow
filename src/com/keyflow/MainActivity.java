@@ -268,8 +268,7 @@ public class MainActivity extends Activity {
         Ui.applyTheme(this);
         applySystemBars(true);
         if (pageHost != null) pageHost.setBackground(Ui.bg(this));
-        if (navTint != null) navTint.setBackground(Ui.glass(this, 24));
-        refreshNavFrost();
+        navGlass();
         if (navThumb != null) navThumb.setBackground(Ui.glassThumb(this, 20));
         if (navScrim != null) navScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -578,23 +577,15 @@ public class MainActivity extends Activity {
     private NavBar navBox;
     private View navThumb;
     private View navScrim;
-    private boolean frostRetried = false;
-    private ImageView navFrost;
-    private int frostGen = 0;
-    private final java.util.concurrent.ExecutorService blurExec =
-            java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
-                @Override public Thread newThread(Runnable r) {
-                    Thread t = new Thread(r, "nav-frost");
-                    t.setDaemon(true);
-                    t.setPriority(Thread.NORM_PRIORITY + 1);
-                    return t;
-                }
-            });
-    private View navTint;
-    private long frostAt = 0L;
-    private final Runnable frostTask = new Runnable() {
-        @Override public void run() { frostAt = android.os.SystemClock.uptimeMillis(); refreshNavFrost(); }
-    };
+    /** 纯 XML 仿毛玻璃胶囊底（res/drawable/nav_glass_*.xml），不再抓屏做实时模糊。 */
+    private void navGlass() {
+        if (navBox == null) return;
+        // 工程没有 R（aapt2 只链接、不生成 R.java），按资源名取 id
+        int id = getResources().getIdentifier(
+                Ui.dark ? "nav_glass_dark" : "nav_glass_light", "drawable", getPackageName());
+        if (id == 0) { navBox.setBackground(Ui.glass(this, 24)); return; }
+        navBox.setBackgroundResource(id);
+    }
     private int navItemW = 0;
     private float navP = 0f;          // 滑块的连续位置，0..2
     private boolean navDragging = false;
@@ -624,13 +615,6 @@ public class MainActivity extends Activity {
         // 滚到顶/底继续拉时，系统的边缘回弹光晕会在状态栏那块画一条实色，
         // 看起来就是「透明状态栏又变不透明了」；直接关掉回弹效果。
         sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        if (android.os.Build.VERSION.SDK_INT >= 23) {
-            sc.setOnScrollChangeListener(new View.OnScrollChangeListener() {
-                @Override public void onScrollChange(View v, int x, int y, int ox, int oy) {
-                    scheduleFrost();
-                }
-            });
-        }
         content = Ui.col(this);
         int pad = Ui.sidePad(this);
         content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, Ui.dp(this, 278));
@@ -642,19 +626,8 @@ public class MainActivity extends Activity {
         navBox = bar;
         bar.setClipChildren(false);      // 滑块按下会放大，超出部分要能画出来
         bar.setClipToPadding(false);
-        bar.setBackground(Ui.round(0x01000000, 24, this, 0, 0));   // 只为拿到圆角轮廓
-        bar.setClipToOutline(true);                                // 磨砂层跟着胶囊圆角裁
         bar.setElevation(Ui.dp(this, 10));
-        navFrost = new ImageView(this);
-        navFrost.setScaleType(ImageView.ScaleType.FIT_XY);
-        navFrost.setClickable(false);
-        navFrost.setFocusable(false);
-        bar.addView(navFrost, new FrameLayout.LayoutParams(-1, -1));
-        navTint = new View(this);
-        navTint.setClickable(false);
-        navTint.setBackground(Ui.glass(this, 24));
-        bar.addView(navTint, new FrameLayout.LayoutParams(-1, -1));
-        bar.post(new Runnable() { @Override public void run() { refreshNavFrost(); } });
+        navGlass();
         // 导航条宽度是算出来的（不依赖布局），滑块的宽度/位置建的时候就能摆准，
         // 这样整页重建后第一帧就是最终形状，不会出现「先窄再撑开」的变形。
         int screenW0 = getResources().getDisplayMetrics().widthPixels;
@@ -845,71 +818,6 @@ public class MainActivity extends Activity {
      * （等于一次低成本高斯模糊），垫在玻璃色层下面。
      * 内容从胶囊底下滚过时，就不再是「蓝按钮和胶囊糊在一起」而是被磨成一片柔和色块。
      */
-    private void refreshNavFrost() {
-        if (navBox == null || pageHost == null || navFrost == null) return;
-        int w = navBox.getWidth(), h = navBox.getHeight();
-        if (w <= 0 || h <= 0) {                 // 还没量出来：等下一帧再来
-            if (!frostRetried) {
-                frostRetried = true;
-                navBox.postDelayed(frostTask, 90);
-            }
-            return;
-        }
-        frostRetried = false;
-        // 抓 1/3 画面（QmBlurView 的 downsample 思路），模糊在后台线程做，主线程只负责 draw
-        final int f = 3;
-        int bw = Math.max(4, w / f), bh = Math.max(4, h / f);
-        final android.graphics.Bitmap cap;
-        try {
-            cap = android.graphics.Bitmap.createBitmap(bw, bh,
-                    android.graphics.Bitmap.Config.ARGB_8888);
-        } catch (Throwable t) { return; }
-        android.graphics.Canvas cv = new android.graphics.Canvas(cap);
-        int[] n = new int[2], r = new int[2];
-        navBox.getLocationInWindow(n);
-        pageHost.getLocationInWindow(r);
-        float sc = bw / (float) w;
-        cv.scale(sc, sc);
-        cv.translate(r[0] - n[0], r[1] - n[1]);
-        navBox.setVisibility(View.INVISIBLE);
-        // 粒子层不参与抓取：一是抓一次就要多画一遍粒子，滚动里会把它的动画帧饿死；
-        // 二是粒子本身是虚的，模糊后看不出来差别。
-        boolean pvis = particleLayer != null && particleLayer.getVisibility() == View.VISIBLE;
-        if (pvis) particleLayer.setVisibility(View.INVISIBLE);
-        try {
-            pageHost.draw(cv);
-        } catch (Throwable ignored) {
-        } finally {
-            navBox.setVisibility(View.VISIBLE);
-            if (pvis) particleLayer.setVisibility(View.VISIBLE);
-        }
-        final int gen = ++frostGen;
-        blurExec.execute(new Runnable() {
-            @Override public void run() {
-                Ui.blur(cap, 5, 1.35f);
-                if (navBox == null) return;
-                navBox.post(new Runnable() {
-                    @Override public void run() {
-                        if (gen == frostGen && navFrost != null) navFrost.setImageBitmap(cap);
-                    }
-                });
-            }
-        });
-    }
-
-    private void scheduleFrost() {
-        if (navBox == null || navFrost == null) return;
-        long now = android.os.SystemClock.uptimeMillis();
-        long wait = 40L - (now - frostAt);
-        navBox.removeCallbacks(frostTask);
-        if (wait <= 0L) {
-            frostAt = now;
-            refreshNavFrost();
-        } else {
-            navBox.postDelayed(frostTask, wait);
-        }
-    }
-
     /** 把滑块摆到当前页签；animate=false 用于重建/首次布局，直接归位不滑动。 */
     private void placeThumb(boolean animate) {
         if (nav == null || navThumb == null) return;
@@ -1284,9 +1192,9 @@ public class MainActivity extends Activity {
 
     private View appIcon(String pkg) {
         if (pkg.length() == 0) {
-            TextView tv = Ui.text(this, "全", 17, Color.WHITE, true);
+            TextView tv = Ui.text(this, "全", 17, Ui.onGlass(Ui.ACCENT), true);
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.accentGrad(this, 12));
+            tv.setBackground(Ui.accentGlassBg(this, 12));
             return tv;
         }
         try {
@@ -1296,9 +1204,9 @@ public class MainActivity extends Activity {
             return iv;
         } catch (Throwable t) {
             String s = appLabel(pkg);
-            TextView tv = Ui.text(this, s.length() > 0 ? s.substring(0, 1) : "?", 17, Color.WHITE, true);
+            TextView tv = Ui.text(this, s.length() > 0 ? s.substring(0, 1) : "?", 17, Ui.onGlass(Ui.ACCENT), true);
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.accentGrad(this, 12));
+            tv.setBackground(Ui.accentGlassBg(this, 12));
             return tv;
         }
     }
@@ -2793,8 +2701,8 @@ public class MainActivity extends Activity {
         caNone.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Cfg.setInt(MainActivity.this, "card_anim", 0);
-                caNone.setTextColor(Color.WHITE);
-                caNone.setBackground(Ui.accentGrad(MainActivity.this, 10));
+                caNone.setTextColor(Ui.onGlass(Ui.ACCENT));
+                caNone.setBackground(Ui.accentGlassBg(MainActivity.this, 10));
                 caQ.setTextColor(Ui.SUB);
                 caQ.setBackground(Ui.round(Ui.LAV, 10, MainActivity.this, 0, 0));
             }
@@ -2802,8 +2710,8 @@ public class MainActivity extends Activity {
         caQ.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Cfg.setInt(MainActivity.this, "card_anim", 1);
-                caQ.setTextColor(Color.WHITE);
-                caQ.setBackground(Ui.accentGrad(MainActivity.this, 10));
+                caQ.setTextColor(Ui.onGlass(Ui.ACCENT));
+                caQ.setBackground(Ui.accentGlassBg(MainActivity.this, 10));
                 caNone.setTextColor(Ui.SUB);
                 caNone.setBackground(Ui.round(Ui.LAV, 10, MainActivity.this, 0, 0));
             }
@@ -3400,16 +3308,16 @@ content.addView(look);
     }
 
     private TextView cardAnimChip(String s, boolean on) {
-        TextView t = Ui.text(this, s, 12.5f, on ? Color.WHITE : Ui.SUB, true);
+        TextView t = Ui.text(this, s, 12.5f, on ? Ui.onGlass(Ui.ACCENT) : Ui.SUB, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(on ? Ui.accentGrad(this, 10) : Ui.round(Ui.LAV, 10, this, 0, 0));
+        t.setBackground(on ? Ui.accentGlassBg(this, 10) : Ui.round(Ui.LAV, 10, this, 0, 0));
         return t;
     }
 
     private TextView styleChip(String s, boolean on) {
-        TextView t = Ui.text(this, s, 12.5f, on ? Color.WHITE : Ui.SUB, true);
+        TextView t = Ui.text(this, s, 12.5f, on ? Ui.onGlass(Ui.ACCENT) : Ui.SUB, true);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(on ? Ui.accentGrad(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
+        t.setBackground(on ? Ui.accentGlassBg(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
         return t;
     }
 

@@ -174,7 +174,7 @@ public class AppKeysActivity extends ZoomActivity {
         box.setBackgroundColor(Color.TRANSPARENT);
         TextView add = Ui.button(this, "＋ 添加键位", true, 52);
         add.setTextColor(Ui.ACCENT_DEEP);
-        add.setBackground(Ui.ripple(this, Ui.primaryBg(this, 26)));
+        add.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 26)));
         Ui.caustic(add, Ui.dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -267,9 +267,9 @@ public class AppKeysActivity extends ZoomActivity {
 
     private View appIcon() {
         if (pkg.length() == 0) {
-            TextView tv = Ui.text(this, "全", 17, Color.WHITE, true);
+            TextView tv = Ui.text(this, "全", 17, Ui.onGlass(Ui.ACCENT), true);
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.accentGrad(this, 12));
+            tv.setBackground(Ui.accentGlassBg(this, 12));
             return tv;
         }
         try {
@@ -279,9 +279,9 @@ public class AppKeysActivity extends ZoomActivity {
             return iv;
         } catch (Throwable t) {
             String s = label();
-            TextView tv = Ui.text(this, s.length() > 0 ? s.substring(0, 1) : "?", 17, Color.WHITE, true);
+            TextView tv = Ui.text(this, s.length() > 0 ? s.substring(0, 1) : "?", 17, Ui.onGlass(Ui.ACCENT), true);
             tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.accentGrad(this, 12));
+            tv.setBackground(Ui.accentGlassBg(this, 12));
             return tv;
         }
     }
@@ -334,9 +334,9 @@ public class AppKeysActivity extends ZoomActivity {
         final String act = Cfg.activeLayout(this, pkg);
         for (final String name : Cfg.layouts(this, pkg)) {
             boolean on = name.equals(act);
-            TextView chip = Ui.pill(this, name, on ? Color.WHITE : (Ui.dark ? 0xFFB9B9C9 : 0xFF4B4B5A),
+            TextView chip = Ui.pill(this, name, on ? Ui.onGlass(Ui.ACCENT) : (Ui.dark ? 0xFFB9B9C9 : 0xFF4B4B5A),
                     on ? Ui.ACCENT : (Ui.dark ? 0xFF26262E : 0xFFF1EFF9));
-            if (on) chip.setBackground(Ui.accentGrad(this, 9));
+            if (on) chip.setBackground(Ui.accentGlassBg(this, 9));
             chip.setTextSize(12);
             chip.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);

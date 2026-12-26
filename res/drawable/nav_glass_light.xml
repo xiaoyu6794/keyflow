@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 纯 XML 仿毛玻璃胶囊：底层雾白压住穿过来的内容，上层斜向冷白玻璃 + 亮棱 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp"/>
+            <solid android:color="#A6F2F7FF"/>
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp"/>
+            <gradient
+                android:type="linear"
+                android:angle="315"
+                android:startColor="#8CFFFFFF"
+                android:centerColor="#2EF0F8FF"
+                android:endColor="#76FFFFFF"/>
+            <stroke android:width="1.4dp" android:color="#F0FFFFFF"/>
+        </shape>
+    </item>
+</layer-list>

@@ -99,8 +99,9 @@ public class ThemeToggleView extends View {
         this.darkMode = Ui.dark;
         this.showSun = this.darkMode;
         // 和新 UI 同一套材质：半透明玻璃圆 + 亮棱 + 主色图标
-        this.fillColor = this.darkMode ? 0x8C141A26 : 0xC2FFFFFF;
-        this.strokeColor = this.darkMode ? 0x33FFFFFF : 0xE6FFFFFF;
+        // 和普通卡片同一块玻璃（原来 0xC2 太实，看着像个白瓷圆盘）
+        this.fillColor = this.darkMode ? 0x8A141A26 : 0x5CF0F8FF;
+        this.strokeColor = this.darkMode ? 0x2EFFFFFF : 0xF0FFFFFF;
         this.iconColor = this.darkMode ? Ui.lighten(Ui.ACCENT, 0.35f) : Ui.ACCENT_DEEP;
         setClickable(true);
         setFocusable(true);
@@ -558,13 +559,19 @@ public class ThemeToggleView extends View {
         float f = width / 2.0f;
         float f2 = height / 2.0f;
         this.bgPaint.setStyle(Paint.Style.FILL);
-        this.bgPaint.setColor(this.fillColor);
+        // 斜向渐变（左上更亮、右下更透），跟卡片/胶囊一个走向，才是"透明卡片"的观感
+        this.bgPaint.setShader(new android.graphics.LinearGradient(
+                f - this.outerR, f2 - this.outerR, f + this.outerR, f2 + this.outerR,
+                this.darkMode
+                        ? new int[]{0x2EFFFFFF, 0x8A141A26, 0x0DFFFFFF}
+                        : new int[]{0x9CFFFFFF, 0x33F0F8FF, 0x7AFFFFFF},
+                null, android.graphics.Shader.TileMode.CLAMP));
         canvas.drawCircle(f, f2, this.outerR, this.bgPaint);
         // 内部左上柔光：和卡片/按钮同一种打光
         if (this.outerR > 0) {
             this.bgPaint.setShader(new android.graphics.RadialGradient(
                     f - this.outerR * 0.35f, f2 - this.outerR * 0.40f, this.outerR * 1.25f,
-                    this.darkMode ? 0x2EFFFFFF : 0x73FFFFFF, 0x00FFFFFF,
+                    this.darkMode ? 0x24FFFFFF : 0x5CFFFFFF, 0x00FFFFFF,
                     android.graphics.Shader.TileMode.CLAMP));
             canvas.drawCircle(f, f2, this.outerR, this.bgPaint);
             this.bgPaint.setShader(null);

@@ -195,9 +195,9 @@ public class AppPickerActivity extends ZoomActivity {
         bottom.addView(allBtn);
         View spacer = new View(this);
         bottom.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
-        final TextView ok = Ui.text(this, "", 14.5f, Color.WHITE, true);
+        final TextView ok = Ui.text(this, "", 14.5f, Ui.onGlass(Ui.ACCENT), true);
         ok.setGravity(Gravity.CENTER);
-        ok.setBackground(Ui.ripple(this, Ui.accentGrad(this, 14)));
+        ok.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 14)));
         ok.setPadding(Ui.dp(this, 22), Ui.dp(this, 12), Ui.dp(this, 22), Ui.dp(this, 12));
         ok.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
