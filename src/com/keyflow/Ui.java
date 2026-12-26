@@ -463,7 +463,8 @@ public final class Ui {
         on.setColor(dark ? 0xFF34D399 : 0xFF10B981);
         GradientDrawable off = new GradientDrawable();
         off.setCornerRadius(trackH / 2f);
-        off.setColor(dark ? 0xFF2A323D : 0xFFD9E2EE);
+        off.setColor(dark ? 0x47FFFFFF : 0x3D0F172A);
+        off.setStroke(Math.max(1, dp(c, 1)), dark ? 0x1FFFFFFF : 0x240F172A);
 
         android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
         track.addState(new int[]{android.R.attr.state_checked}, on);

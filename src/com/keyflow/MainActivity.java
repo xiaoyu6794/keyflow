@@ -268,7 +268,7 @@ public class MainActivity extends Activity {
         Ui.applyTheme(this);
         applySystemBars(true);
         if (pageHost != null) pageHost.setBackground(Ui.bg(this));
-        if (navBox != null) navBox.setBackground(Ui.glass(this, 24));
+        refreshNavFrost();
         if (navThumb != null) navThumb.setBackground(Ui.glassThumb(this, 20));
         if (navScrim != null) navScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
@@ -577,6 +577,10 @@ public class MainActivity extends Activity {
     private NavBar navBox;
     private View navThumb;
     private View navScrim;
+    private boolean frostRetried = false;
+    private final Runnable frostTask = new Runnable() {
+        @Override public void run() { refreshNavFrost(); }
+    };
     private int navItemW = 0;
     private float navP = 0f;          // 滑块的连续位置，0..2
     private boolean navDragging = false;
@@ -606,6 +610,13 @@ public class MainActivity extends Activity {
         // 滚到顶/底继续拉时，系统的边缘回弹光晕会在状态栏那块画一条实色，
         // 看起来就是「透明状态栏又变不透明了」；直接关掉回弹效果。
         sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            sc.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+                @Override public void onScrollChange(View v, int x, int y, int ox, int oy) {
+                    scheduleFrost();
+                }
+            });
+        }
         content = Ui.col(this);
         int pad = Ui.sidePad(this);
         content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, Ui.dp(this, 278));
@@ -619,6 +630,7 @@ public class MainActivity extends Activity {
         bar.setClipToPadding(false);
         bar.setBackground(Ui.glass(this, 24));
         bar.setElevation(Ui.dp(this, 10));
+        bar.post(new Runnable() { @Override public void run() { refreshNavFrost(); } });
         // 导航条宽度是算出来的（不依赖布局），滑块的宽度/位置建的时候就能摆准，
         // 这样整页重建后第一帧就是最终形状，不会出现「先窄再撑开」的变形。
         int screenW0 = getResources().getDisplayMetrics().widthPixels;
@@ -740,7 +752,17 @@ public class MainActivity extends Activity {
                     // 水滴被拖拽：沿运动方向拉长、横向压扁，拉得越远越明显
                     float frac = navItemW <= 0 ? 0f
                             : Math.min(1f, Math.abs(e.getX() - navDownX) / navItemW);
-                    navThumb.setScaleX(1.08f + 0.30f * frac);
+                    float want = 1.08f + 0.30f * frac;
+                    // 两头没有余量，拉长就会顶出胶囊：按到边界的距离压住最大拉伸
+                    int tw = navThumb.getWidth();
+                    int barW = navBox == null ? 0 : navBox.getWidth();
+                    if (tw > 0 && barW > 0) {
+                        float tx = navP * navItemW + Ui.dp(this, 6);
+                        float left = tx, right = barW - (tx + tw);
+                        float maxS = 1f + 2f * Math.max(0f, Math.min(left, right)) / tw;
+                        want = Math.min(want, Math.max(1f, maxS));
+                    }
+                    navThumb.setScaleX(want);
                     navThumb.setScaleY(1.08f - 0.12f * frac);
                     // 相对位移：从按下时的位置跟着手指走，不会瞬移
                     float p = navStartP + (e.getX() - navDownX) / navItemW;
@@ -792,6 +814,63 @@ public class MainActivity extends Activity {
             if (touch != null) return touch.on(e);
             return super.dispatchTouchEvent(e);
         }
+    }
+
+    /**
+     * 导航胶囊的磨砂底：把胶囊正下方那块内容抓下来、降采样 1/8 再拉回原尺寸
+     * （等于一次低成本高斯模糊），垫在玻璃色层下面。
+     * 内容从胶囊底下滚过时，就不再是「蓝按钮和胶囊糊在一起」而是被磨成一片柔和色块。
+     */
+    private void refreshNavFrost() {
+        if (navBox == null || pageHost == null) return;
+        int w = navBox.getWidth(), h = navBox.getHeight();
+        if (w <= 0 || h <= 0) {                 // 还没量出来：等下一帧再来
+            if (!frostRetried) {
+                frostRetried = true;
+                navBox.postDelayed(frostTask, 90);
+            }
+            return;
+        }
+        frostRetried = false;
+        int f = 8;
+        int bw = Math.max(2, w / f), bh = Math.max(2, h / f);
+        android.graphics.Bitmap bmp;
+        try {
+            bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
+        } catch (Throwable t) { return; }
+        android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
+        float sc = bw / (float) w;
+        int[] n = new int[2], r = new int[2];
+        navBox.getLocationInWindow(n);
+        pageHost.getLocationInWindow(r);
+        cv.scale(sc, sc);
+        cv.translate(r[0] - n[0], r[1] - n[1]);
+        navBox.setVisibility(View.INVISIBLE);      // 别把自己画进去（同一帧内改回，不会闪）
+        try {
+            pageHost.draw(cv);
+        } catch (Throwable ignored) {
+        } finally {
+            navBox.setVisibility(View.VISIBLE);
+        }
+        android.graphics.drawable.BitmapDrawable bd =
+                new android.graphics.drawable.BitmapDrawable(getResources(), bmp);
+        bd.setFilterBitmap(true);
+        bd.setAntiAlias(true);
+        GradientDrawable tint = new GradientDrawable();
+        tint.setCornerRadius(Ui.dp(this, 24));
+        tint.setColor(Ui.dark ? 0x59141A26 : 0x59FFFFFF);
+        tint.setStroke(Math.max(1, Math.round(Ui.dp(this, 1.4f))),
+                Ui.dark ? 0x2EFFFFFF : 0xB3FFFFFF);
+        android.graphics.drawable.LayerDrawable ld =
+                new android.graphics.drawable.LayerDrawable(
+                        new android.graphics.drawable.Drawable[]{bd, tint});
+        navBox.setBackground(ld);
+    }
+
+    private void scheduleFrost() {
+        if (navBox == null) return;
+        navBox.removeCallbacks(frostTask);
+        navBox.postDelayed(frostTask, 60);
     }
 
     /** 把滑块摆到当前页签；animate=false 用于重建/首次布局，直接归位不滑动。 */
@@ -1067,8 +1146,9 @@ public class MainActivity extends Activity {
 
         LinearLayout addRow = Ui.row(this);
         TextView addApp = Ui.button(this, "＋ 添加键位", true, 52);
-        addApp.setBackground(Ui.ripple(this, Ui.accentGrad(this, 26)));
-        addApp.setElevation(Ui.dp(this, 6));
+        addApp.setTextColor(Ui.ACCENT);                       // 玻璃卡上不放整块实色主色
+        addApp.setBackground(Ui.ripple(this, Ui.glass(this, 20)));
+        Ui.caustic(addApp, Ui.dark ? 0xFF0B4A6B : 0xFF9CCBEA, 6);
         addApp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Zoom.startForResult(MainActivity.this, v,
@@ -1207,7 +1287,7 @@ public class MainActivity extends Activity {
         } else {
             pad = Ui.sidePad(this);
         }
-        content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, Ui.dp(this, 110));
+        content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, Ui.dp(this, 136));
     }
 
     // 主题开关角度接力：切完主题重建视图后，新开关接着把没转完的角度转完
