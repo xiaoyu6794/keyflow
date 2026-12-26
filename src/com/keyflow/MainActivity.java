@@ -455,6 +455,7 @@ public class MainActivity extends Activity {
                     ? "Shizuku 尚未完成激活，键位不会生效"
                     : "无障碍服务没开启，键位不会生效");
         }
+        if (Ui.dark != wantDark()) Ui.applyTheme(this);   // 背景粒子页里切过主题时，回来先对齐调色板
         render();
         devTick.removeCallbacks(devTickRun);
         devTick.postDelayed(devTickRun, 2000);
