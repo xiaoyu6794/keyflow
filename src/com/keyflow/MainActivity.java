@@ -184,16 +184,8 @@ public class MainActivity extends Activity {
 
     private void rebuildForTheme() {
         if (themeBusy || pendingFresh != null) return;   // 正在扩散：交给 onResume 兜底
-        final int keepY = pageScroll != null ? pageScroll.getScrollY() : 0;
-        pendingRestoreY = -1;
-        pendingRestoreTab = -1;
-        for (int i = 0; i < heldScroll.length; i++) heldScroll[i] = -1;
-        Ui.applyTheme(this);
-        applySystemBars(true);
-        setContentView(buildRoot());
-        render();
-        Ui.stickScroll(pageScroll, keepY);
-        Ui.themeDirty = false;          // 已经按新主题建完了，回来不用再重建一次
+        applyThemeInPlace();
+        Ui.themeDirty = false;
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -259,15 +251,32 @@ public class MainActivity extends Activity {
      * 不能只 applyTheme + render —— 那样卡片换成新调色板、底色还是旧的，会花掉。
      */
     private void swapThemeAll() {
-        final int keepY = pageScroll != null ? pageScroll.getScrollY() : 0;
+        applyThemeInPlace();
+    }
+
+    /**
+     * 就地换主题：只重刷「颜色」，一个 View 都不重建。
+     * 之前整页 setContentView(buildRoot()) 会连导航条和滑块一起造新的，
+     * 新滑块第一帧的宽度/位置只要有一点算偏，看到的就是「滑块变形」。
+     * 根布局里带颜色的只有 4 处：页面底色、粒子层、导航胶囊、滑块、胶囊底下的渐隐；
+     * 其余内容由 render() 重画（它只动 ScrollView 里的内容，碰不到导航条）。
+     */
+    private void applyThemeInPlace() {
         pendingRestoreY = -1;
         pendingRestoreTab = -1;
         for (int i = 0; i < heldScroll.length; i++) heldScroll[i] = -1;
         Ui.applyTheme(this);
         applySystemBars(true);
-        setContentView(buildRoot());
+        if (pageHost != null) pageHost.setBackground(Ui.bg(this));
+        if (navBox != null) navBox.setBackground(Ui.glass(this, 24));
+        if (navThumb != null) navThumb.setBackground(Ui.dark
+                ? Ui.round(0x30FFFFFF, 20, this, 0x55FFFFFF, 1)
+                : Ui.round(0x66BFC3CC, 20, this, 0x99FFFFFF, 2));
+        if (navScrim != null) navScrim.setBackground(new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Ui.BG & 0x00FFFFFF, Ui.BG}));
+        syncParticleLayer();
         render();
-        Ui.stickScroll(pageScroll, keepY);
     }
 
     /** 背景粒子层：开着就垫在最底下，关掉就摘掉；开关变了不用重建整页。 */
@@ -569,6 +578,7 @@ public class MainActivity extends Activity {
 
     private NavBar navBox;
     private View navThumb;
+    private View navScrim;
     private int navItemW = 0;
     private float navP = 0f;          // 滑块的连续位置，0..2
     private boolean navDragging = false;
@@ -674,6 +684,7 @@ public class MainActivity extends Activity {
         nlp.bottomMargin = Ui.dp(this, 16) + Ui.navBarH(this);
         // 只在胶囊底下留一点点渐隐
         View scrim = new View(this);
+        navScrim = scrim;
         android.graphics.drawable.GradientDrawable sg = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Ui.BG & 0x00FFFFFF, Ui.BG});
