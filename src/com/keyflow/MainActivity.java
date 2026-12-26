@@ -272,6 +272,7 @@ public class MainActivity extends Activity {
             return;
         }
         themeBusy = true;
+        Ui.themeDirty = false;          // 这次自己就把整页换掉了，别再让 onResume 重复重建
         final ViewGroup host = findViewById(android.R.id.content);
         if (host == null) {
             Ui.applyTheme(this);
@@ -474,7 +475,8 @@ public class MainActivity extends Activity {
                     ? "Shizuku 尚未完成激活，键位不会生效"
                     : "无障碍服务没开启，键位不会生效");
         }
-        if (Ui.dark != wantDark()) {
+        if (Ui.themeDirty || Ui.dark != wantDark()) {
+            Ui.themeDirty = false;
             swapThemeAll();          // 主题在别的页面被改过：整页按新主题重建（保住滚动位置）
         } else {
             render();

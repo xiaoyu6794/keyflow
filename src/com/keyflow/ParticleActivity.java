@@ -126,6 +126,7 @@ public class ParticleActivity extends ZoomActivity {
 
         Cfg.setBool(this, "dark_mode", !Ui.dark);
         Ui.applyTheme(this);                   // 调色板换成新主题，下面读的就是新那套配置
+        Ui.themeDirty = true;                  // 告诉主页：你的视图树还是旧配色，回去要整页重建
         editDark = Ui.dark;
 
         // 下一帧再换树：别在这个控件自己的触摸回调里把它拆掉
@@ -244,7 +245,7 @@ public class ParticleActivity extends ZoomActivity {
         segRow.addView(seg);
         card.addView(segRow);
 
-        TextView hint = Ui.text(this, "当前编辑：" + mode + "模式 · 下方参数只保存到" + mode, 10, Ui.FAINT, false);
+        TextView hint = Ui.text(this, "当前：" + mode + "模式 · 下方参数只保存到" + mode, 10, Ui.FAINT, false);
         hint.setPadding(0, Ui.dp(this, 8), 0, 0);
         card.addView(hint);
         content.addView(card);
@@ -360,10 +361,8 @@ public class ParticleActivity extends ZoomActivity {
         }
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (editDark == isDarkChip) return;
-                editDark = isDarkChip;      // 只切设置页展示，不动系统主题
-                renderContent();
-                syncLayer();
+                if (Ui.dark == isDarkChip) return;   // 已经在那个模式：不用动
+                toggleTheme(t);                      // 点哪边就切到哪边，动画从这块 chip 扩散
             }
         });
         return t;

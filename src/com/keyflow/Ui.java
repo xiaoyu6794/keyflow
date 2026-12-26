@@ -35,6 +35,9 @@ public final class Ui {
     public static boolean dark = false;
 
     /** 在建界面之前调用，按设置切亮/暗。 */
+    /** 别的页面（如设置-背景粒子）换过主题、主界面视图树还是旧的：回主页时靠它触发整页重建。 */
+    public static boolean themeDirty = false;
+
     public static void applyTheme(Context c) {
         dark = Cfg.dark(c);
         int accent = Cfg.accent(c);
