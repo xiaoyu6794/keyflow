@@ -268,6 +268,7 @@ public class MainActivity extends Activity {
         Ui.applyTheme(this);
         applySystemBars(true);
         if (pageHost != null) pageHost.setBackground(Ui.bg(this));
+        if (navTint != null) navTint.setBackground(Ui.glass(this, 24));
         refreshNavFrost();
         if (navThumb != null) navThumb.setBackground(Ui.glassThumb(this, 20));
         if (navScrim != null) navScrim.setBackground(new GradientDrawable(
@@ -578,8 +579,12 @@ public class MainActivity extends Activity {
     private View navThumb;
     private View navScrim;
     private boolean frostRetried = false;
+    private ImageView navFrost;
+    private android.graphics.Bitmap frostBmp;
+    private View navTint;
+    private long frostAt = 0L;
     private final Runnable frostTask = new Runnable() {
-        @Override public void run() { refreshNavFrost(); }
+        @Override public void run() { frostAt = android.os.SystemClock.uptimeMillis(); refreshNavFrost(); }
     };
     private int navItemW = 0;
     private float navP = 0f;          // 滑块的连续位置，0..2
@@ -628,8 +633,18 @@ public class MainActivity extends Activity {
         navBox = bar;
         bar.setClipChildren(false);      // 滑块按下会放大，超出部分要能画出来
         bar.setClipToPadding(false);
-        bar.setBackground(Ui.glass(this, 24));
+        bar.setBackground(Ui.round(0x01000000, 24, this, 0, 0));   // 只为拿到圆角轮廓
+        bar.setClipToOutline(true);                                // 磨砂层跟着胶囊圆角裁
         bar.setElevation(Ui.dp(this, 10));
+        navFrost = new ImageView(this);
+        navFrost.setScaleType(ImageView.ScaleType.FIT_XY);
+        navFrost.setClickable(false);
+        navFrost.setFocusable(false);
+        bar.addView(navFrost, new FrameLayout.LayoutParams(-1, -1));
+        navTint = new View(this);
+        navTint.setClickable(false);
+        navTint.setBackground(Ui.glass(this, 24));
+        bar.addView(navTint, new FrameLayout.LayoutParams(-1, -1));
         bar.post(new Runnable() { @Override public void run() { refreshNavFrost(); } });
         // 导航条宽度是算出来的（不依赖布局），滑块的宽度/位置建的时候就能摆准，
         // 这样整页重建后第一帧就是最终形状，不会出现「先窄再撑开」的变形。
@@ -832,12 +847,16 @@ public class MainActivity extends Activity {
             return;
         }
         frostRetried = false;
-        int f = 8;
+        int f = 6;
         int bw = Math.max(2, w / f), bh = Math.max(2, h / f);
-        android.graphics.Bitmap bmp;
-        try {
-            bmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
-        } catch (Throwable t) { return; }
+        if (frostBmp == null || frostBmp.getWidth() != bw || frostBmp.getHeight() != bh) {
+            try {
+                frostBmp = android.graphics.Bitmap.createBitmap(bw, bh,
+                        android.graphics.Bitmap.Config.ARGB_8888);
+            } catch (Throwable t) { return; }
+        }
+        android.graphics.Bitmap bmp = frostBmp;   // 每帧复用，别在滚动里反复分配
+        bmp.eraseColor(0x00000000);
         android.graphics.Canvas cv = new android.graphics.Canvas(bmp);
         float sc = bw / (float) w;
         int[] n = new int[2], r = new int[2];
@@ -852,25 +871,20 @@ public class MainActivity extends Activity {
         } finally {
             navBox.setVisibility(View.VISIBLE);
         }
-        android.graphics.drawable.BitmapDrawable bd =
-                new android.graphics.drawable.BitmapDrawable(getResources(), bmp);
-        bd.setFilterBitmap(true);
-        bd.setAntiAlias(true);
-        GradientDrawable tint = new GradientDrawable();
-        tint.setCornerRadius(Ui.dp(this, 24));
-        tint.setColor(Ui.dark ? 0x59141A26 : 0x59FFFFFF);
-        tint.setStroke(Math.max(1, Math.round(Ui.dp(this, 1.4f))),
-                Ui.dark ? 0x2EFFFFFF : 0xB3FFFFFF);
-        android.graphics.drawable.LayerDrawable ld =
-                new android.graphics.drawable.LayerDrawable(
-                        new android.graphics.drawable.Drawable[]{bd, tint});
-        navBox.setBackground(ld);
+        if (navFrost != null) navFrost.setImageBitmap(bmp);
     }
 
     private void scheduleFrost() {
-        if (navBox == null) return;
+        if (navBox == null || navFrost == null) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        long wait = 33L - (now - frostAt);
         navBox.removeCallbacks(frostTask);
-        navBox.postDelayed(frostTask, 60);
+        if (wait <= 0L) {
+            frostAt = now;
+            refreshNavFrost();
+        } else {
+            navBox.postDelayed(frostTask, wait);
+        }
     }
 
     /** 把滑块摆到当前页签；animate=false 用于重建/首次布局，直接归位不滑动。 */
@@ -1146,9 +1160,6 @@ public class MainActivity extends Activity {
 
         LinearLayout addRow = Ui.row(this);
         TextView addApp = Ui.button(this, "＋ 添加键位", true, 52);
-        addApp.setTextColor(Ui.ACCENT);                       // 玻璃卡上不放整块实色主色
-        addApp.setBackground(Ui.ripple(this, Ui.glass(this, 20)));
-        Ui.caustic(addApp, Ui.dark ? 0xFF0B4A6B : 0xFF9CCBEA, 6);
         addApp.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Zoom.startForResult(MainActivity.this, v,

@@ -994,7 +994,8 @@ public class EditActivity extends ZoomActivity {
         bar.setBackgroundColor(Color.TRANSPARENT);
         bar.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), Ui.dp(this, 16));
         TextView save = Ui.button(this, "保存", true, 54);
-        save.setBackground(Ui.ripple(this, Ui.accentGrad(this, 27)));
+        save.setBackground(Ui.ripple(this, Ui.primaryBg(this, 27)));
+        Ui.caustic(save, Ui.dark ? 0xFF12507F : 0x6651A8FF, 7);
         save.setElevation(Ui.dp(this, 8));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {

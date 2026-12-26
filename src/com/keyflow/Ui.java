@@ -150,7 +150,7 @@ public final class Ui {
         return g;
     }
 
-    public static RippleDrawable ripple(Context c, GradientDrawable bg) {
+    public static RippleDrawable ripple(Context c, Drawable bg) {
         return new RippleDrawable(ColorStateList.valueOf(0x22518BFF), bg, null);
     }
 
@@ -410,21 +410,39 @@ public final class Ui {
 
     /** 主按钮：主题色渐变（和键位徽标同一种材质）；次按钮：淡紫渐变。 */
     public static GradientDrawable accentGrad(Context c, float radiusDp) {
-        int top, bottom;
+        int top, mid, bottom;
         if (dark) {
-            // 暗色主题下主色要「去饱和 + 压暗」：高亮填充在大片黑底上会刺眼，
-            // 也过不了 WCAG 4.5:1。这里把主色按比例压到深色背景上。
-            top = blend(ACCENT, BG, 0.58f);
-            bottom = blend(ACCENT, BG, 0.74f);
+            // 暗色：主色按比例压到深底上，别刺眼（也过 WCAG）
+            top = blend(ACCENT, BG, 0.52f);
+            mid = blend(ACCENT, BG, 0.64f);
+            bottom = blend(ACCENT, BG, 0.78f);
         } else {
-            top = lighten(ACCENT, 0.30f);
-            bottom = ACCENT;
+            // 日光：左上偏亮 → 主色 → 右下压深一档，和主角卡同一套「有方向的渐变」
+            top = lighten(ACCENT, 0.34f);
+            mid = ACCENT;
+            bottom = blend(ACCENT, 0xFF0A2540, 0.18f);
         }
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{top, bottom});
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{top, mid, bottom});
         g.setCornerRadius(dp(c, radiusDp));
-        g.setStroke(Math.max(1, dp(c, 1)), 0x44FFFFFF);
+        g.setStroke(Math.max(1, dp(c, 1.2f)), dark ? 0x33FFFFFF : 0x59FFFFFF);
         return g;
+    }
+
+    /**
+     * 主色按钮底：主色渐变 + 内部左上柔光（就是「全部就绪」那张卡透光的做法，
+     * 换成主色而已）。实色块看着廉价，问题就在于没有方向、没有内部光。
+     */
+    public static Drawable primaryBg(Context c, float radiusDp) {
+        GradientDrawable base = accentGrad(c, radiusDp);
+        GradientDrawable sheen = new GradientDrawable();
+        sheen.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        sheen.setGradientCenter(0.26f, 0.14f);
+        sheen.setGradientRadius(dp(c, 260));
+        sheen.setColors(new int[]{dark ? 0x40FFFFFF : 0x73FFFFFF, 0x00FFFFFF});
+        sheen.setCornerRadius(dp(c, radiusDp));
+        return new android.graphics.drawable.LayerDrawable(
+                new Drawable[]{base, sheen});
     }
 
     /** 悬浮窗专用：固定浅色主色渐变，不受暗色主题影响。 */
@@ -446,8 +464,12 @@ public final class Ui {
     public static TextView button(Context c, String s, boolean primary, int heightDp) {
         TextView t = text(c, s, 14.5f, primary ? Color.WHITE : INK, true);
         t.setGravity(Gravity.CENTER);
-        GradientDrawable g = primary ? accentGrad(c, 15) : softGrad(c, 15);
-        t.setBackground(halo(c, ripple(c, g), 15, 1.5f));
+        if (primary) {
+            t.setBackground(ripple(c, primaryBg(c, 16)));
+            caustic(t, dark ? 0xFF12507F : 0x6651A8FF, 7);
+        } else {
+            t.setBackground(halo(c, ripple(c, softGrad(c, 15)), 15, 1.5f));
+        }
         t.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(c, heightDp)));
         t.setClickable(true);
         return t;
