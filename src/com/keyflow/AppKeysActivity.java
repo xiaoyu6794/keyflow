@@ -59,7 +59,8 @@ public class AppKeysActivity extends ZoomActivity {
         sc.setClipToPadding(false);
         listCol = Ui.col(this);
         int side = Ui.sidePad(this);
-        listCol.setPadding(side, Ui.dp(this, 4), side, Ui.dp(this, 24));
+        // 底部多留一截：常驻「添加键位」浮在列表上方，最后一个键位要能整块滚出来
+        listCol.setPadding(side, Ui.dp(this, 4), side, Ui.dp(this, 96));
         sc.addView(listCol, new ScrollView.LayoutParams(-1, -2));
         root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(bottomBar());
@@ -174,7 +175,7 @@ public class AppKeysActivity extends ZoomActivity {
         box.setBackgroundColor(Color.TRANSPARENT);
         TextView add = Ui.button(this, "＋ 添加键位", true, 52);
         add.setTextColor(Ui.ACCENT_DEEP);
-        add.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 26)));
+        add.setBackground(Ui.ripple(this, Ui.dockBg(this, 26)));
         Ui.caustic(add, Ui.dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
         add.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {

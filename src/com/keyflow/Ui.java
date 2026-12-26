@@ -554,6 +554,18 @@ public final class Ui {
         return t;
     }
 
+    /**
+     * 常驻底栏主按钮的底：与主色玻璃同款，但垫一层近乎不透明的雾面底。
+     * 底栏是浮在滚动内容上的，纯半透明玻璃会让下面的列表文字透上来，
+     * 看起来就像按钮底下又压了一层背景。
+     */
+    public static android.graphics.drawable.Drawable dockBg(Context c, float radiusDp) {
+        android.graphics.drawable.Drawable plate = round(dark ? 0xE8141A26 : 0xE8F6FAFF,
+                radiusDp, c, dark ? 0x2EFFFFFF : 0xF0FFFFFF, 1);
+        return new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{plate, accentGlassBg(c, radiusDp)});
+    }
+
     /** 开关：关灰色、开微信绿。 */
     public static void tintSwitch(Switch s) {
         Context c = s.getContext();
