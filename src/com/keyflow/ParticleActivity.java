@@ -1,8 +1,14 @@
 package com.keyflow;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewAnimationUtils;
+import android.view.ViewGroup;
+import android.view.animation.Interpolator;
+import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -12,37 +18,27 @@ import android.widget.TextView;
 /**
  * 设置-外观-背景粒子。
  *
- * 总开关亮暗共用；颜色/密度/大小/速度/样式/动画亮暗各存一套，
- * 页面上用「编辑模式」分段切换当前在改哪一套（不改系统主题）。
+ * 总开关亮暗共用；颜色/密度/大小/速度亮暗各存一套，
+ * 用「编辑模式」分段切换当前在改哪一套（不改系统主题）。
+ * 右上角复用首页那个 ThemeToggleView，切换动画同样是「从图标向外圆形扩散」。
  */
 public class ParticleActivity extends ZoomActivity {
 
-    private static final String[] SHAPE_KEYS = {
-            ParticleView.SHAPE_DOT, ParticleView.SHAPE_FLAKE, ParticleView.SHAPE_GRAIN,
-            ParticleView.SHAPE_FLUFF, ParticleView.SHAPE_FIREWORK };
-    private static final String[] SHAPE_LABEL = {"柔圆点", "极简雪花", "雪粒", "柔絮", "烟花"};
-    private static final String[] SHAPE_DESC = {
-            "径向渐变圆，安静飘落（默认）", "六瓣冰晶，线条柔和不细碎",
-            "柔边小椭圆，轻微拉长", "更虚更淡的柔边圆团", "专属上升炸开动画"};
-    private static final int[] SHAPE_ICO = {
-            Ico.DOT, Ico.FLAKE, Ico.GRAIN, Ico.FLUFF, Ico.FIREWORK };
-
-    private static final String[] ANIM_KEYS = {
-            ParticleView.ANIM_SNOW, ParticleView.ANIM_DUST, ParticleView.ANIM_BUBBLE, ParticleView.ANIM_STAR };
-    private static final String[] ANIM_LABEL = {"飘雪", "浮尘", "气泡", "星点"};
-    private static final String[] ANIM_DESC = {
-            "从上到下，左右轻摆，三层景深", "极慢悬浮，几乎不动",
-            "从下到上缓慢上升", "原地呼吸闪烁，几乎不位移"};
-    private static final int[] ANIM_ICO = { Ico.SNOW, Ico.DUST, Ico.BUBBLE, Ico.STAR };
+    private static final long THEME_MS = 450L;
 
     private FrameLayout host;
     private LinearLayout content;
+    private ScrollView pageScroll;
     private ParticleView pageLayer;
     private boolean editDark;
+    private boolean themeBusy;
+    private boolean building;
+    private android.animation.Animator themeAnim;
+    private View pendingFresh;
+
     private TextView hexView;
     private TextView followPill;
     private ColorWheel wheelRef;
-    private boolean building;
 
     @Override protected void onCreate(Bundle b) {
         Ui.applyTheme(this);
@@ -73,28 +69,134 @@ public class ParticleActivity extends ZoomActivity {
         topBar.addView(back);
         topBar.addView(Ui.text(this, "背景粒子", 20, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        // 应用里现成的亮暗切换控件（和首页右上角同一个）
+        // 应用里现成的亮暗切换控件（首页右上角同一个），动画也照搬
         ThemeToggleView tt = new ThemeToggleView(this);
         tt.setOnToggleListener(new ThemeToggleView.OnToggleListener() {
             @Override public void onToggleConfirmed(ThemeToggleView v, float rot, float remainDeg,
                                                     long remainMs, float progress) {
-                boolean toDark = !Ui.dark;
-                Cfg.setBool(ParticleActivity.this, "dark_mode", toDark);
-                Ui.dark = toDark;
-                recreate();
+                toggleTheme(v);
             }
         });
         topBar.addView(tt, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         root.addView(topBar);
 
-        ScrollView sc = Ui.scroll(this);
+        pageScroll = Ui.scroll(this);
         content = Ui.col(this);
         content.setPadding(Ui.sidePad(this), Ui.dp(this, 4), Ui.sidePad(this), Ui.dp(this, 26));
-        sc.addView(content, new ScrollView.LayoutParams(-1, -2));
-        root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
+        pageScroll.addView(content, new ScrollView.LayoutParams(-1, -2));
+        root.addView(pageScroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         host.addView(root, new FrameLayout.LayoutParams(-1, -1));
         return host;
+    }
+
+    // ================= 主题切换（圆形扩散，和首页一致） =================
+
+    private static Interpolator easing() {
+        final Interpolator base = new PathInterpolator(0.4f, 0f, 0.2f, 1f);
+        return new Interpolator() {
+            @Override public float getInterpolation(float t) {
+                float v = base.getInterpolation(t);
+                if (t > 0.72f) v += (t - 0.72f) / 0.28f * 0.03f;
+                return Math.min(1.03f, v);
+            }
+        };
+    }
+
+    private void toggleTheme(final View origin) {
+        if (themeBusy) return;                 // 旋转/揭示期间再点直接忽略
+        final ViewGroup deco = findViewById(android.R.id.content);
+        if (deco == null) {
+            Cfg.setBool(this, "dark_mode", !Ui.dark);
+            recreate();
+            return;
+        }
+        themeBusy = true;
+        float cx = deco.getWidth() / 2f, cy = deco.getHeight() / 2f;
+        if (origin != null && origin.getWidth() > 0) {
+            int[] o = new int[2];
+            int[] h = new int[2];
+            origin.getLocationInWindow(o);
+            deco.getLocationInWindow(h);
+            cx = o[0] - h[0] + origin.getWidth() / 2f;
+            cy = o[1] - h[1] + origin.getHeight() / 2f;
+        }
+        final float fx = cx, fy = cy;
+        final int keepY = pageScroll != null ? pageScroll.getScrollY() : 0;
+
+        Cfg.setBool(this, "dark_mode", !Ui.dark);
+        Ui.applyTheme(this);                   // 调色板换成新主题，下面读的就是新那套配置
+        editDark = Ui.dark;
+
+        // 下一帧再换树：别在这个控件自己的触摸回调里把它拆掉
+        host.post(new Runnable() {
+            @Override public void run() {
+                if (pendingFresh != null) {
+                    View p = pendingFresh;
+                    pendingFresh = null;
+                    if (p.getParent() instanceof ViewGroup) ((ViewGroup) p.getParent()).removeView(p);
+                }
+                final View fresh = buildShell();
+                renderContent();
+                syncLayer();
+                deco.addView(fresh, new FrameLayout.LayoutParams(-1, -1));
+                pendingFresh = fresh;
+                if (pageScroll != null) {
+                    final ScrollView ps = pageScroll;
+                    ps.post(new Runnable() { @Override public void run() { ps.scrollTo(0, keepY); } });
+                }
+                final boolean[] started = {false};
+                final Runnable fire = new Runnable() {
+                    @Override public void run() {
+                        if (started[0]) return;
+                        int w = fresh.getWidth(), h = fresh.getHeight();
+                        if (w <= 0 || h <= 0) return;
+                        started[0] = true;
+                        float r = 0f;
+                        r = Math.max(r, (float) Math.hypot(fx, fy));
+                        r = Math.max(r, (float) Math.hypot(w - fx, fy));
+                        r = Math.max(r, (float) Math.hypot(fx, h - fy));
+                        r = Math.max(r, (float) Math.hypot(w - fx, h - fy));
+                        r += Ui.dp(ParticleActivity.this, 20);
+                        Animator anim;
+                        try {
+                            anim = ViewAnimationUtils.createCircularReveal(
+                                    fresh, Math.round(fx), Math.round(fy), 1f, r);
+                        } catch (Throwable t) {
+                            finishSwap(fresh);
+                            return;
+                        }
+                        anim.setDuration(THEME_MS);
+                        anim.setInterpolator(easing());
+                        anim.addListener(new AnimatorListenerAdapter() {
+                            @Override public void onAnimationEnd(Animator a) {
+                                if (themeAnim == a) themeAnim = null;
+                                finishSwap(fresh);
+                            }
+                        });
+                        themeAnim = anim;
+                        anim.start();
+                    }
+                };
+                fresh.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                    @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                         int ol, int ot, int or, int ob) {
+                        if (r - l > 0) fire.run();
+                    }
+                });
+                fresh.post(fire);
+            }
+        });
+    }
+
+    private void finishSwap(View fresh) {
+        if (pendingFresh == fresh) pendingFresh = null;
+        if (fresh.getParent() instanceof ViewGroup) {
+            ((ViewGroup) fresh.getParent()).removeView(fresh);
+        }
+        setContentView(fresh);
+        Ui.sysBars(this);                      // 扩散完再切状态栏/导航栏图标
+        themeBusy = false;
     }
 
     // ================= 内容（随编辑模式整体重建） =================
@@ -161,16 +263,6 @@ public class ParticleActivity extends ZoomActivity {
         pill.setTextSize(11);
         pill.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
         followPill = pill;
-        pill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                ParticleView.setColor(ParticleActivity.this, d, 0);
-                int c0 = ParticleView.resolveColor(ParticleActivity.this, d);
-                if (wheelRef != null) wheelRef.setColor(c0);
-                if (hexView != null) hexView.setText(String.format("#%06X", 0xFFFFFF & c0));
-                updatePill();
-                reloadLayer();
-            }
-        });
         cHead.addView(pill);
         cCard.addView(cHead);
 
@@ -194,6 +286,16 @@ public class ParticleActivity extends ZoomActivity {
                 reloadLayer();
             }
         });
+        pill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ParticleView.setColor(ParticleActivity.this, d, 0);
+                int c0 = ParticleView.resolveColor(ParticleActivity.this, d);
+                if (wheelRef != null) wheelRef.setColor(c0);
+                if (hexView != null) hexView.setText(String.format("#%06X", 0xFFFFFF & c0));
+                updatePill();
+                reloadLayer();
+            }
+        });
         content.addView(cCard);
 
         // 3. 密度
@@ -213,67 +315,25 @@ public class ParticleActivity extends ZoomActivity {
         // 5. 速度
         int sp = ParticleView.speed(this, d);
         content.addView(Ui.section(this, mode + "粒子速度"));
-        content.addView(seekCard("飘落速度", sp, 30, 250,
-                100,
+        content.addView(seekCard("飘落速度", sp, 30, 250, 100,
                 "30%~250%，同时带动左右摆动；默认 100%。", 2));
 
-        // 6. 样式
-        content.addView(Ui.section(this, mode + "粒子样式"));
-        LinearLayout shapeCard = Ui.card(this);
-        String curShape = ParticleView.shape(this, d);
-        for (int i = 0; i < SHAPE_KEYS.length; i++) {
-            final String k = SHAPE_KEYS[i];
-            shapeCard.addView(optionRow(SHAPE_ICO[i], SHAPE_LABEL[i], SHAPE_DESC[i],
-                    k.equals(curShape), true, new Runnable() {
-                @Override public void run() {
-                    ParticleView.setShape(ParticleActivity.this, d, k);
-                    renderContent();
-                    syncLayer();
-                }
-            }));
-        }
-        content.addView(shapeCard);
-
-        // 7. 动画（烟花时置灰）
-        boolean fire = ParticleView.isFirework(this, d);
-        content.addView(Ui.section(this, mode + "粒子动画"));
-        LinearLayout animCard = Ui.card(this);
-        String curAnim = ParticleView.anim(this, d);
-        for (int i = 0; i < ANIM_KEYS.length; i++) {
-            final String k = ANIM_KEYS[i];
-            animCard.addView(optionRow(ANIM_ICO[i], ANIM_LABEL[i], ANIM_DESC[i],
-                    !fire && k.equals(curAnim), !fire, new Runnable() {
-                @Override public void run() {
-                    ParticleView.setAnim(ParticleActivity.this, d, k);
-                    renderContent();
-                    syncLayer();
-                }
-            }));
-        }
-        content.addView(animCard);
-        if (fire) {
-            TextView t = Ui.text(this, "烟花为专属动画，无需选择", 10, 0xFFE8A33C, false);
-            t.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), 0);
-            content.addView(t);
-        }
-
-        // 8. 复制到另一模式
+        // 6. 复制到另一模式
         TextView copy = Ui.button(this, "复制到" + other + "模式", false, 46);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
-        clp.topMargin = Ui.dp(this, 16);
+        clp.topMargin = Ui.dp(this, 18);
         copy.setLayoutParams(clp);
         final boolean to = !d;
         copy.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 ParticleView.copyTo(ParticleActivity.this, d, to);
                 Notif.toast(ParticleActivity.this, "已复制到" + (to ? "暗色" : "亮色") + "模式");
-                renderContent();
-                syncLayer();
+                reloadLayer();
             }
         });
         content.addView(copy);
 
-        // 9. 重置当前模式
+        // 7. 重置当前模式
         TextView reset = Ui.button(this, "重置" + mode + "模式", true, 46);
         LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
         rlp.topMargin = Ui.dp(this, 10);
@@ -292,12 +352,11 @@ public class ParticleActivity extends ZoomActivity {
 
     private TextView segChip(final String text, boolean on) {
         final boolean isDarkChip = "暗色".equals(text);
-        TextView t = Ui.text(this, text, 12, on ? Ui.INK : Ui.FAINT, true);
+        TextView t = Ui.text(this, text, 12, on ? (Ui.dark ? 0xFFFFFFFF : 0xFFFFFFFF) : Ui.FAINT, true);
         t.setGravity(Gravity.CENTER);
         t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 28)));
         if (on) {
             t.setBackground(Ui.round(Ui.dark ? 0xFF3A3A46 : Ui.ACCENT, 8, this, 0, 0));
-            t.setTextColor(Ui.dark ? 0xFFFFFFFF : 0xFFFFFFFF);
         }
         t.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -387,53 +446,15 @@ public class ParticleActivity extends ZoomActivity {
         if (pageLayer != null) pageLayer.reload();
     }
 
-    private LinearLayout optionRow(int ico, String label, String desc,
-                                   boolean selected, boolean enabled, final Runnable onPick) {
-        LinearLayout row = Ui.row(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-        rlp.topMargin = Ui.dp(this, 6);
-        row.setLayoutParams(rlp);
-        row.setBackground(Ui.round(selected
-                ? (Ui.dark ? 0x22FFFFFF : 0x143F6FE0)
-                : (Ui.dark ? 0xFF26262E : 0xFFF1EFF9), 12, this, 0, 0));
-
-        LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
-        boxLp.rightMargin = Ui.dp(this, 12);
-        Ico ic = new Ico(this, ico);
-        ic.color(selected ? Ui.ACCENT : Ui.SUB);
-        row.addView(ic, boxLp);
-
-        LinearLayout col = Ui.col(this);
-        col.addView(Ui.text(this, label, 13, selected ? Ui.INK : Ui.SUB, true));
-        TextView dsc = Ui.text(this, desc, 10, Ui.FAINT, false);
-        dsc.setPadding(0, Ui.dp(this, 2), 0, 0);
-        col.addView(dsc);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-
-        if (selected) {
-            Ico check = new Ico(this, Ico.CHECK);
-            check.color(Ui.ACCENT);
-            row.addView(check, new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20)));
-        }
-
-        if (!enabled) {
-            row.setAlpha(0.45f);
-        } else {
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { onPick.run(); }
-            });
-        }
-        return row;
-    }
-
     /** 开关/样式变化后，本页那层粒子立刻出现或立刻撤掉。 */
     private void syncLayer() {
         if (host == null) return;
         boolean on = ParticleView.enabled(this);
         if (on) {
-            if (pageLayer == null) {
+            if (pageLayer == null || pageLayer.getParent() != host) {
+                if (pageLayer != null && pageLayer.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) pageLayer.getParent()).removeView(pageLayer);
+                }
                 pageLayer = new ParticleView(this);
                 pageLayer.setClickable(false);
                 pageLayer.setFocusable(false);
@@ -442,7 +463,9 @@ public class ParticleActivity extends ZoomActivity {
                 pageLayer.reload();
             }
         } else if (pageLayer != null) {
-            host.removeView(pageLayer);
+            if (pageLayer.getParent() instanceof ViewGroup) {
+                ((ViewGroup) pageLayer.getParent()).removeView(pageLayer);
+            }
             pageLayer = null;
         }
     }

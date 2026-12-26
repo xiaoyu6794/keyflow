@@ -226,6 +226,25 @@ public class MainActivity extends Activity {
         return Cfg.sp(this).getBoolean("dark_mode", Ui.dark);
     }
 
+    /**
+     * 主题在别的页面（如设置-背景粒子）里被改过：整页按新主题重建一次。
+     * 不能只 applyTheme + render —— 那样卡片换成新调色板、底色还是旧的，会花掉。
+     */
+    private void swapThemeAll() {
+        final int keepY = pageScroll != null ? pageScroll.getScrollY() : 0;
+        pendingRestoreY = -1;
+        pendingRestoreTab = -1;
+        for (int i = 0; i < heldScroll.length; i++) heldScroll[i] = -1;
+        Ui.applyTheme(this);
+        applySystemBars(true);
+        setContentView(buildRoot());
+        render();
+        if (pageScroll != null) {
+            final ScrollView ns = pageScroll;
+            ns.post(new Runnable() { @Override public void run() { ns.scrollTo(0, keepY); } });
+        }
+    }
+
     /** 背景粒子层：开着就垫在最底下，关掉就摘掉；开关变了不用重建整页。 */
     private void syncParticleLayer() {
         if (pageHost == null) return;
@@ -455,8 +474,11 @@ public class MainActivity extends Activity {
                     ? "Shizuku 尚未完成激活，键位不会生效"
                     : "无障碍服务没开启，键位不会生效");
         }
-        if (Ui.dark != wantDark()) Ui.applyTheme(this);   // 背景粒子页里切过主题时，回来先对齐调色板
-        render();
+        if (Ui.dark != wantDark()) {
+            swapThemeAll();          // 主题在别的页面被改过：整页按新主题重建（保住滚动位置）
+        } else {
+            render();
+        }
         devTick.removeCallbacks(devTickRun);
         devTick.postDelayed(devTickRun, 2000);
         MapService.refreshForeground("resume");
