@@ -14,7 +14,8 @@ public class Ico extends View {
             PLUS = 5, CLOSE = 6, BELL = 7, SHIELD = 8, TARGET = 9, BACK = 10,
             TRASH = 11, KEY = 12, INFO = 13, DOT = 14, ARROW_UP = 15,
             SUN = 16, MOON = 17, BATTERY = 18, CODE = 19, HOTKEY = 20, EYE = 21,
-            REC = 22, RESET = 23;
+            REC = 22, RESET = 23, FLAKE = 24, GRAIN = 25, FLUFF = 26,
+            FIREWORK = 27, DUST = 28, BUBBLE = 29, STAR = 30, SNOW = 31;
 
     private final int type;
     private int color = 0xFF17171C;
@@ -266,6 +267,65 @@ public class Ico extends View {
                 head.close();
                 p.setStyle(Paint.Style.FILL);
                 canvas.drawPath(head, p);
+                break;
+            }
+            case FLAKE: {
+                for (int k = 0; k < 6; k++) {
+                    double ang = Math.toRadians(k * 60);
+                    float x2 = cx + (float) Math.cos(ang) * 8 * u;
+                    float y2 = cy + (float) Math.sin(ang) * 8 * u;
+                    canvas.drawLine(cx, cy, x2, y2, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy, 1.8f * u, p);
+                p.setStyle(Paint.Style.STROKE);
+                break;
+            }
+            case GRAIN: {
+                r.set(cx - 7.5f * u, cy - 4.5f * u, cx + 7.5f * u, cy + 4.5f * u);
+                canvas.drawOval(r, p);
+                break;
+            }
+            case FLUFF: {
+                canvas.drawCircle(cx - 2.5f * u, cy + 1.5f * u, 5.5f * u, p);
+                canvas.drawCircle(cx + 3.5f * u, cy - 1.5f * u, 4.5f * u, p);
+                break;
+            }
+            case FIREWORK: {
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy, 1.8f * u, p);
+                p.setStyle(Paint.Style.STROKE);
+                for (int k = 0; k < 8; k++) {
+                    double ang = Math.PI * k / 4;
+                    float x1 = cx + (float) Math.cos(ang) * 3.6f * u;
+                    float y1 = cy + (float) Math.sin(ang) * 3.6f * u;
+                    float x2 = cx + (float) Math.cos(ang) * 8.6f * u;
+                    float y2 = cy + (float) Math.sin(ang) * 8.6f * u;
+                    canvas.drawLine(x1, y1, x2, y2, p);
+                }
+                break;
+            }
+            case DUST: {
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy, 2.2f * u, p);
+                break;
+            }
+            case BUBBLE: {
+                canvas.drawCircle(cx, cy, 7.5f * u, p);
+                break;
+            }
+            case STAR: {
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx, cy, 3.2f * u, p);
+                p.setStyle(Paint.Style.STROKE);
+                canvas.drawCircle(cx, cy, 6.6f * u, p);
+                break;
+            }
+            case SNOW: {
+                p.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(cx - 5f * u, cy - 5f * u, 1.8f * u, p);
+                canvas.drawCircle(cx, cy + 1f * u, 2.2f * u, p);
+                canvas.drawCircle(cx + 5f * u, cy + 6.5f * u, 1.6f * u, p);
                 break;
             }
             default:

@@ -23,6 +23,8 @@ public final class Ui {
     public static int FAINT = 0xFF8A8A98;
     public static int LINE = 0xFFE2DFF0;
     public static int ACCENT = 0xFF518BFF;
+    /** 悬浮窗固定主色：面板永远是浅色皮肤，不跟随应用亮/暗主题。 */
+    public static final int OVER_ACCENT = 0xFF518BFF;
     public static int LAV = 0xFFF0EEFA;
     public static int GREEN = 0xFF1DB954;
     public static int GREEN_BG = 0xFFE7F8ED;
@@ -308,6 +310,15 @@ public final class Ui {
         }
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{top, bottom});
+        g.setCornerRadius(dp(c, radiusDp));
+        g.setStroke(Math.max(1, dp(c, 1)), 0x44FFFFFF);
+        return g;
+    }
+
+    /** 悬浮窗专用：固定浅色主色渐变，不受暗色主题影响。 */
+    public static GradientDrawable overAccentGrad(Context c, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{lighten(OVER_ACCENT, 0.30f), OVER_ACCENT});
         g.setCornerRadius(dp(c, radiusDp));
         g.setStroke(Math.max(1, dp(c, 1)), 0x44FFFFFF);
         return g;
