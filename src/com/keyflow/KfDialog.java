@@ -106,7 +106,9 @@ public final class KfDialog {
             boolean danger = item.contains("删除") || item.contains("清空");
             TextView row = Ui.text(c, item, 14, danger ? Ui.RED : Ui.INK, true);
             row.setPadding(Ui.dp(c, 14), Ui.dp(c, 13), Ui.dp(c, 14), Ui.dp(c, 13));
-            row.setBackground(Ui.round(Ui.LAV, 14, c, 0, 0));
+            // 列表项要能和弹窗底色分得开：底色比弹窗亮一档 + 一圈细描边，
+            // 之前 LAV 和 CARD 只差 4 个色阶，堆在一起像一整块（更新日志那种长列表尤其明显）
+            row.setBackground(Ui.chip(c, 14));
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     d.dismiss();
@@ -114,7 +116,7 @@ public final class KfDialog {
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = Ui.dp(c, i == 0 ? 8 : 8);
+            lp.topMargin = Ui.dp(c, i == 0 ? 10 : 9);
             card.addView(row, lp);
         }
         if (cancel != null) {
@@ -256,7 +258,7 @@ public final class KfDialog {
 
     private static LinearLayout card(Context c, String title) {
         LinearLayout card = Ui.col(c);
-        card.setBackground(Ui.round(Ui.CARD, 26, c, Ui.LINE, 1));
+        card.setBackground(Ui.sheet(c, 26));          // 和页面卡片同一套玻璃材质
         card.setPadding(Ui.dp(c, 18), Ui.dp(c, 16), Ui.dp(c, 18), Ui.dp(c, 12));
         if (title != null && title.length() > 0) {
             card.addView(Ui.text(c, title, 18, Ui.INK, true));

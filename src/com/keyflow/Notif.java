@@ -65,6 +65,31 @@ public final class Notif {
         }
     }
 
+    /**
+     * 无障碍被系统关掉：发一条系统通知（应用外提醒），点进去直开系统无障碍页。
+     * 60 秒内只发一次 —— 服务被 ROM 反复重启/回收时别刷屏。
+     */
+    public static void svcLost(Context c) {
+        long now = System.currentTimeMillis();
+        if (now - lastSvcLost < 60000L) return;
+        lastSvcLost = now;
+        ensureChannels(c);
+        Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pi = PendingIntent.getActivity(c, 22, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = build(c, GUIDE_CHANNEL, "键流的无障碍服务被关掉了",
+                "键位映射已经失效，点这条通知去重新开启「键流」。", pi);
+        n.flags |= Notification.FLAG_AUTO_CANCEL;
+        try {
+            nm(c).notify(32, n);
+        } catch (Throwable t) {
+            Diag.add("通知失败 " + t);
+        }
+    }
+
+    private static long lastSvcLost = 0;
+
     private static Toast shared;
     private static String lastText = "";
 

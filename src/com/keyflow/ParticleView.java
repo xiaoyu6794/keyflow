@@ -58,6 +58,15 @@ public class ParticleView extends View {
     private boolean tintDark;
     private boolean running;
     private long lastMs;
+    /**
+     * 这一层用哪套参数画（亮/暗），在 reload 时定死。
+     * 以前 drawSnow 每帧现读 Ui.dark：一亮暗一翻，旧页面的雪速度/大小立刻换一套，
+     * 而位置是「绝对时间 × 速度」的模运算 —— 速度一变整屏雪瞬间重排，
+     * 看起来就是「点一下开关，背景粒子闪了一下」。
+     */
+    private boolean pdark;
+    private float kSpeed = 1f;
+    private float sizeF = 1f;
 
     public ParticleView(Context c) {
         super(c);
@@ -160,6 +169,9 @@ public class ParticleView extends View {
     /** 读一次设置：颜色/主题变化重建贴图，密度变化补粒子。 */
     public void reload() {
         boolean dark = Ui.dark;
+        pdark = dark;
+        kSpeed = speed(getContext(), dark) / 100f;
+        sizeF = sizeScale(getContext(), dark) / 100f;
         int col = resolveColor(getContext(), dark);
         if (col != tint || dark != tintDark || dots[0] == null) {
             tint = col;
@@ -197,32 +209,41 @@ public class ParticleView extends View {
         }
     }
 
+    /** 按索引+盐取 0..1 的稳定随机数：同一份配置在任何页面、任何时刻都得到同一批粒子。 */
+    private static float rnd(int i, int salt) {
+        int h = i * 374761393 + salt * 668265263;
+        h = (h ^ (h >>> 13)) * 1274126177;
+        h ^= (h >>> 16);
+        return (h & 0x7fffffff) / (float) 0x7fffffff;
+    }
+
     private void seed(int from, int to) {
-        boolean dark = Ui.dark;
-        int w = getWidth() > 0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
-        int h = getHeight() > 0 ? getHeight() : getResources().getDisplayMetrics().heightPixels;
+        boolean dark = pdark;
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int w = dm.widthPixels;
+        int h = dm.heightPixels;
         for (int i = Math.max(0, from); i < Math.min(NMAX, to); i++) {
             float q = (float) i / Math.max(1, NMAX);
             int l = q < 0.40f ? 0 : (q < 0.75f ? 1 : 2);
             layer[i] = l;
             float[][] rTbl = dark ? R_DARK : R_LIGHT;
-            rBase[i] = dp(rTbl[l][0] + (float) Math.random() * (rTbl[l][1] - rTbl[l][0]));
+            rBase[i] = dp(rTbl[l][0] + (float) rnd(i, 1) * (rTbl[l][1] - rTbl[l][0]));
             float[][] aTbl = dark ? A_DARK : A_LIGHT;
-            a[i] = aTbl[l][0] + (float) Math.random() * (aTbl[l][1] - aTbl[l][0]);
+            a[i] = aTbl[l][0] + (float) rnd(i, 2) * (aTbl[l][1] - aTbl[l][0]);
             if (!dark && a[i] > A_LIGHT_MAX) a[i] = A_LIGHT_MAX;
-            amp[i] = dp(AMP[l][0] + (float) Math.random() * (AMP[l][1] - AMP[l][0]));
-            frq[i] = FRQ[l][0] + (float) Math.random() * (FRQ[l][1] - FRQ[l][0]);
-            vy[i] = dp(V_RANGE[l][0] + (float) Math.random() * (V_RANGE[l][1] - V_RANGE[l][0]));
-            wind[i] = (float) (Math.random() - 0.5) * dp(4);
-            bx[i] = (float) Math.random() * w;
-            y[i] = (float) Math.random() * h;
-            ph[i] = (float) (Math.random() * Math.PI * 2);
+            amp[i] = dp(AMP[l][0] + (float) rnd(i, 3) * (AMP[l][1] - AMP[l][0]));
+            frq[i] = FRQ[l][0] + (float) rnd(i, 4) * (FRQ[l][1] - FRQ[l][0]);
+            vy[i] = dp(V_RANGE[l][0] + (float) rnd(i, 5) * (V_RANGE[l][1] - V_RANGE[l][0]));
+            wind[i] = (float) (rnd(i, 6) - 0.5) * dp(4);
+            bx[i] = (float) rnd(i, 7) * w;
+            y[i] = (float) rnd(i, 9) * h;
+            ph[i] = (float) (rnd(i, 8) * Math.PI * 2);
         }
         applySize();
     }
 
     private void applySize() {
-        float f = sizeScale(getContext(), Ui.dark) / 100f;
+        float f = sizeF;
         for (int i = 0; i < count; i++) rNow[i] = rBase[i] * f;
     }
 
@@ -277,34 +298,37 @@ public class ParticleView extends View {
 
     private void drawSnow(Canvas canvas, float dt) {
         if (count <= 0) return;
-        int w = getWidth();
-        int h = getHeight();
+        int w = getResources().getDisplayMetrics().widthPixels;
+        int h = getResources().getDisplayMetrics().heightPixels;
         float fadeEdge = dp(60);
-        float kSpeed = speed(getContext(), Ui.dark) / 100f;
-
+        // 图案锚定在屏幕坐标上：视图各自的内边距/落位不同也不会让两页的雪错位
+        float kSpeed = this.kSpeed;
+        int[] org = new int[2];
+        getLocationOnScreen(org);
+        float ox = org[0], oy = org[1];
+        // 位置是“开机的绝对时间”的函数而不是逐帧累加：列表页和详情页各自一个粒子层，
+        // 同一时刻画出来的图案完全一样，所以续接转场交接窗口时不会出现“换了一批雪”的闪烁。
+        double t = android.os.SystemClock.uptimeMillis() / 1000.0;
         for (int i = 0; i < count; i++) {
-            y[i] += vy[i] * kSpeed * dt;
-            ph[i] += frq[i] * (0.4f + 0.6f * kSpeed) * dt;
-            bx[i] += wind[i] * kSpeed * dt;
-
-            if (y[i] - rNow[i] > h) {
-                bx[i] = (float) Math.random() * w;
-                y[i] = -rNow[i] * 2 - (float) Math.random() * dp(40);
-                ph[i] = (float) (Math.random() * Math.PI * 2);
-            }
-
-            float x = bx[i] + (float) Math.sin(ph[i]) * amp[i];
             float rr = rNow[i];
-            float breathe = 0.82f + 0.18f * (0.5f + 0.5f * (float) Math.sin(ph[i] * 0.9f));
+            float pad = rr + dp(40);
+            float span = h + pad * 2f;
+            float yy = (float) ((y[i] + vy[i] * kSpeed * t) % span);
+            if (yy < 0) yy += span;
+            yy -= pad;
+            float pip = (float) (ph[i] + frq[i] * (0.4f + 0.6f * kSpeed) * t);
+            float x = bx[i] + (float) Math.sin(pip) * amp[i]
+                    + (float) Math.sin((float) (t * 0.35) + ph[i]) * dp(3) * kSpeed;
+            float breathe = 0.82f + 0.18f * (0.5f + 0.5f * (float) Math.sin(pip * 0.9f));
             float edge = 1f;
-            if (y[i] < fadeEdge) edge = Math.max(0f, y[i] / fadeEdge);
-            else if (y[i] > h - fadeEdge) edge = Math.max(0f, (h - y[i]) / fadeEdge);
+            if (yy < fadeEdge) edge = Math.max(0f, yy / fadeEdge);
+            else if (yy > h - fadeEdge) edge = Math.max(0f, (h - yy) / fadeEdge);
             int alpha = (int) (255 * a[i] * breathe * edge);
             if (alpha <= 4) continue;
 
             dotPaint.setAlpha(alpha);
             RectF d = dst[i];
-            d.set(x - rr, y[i] - rr, x + rr, y[i] + rr);
+            d.set(x - ox - rr, yy - oy - rr, x - ox + rr, yy - oy + rr);
             canvas.drawBitmap(dots[layer[i]], null, d, dotPaint);
         }
     }

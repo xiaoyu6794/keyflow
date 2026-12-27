@@ -187,6 +187,12 @@ public final class Ui {
         sv.setVerticalScrollBarEnabled(false);
         sv.setHorizontalScrollBarEnabled(false);
         sv.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        // 关掉过度滚动：到顶再往上拉不再有拉伸/光晕，也就不会把下面的底栏一起带动
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        // 也不画边缘渐隐（滚到界外时那一圈半透明渐层会被误看成"底部遮条"）
+        sv.setVerticalFadingEdgeEnabled(false);
+        sv.setHorizontalFadingEdgeEnabled(false);
+        sv.setFadingEdgeLength(0);
         return sv;
     }
 
@@ -348,6 +354,49 @@ public final class Ui {
         android.graphics.drawable.LayerDrawable ld =
                 new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, sheen});
         return ld;
+    }
+
+    /**
+     * 弹窗 / 底部面板的卡片材质：和页面卡片同一套玻璃（同渐变方向、同高光描边），
+     * 只是底色托得更实一点 —— 弹窗会浮在游戏、变暗的页面上，太透就读不清。
+     */
+    public static android.graphics.drawable.Drawable sheet(Context c, float radiusDp) {
+        // 弹窗/面板底色：取页面卡片那一套颜色（亮色冷白偏蓝、暗色深蓝黑），但填充必须不透明。
+        // 之前铺的是 0xF7FFFFFF + glass()，等于整块纯白；直接换成 glass() 又会透出后面的页面，
+        // 白底黑字一旦透光就糊成一片（保活弹窗那次就是）。所以这里只借卡片的色，不借它的透明度。
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{0xFF161D2A, 0xFF0C121B}
+                     : new int[]{0xFFF8FBFF, 0xFFE6EFFC});
+        base.setCornerRadius(dp(c, radiusDp));
+        // 卡片那层上亮下暗的微光：压在实底上，只负责质感，不会把底透回去
+        GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                dark ? new int[]{0x14FFFFFF, 0x00FFFFFF}
+                     : new int[]{0x26FFFFFF, 0x00FFFFFF});
+        sheen.setCornerRadius(dp(c, radiusDp));
+        GradientDrawable edge = new GradientDrawable();
+        edge.setCornerRadius(dp(c, radiusDp));
+        edge.setStroke(Math.max(1, dp(c, 1.4f)), dark ? 0x2EFFFFFF : 0xF0FFFFFF);
+        return new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{base, sheen, edge});
+    }
+
+    /**
+     * 底栏实色按钮：不透明填充（暗色 #2B3548 → #303C52，亮色同族的浅实色），
+     * 用来压在滚动内容上 —— 半透明玻璃会让下面的卡片透出来。
+     */
+    public static GradientDrawable dockSolid(Context c, float radiusDp) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{0xFF2B3548, 0xFF303C52}
+                     : new int[]{0xFFF8FBFF, 0xFFE4ECFB});
+        g.setCornerRadius(dp(c, radiusDp));
+        g.setStroke(Math.max(1, dp(c, 1)), dark ? 0x33FFFFFF : 0xFFFFFFFF);
+        return g;
+    }
+
+    /** 弹窗里的小选项块 / 列表项：亮色用 LAV，暗色用比面板亮一档的实底 + 细描边，别和面板糊成一块。 */
+    public static GradientDrawable chip(Context c, float radiusDp) {
+        return round(dark ? 0xFF1B2431 : LAV, radiusDp, c,
+                dark ? 0x1FFFFFFF : 0, dark ? 1 : 0);
     }
 
     public static LinearLayout card(Context c) {

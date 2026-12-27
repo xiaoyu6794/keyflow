@@ -546,6 +546,13 @@ public class MapService extends AccessibilityService {
             registered = false;
         }
         I = null;
+        // 无障碍被系统（或用户）关掉：发一条系统通知，应用在后台/被杀时也能提醒到
+        try {
+            if (Cfg.sp(this).getBoolean("svc_warn", true)) {
+                Cfg.setBool(this, "svc_last_ok", false);   // 让主界面那侧的检测不再重复提醒
+                Notif.svcLost(getApplicationContext());
+            }
+        } catch (Throwable ignored) {}
         super.onDestroy();
     }
 

@@ -104,8 +104,23 @@ public final class Cfg {
     public static boolean debounceOn(Context c) { return sp(c).getBoolean("st_db", true); }
     public static int debounceMs(Context c) { return clamp(sp(c).getInt("st_db_ms", 40), 0, 300); }
     public static int holdStyle(Context c) { return sp(c).getInt("hold_style", 0); }
-    /** 卡片动画：0=无，1=Q弹（默认）。 */
-    public static int cardAnim(Context c) { return clamp(sp(c).getInt("card_anim", 1), 0, 1); }
+    /** 卡片动画：固定 Q 弹（设置项已移除，旧配置一律按 Q 弹）。 */
+    public static int cardAnim(Context c) { return 1; }
+
+    /** 页面动画：叠化（默认）/ 滑入 / 续接（共享元素转场）。 */
+    public static final String ANIM_FADE = "fade";
+    public static final String ANIM_SLIDE = "slide";
+    public static final String ANIM_CONTINUATION = "continuation";
+
+    /** 页面动画模式。旧版本只存过 fade/slide，未知值一律按默认的叠化处理。 */
+    /** 页面动画不再给用户选：优先续接（共享元素），不支持共享元素的页面回落叠化。 */
+    public static String pageAnim(Context c) {
+        return ANIM_CONTINUATION;
+    }
+
+    public static void setPageAnim(Context c, String v) {
+        sp(c).edit().putString("anim", v == null ? ANIM_FADE : v).apply();
+    }
     /** 输入注入方式：0=官方原版（只看激活方式，默认），1=只用无障碍。 */
     public static int injectMode(Context c) { return clamp(sp(c).getInt("inject_mode", 0), 0, 1); }
     public static void setInjectMode(Context c, int v) { sp(c).edit().putInt("inject_mode", clamp(v, 0, 1)).apply(); }

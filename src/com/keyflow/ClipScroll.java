@@ -13,6 +13,9 @@ public class ClipScroll extends HorizontalScrollView {
     public ClipScroll(Context c) {
         super(c);
         setHorizontalScrollBarEnabled(false);
+        setOverScrollMode(OVER_SCROLL_NEVER);   // 方案条到头不再拉出光晕
+        setHorizontalFadingEdgeEnabled(false);
+        setFadingEdgeLength(0);
         setClipChildren(true);
         setClipToPadding(true);
     }

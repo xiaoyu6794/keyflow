@@ -38,7 +38,6 @@ public class ParticleActivity extends ZoomActivity {
     private View pendingFresh;
 
     private TextView hexView;
-    private TextView followPill;
     private ColorWheel wheelRef;
 
     @Override protected void onCreate(Bundle b) {
@@ -287,15 +286,8 @@ public class ParticleActivity extends ZoomActivity {
         LinearLayout cCard = Ui.card(this);
         LinearLayout cHead = Ui.row(this);
         cHead.setGravity(Gravity.CENTER_VERTICAL);
-        boolean follow = ParticleView.color(this, d) == 0;
         cHead.addView(Ui.text(this, "粒子颜色", 13.5f, Ui.INK, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        final TextView pill = Ui.pill(this, follow ? "跟随主题色 · 已开" : "跟随主题色",
-                follow ? Ui.onGlass(Ui.ACCENT) : Ui.SUB,
-                follow ? Ui.ACCENT : (Ui.dark ? 0xFF26262E : 0xFFF1EFF9));
-        pill.setTextSize(11);
-        pill.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
-        followPill = pill;
 
         // 「默认」：把当前模式这个颜色恢复成出厂值（暗色默认就是跟随主题）
         TextView dft = Ui.pill(this, "默认", Ui.SUB, Ui.dark ? 0xFF26262E : 0xFFF1EFF9);
@@ -311,12 +303,10 @@ public class ParticleActivity extends ZoomActivity {
                 int show = ParticleView.resolveColor(ParticleActivity.this, editDark);
                 if (wheelRef != null) wheelRef.setColor(show);
                 if (hexView != null) hexView.setText(String.format("#%06X", 0xFFFFFF & show));
-                updatePill();
                 reloadLayer();
                 Notif.toast(ParticleActivity.this, "已恢复默认颜色");
             }
         });
-        cHead.addView(pill);
         cCard.addView(cHead);
 
         final ColorWheel wheel = new ColorWheel(this);
@@ -335,17 +325,6 @@ public class ParticleActivity extends ZoomActivity {
             @Override public void onChange(int color) {
                 ParticleView.setColor(ParticleActivity.this, d, color);
                 hexView.setText(String.format("#%06X", 0xFFFFFF & color));
-                updatePill();
-                reloadLayer();
-            }
-        });
-        pill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                ParticleView.setColor(ParticleActivity.this, d, 0);
-                int c0 = ParticleView.resolveColor(ParticleActivity.this, d);
-                if (wheelRef != null) wheelRef.setColor(c0);
-                if (hexView != null) hexView.setText(String.format("#%06X", 0xFFFFFF & c0));
-                updatePill();
                 reloadLayer();
             }
         });
@@ -481,16 +460,6 @@ public class ParticleActivity extends ZoomActivity {
         if (kind == 0) ParticleView.setDensity(this, dark, real);
         else if (kind == 1) ParticleView.setSizeScale(this, dark, real);
         else ParticleView.setSpeed(this, dark, real);
-    }
-
-    private void updatePill() {
-        if (followPill == null) return;
-        boolean follow = ParticleView.color(this, editDark) == 0;
-        followPill.setText(follow ? "跟随主题色 · 已开" : "跟随主题色");
-        followPill.setTextColor(follow ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
-        followPill.setBackground(follow
-                ? Ui.accentGlassBg(this, 9)
-                : Ui.round(Ui.dark ? 0xFF26262E : 0xFFF1EFF9, 9, this, 0, 0));
     }
 
     private void reloadLayer() {

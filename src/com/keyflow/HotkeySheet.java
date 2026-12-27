@@ -44,7 +44,7 @@ public final class HotkeySheet {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         LinearLayout card = Ui.col(c);
-        card.setBackground(Ui.round(Ui.CARD, 22, c, Ui.LINE, 1));
+        card.setBackground(Ui.sheet(c, 22));
         card.setPadding(Ui.dp(c, 14), Ui.dp(c, 12), Ui.dp(c, 14), Ui.dp(c, 10));
 
         card.addView(Ui.text(c, "方案热键", 15, Ui.INK, true));

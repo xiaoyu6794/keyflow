@@ -88,9 +88,9 @@ public class MainActivity extends Activity {
     private android.animation.Animator themeAnim;
     /** 换主题正在进行中：连点时合并成一次，不然会把主线程排满（表现为点不动/卡死）。 */
     static boolean themeBusy = false;
+    private static final long THEME_MS = 450L;
     private boolean themeAgain = false;
     private View themeOrigin;
-    private static final long THEME_MS = 450L;
     private int tab = 0;
     private static final int REQ_NOTIF = 41;
     private static final int REQ_APP = 42;
@@ -430,10 +430,20 @@ public class MainActivity extends Activity {
     /** 揭示结束后把临时叠层收编成真正的 content，同一帧内完成，视觉上无跳变。 */
     private void finishThemeSwap(View fresh) {
         if (pendingFresh == fresh) pendingFresh = null;
-        if (fresh.getParent() instanceof ViewGroup) {
-            ((ViewGroup) fresh.getParent()).removeView(fresh);
+        ViewGroup holder = findViewById(android.R.id.content);
+        if (holder != null && fresh.getParent() == holder) {
+            // fresh 一直挂在 content 里：只把旧页摘掉。
+            // 以前这里 setContentView(fresh) 会把整棵树 detach/attach 一遍，
+            // 粒子层跟着重挂，那一帧没有内容 —— 看起来就是"切换时粒子闪一下"。
+            for (int i = holder.getChildCount() - 1; i >= 0; i--) {
+                if (holder.getChildAt(i) != fresh) holder.removeViewAt(i);
+            }
+        } else {
+            if (fresh.getParent() instanceof ViewGroup) {
+                ((ViewGroup) fresh.getParent()).removeView(fresh);
+            }
+            setContentView(fresh);
         }
-        setContentView(fresh);
         fresh.setAlpha(1f);
         applyBarIcons();                 // 扩散完了再切状态栏/导航栏图标
         themeDone();
@@ -465,7 +475,16 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        // 页面要走：停掉扩散动画，把还没收编的新页直接顶上，别留半张叠层
+        if (themeAnim != null) {
+            android.animation.Animator a = themeAnim;
+            themeAnim = null;
+            a.removeAllListeners();
+            a.cancel();
+            if (pendingFresh != null) finishThemeSwap(pendingFresh);
+        }
         devTick.removeCallbacks(devTickRun);
+        svcTick.removeCallbacks(svcTickRun);
         // 被系统配对框之类顶到后台时，先把当前滚动位置存下来，回来重建要还原
         int stopIdx = Math.max(0, Math.min(2, tab));
         heldScroll[stopIdx] = pageScroll == null ? 0 : pageScroll.getScrollY();
@@ -484,9 +503,27 @@ public class MainActivity extends Activity {
             shizukuListeners = false;
         }
         if (live != null && live.get() == this) live = null;
+        svcTick.removeCallbacks(svcTickRun);
+        if (HeroOverlay.isOpen()) HeroOverlay.detach();   // 页面被销毁：把 overlay 一起清掉
+        if (themeAnim != null) {                          // 扩散还没演完：取消，别留回调
+            themeAnim.removeAllListeners();
+            themeAnim.cancel();
+            themeAnim = null;
+        }
         super.onDestroy();
     }
 
+
+    @Override public void onBackPressed() {
+        if (HeroOverlay.isOpen()) { HeroOverlay.close(); return; }
+        super.onBackPressed();
+    }
+
+    /** overlay 关掉之后回到列表：数据可能被改过，重排一次（此时 overlay 已经摘掉）。 */
+    public void heroClosed() {
+        if (Ui.themeDirty || Ui.dark != wantDark()) swapThemeAll();
+        else render();
+    }
 
     @Override protected void onResume() {
         super.onResume();
@@ -496,13 +533,21 @@ public class MainActivity extends Activity {
             Cfg.setBool(this, "overlay_on", false);
         }
         final boolean returning = awaitingA11y || awaitingShizuku;
-        if (!returning && !a11yOn() && Cfg.sp(this).getBoolean("svc_warn", true) && !warnedOnce) {
+        // 「断开」由 svcTick 统一负责（一次性卡片）；这里只兜"从来没开过"的新用户，别重复打扰
+        if (!returning && !a11yOn() && !Cfg.sp(this).getBoolean("svc_last_ok", false)
+                && Cfg.sp(this).getBoolean("svc_warn", true) && !warnedOnce) {
             warnedOnce = true;
             Notif.toast(this, Cfg.actShizuku(this)
                     ? "Shizuku 尚未完成激活，键位不会生效"
                     : "无障碍服务没开启，键位不会生效");
         }
-        if (Ui.themeDirty || Ui.dark != wantDark()) {
+        svcTick.removeCallbacks(svcTickRun);
+        svcTick.postDelayed(svcTickRun, 1200);
+        if (HeroOverlay.isOpen()) {
+            // 详情 overlay 盖在上面：只刷它。这里绝不能 setContentView / 重建列表页，
+            // 否则会连 overlay 一起换掉（列表重排留到 close 之后的 heroClosed()）
+            HeroOverlay.refresh();
+        } else if (Ui.themeDirty || Ui.dark != wantDark()) {
             Ui.themeDirty = false;
             swapThemeAll();          // 主题在别的页面被改过：整页按新主题重建（保住滚动位置）
         } else {
@@ -542,6 +587,43 @@ public class MainActivity extends Activity {
 
     private boolean lastOv = false;
     private static boolean warnedOnce = false;
+    /** 本次进程里「断开」的卡片是否已经弹过（重新开启后复位，下次再断还能再提醒一次）。 */
+    private static boolean svcLostShown = false;
+
+    private final android.os.Handler svcTick = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable svcTickRun = new Runnable() {
+        @Override public void run() {
+            checkSvcLost();
+            svcTick.postDelayed(this, 2000);
+        }
+    };
+
+    /**
+     * 服务断开提醒：只在「上次还活着 → 这次被系统关掉」的那一刻提醒一次，
+     * 提醒走系统通知（应用外也能看到）；状态用 svc_last_ok 落盘，
+     * 服务侧 MapService.onDestroy 也会发同一条通知，两处靠 svc_last_ok + 时间窗去重。
+     */
+    private void checkSvcLost() {
+        if (isFinishing() || isDestroyed()) return;
+        boolean a11y = a11yOn();
+        boolean shz = Cfg.actShizuku(this)
+                && ShizukuActivation.state(this) == ShizukuActivation.State.READY;
+        boolean ok = a11y || shz;
+        boolean last = Cfg.sp(this).getBoolean("svc_last_ok", false);
+        if (ok == last) return;
+        Cfg.setBool(this, "svc_last_ok", ok);          // 只在状态翻转时写一次
+        if (ok) { svcLostShown = false; return; }      // 重新开起来了：下一次断开还能再提醒
+        if (svcLostShown) return;                      // 一次断开只提醒一次
+        svcLostShown = true;
+        if (!Cfg.sp(this).getBoolean("svc_warn", true)) return;
+        showSvcLostReminder();
+    }
+
+    private void showSvcLostReminder() {
+        // 应用外提醒：系统通知（点进去直开无障碍设置页），不再在应用里弹卡片
+        Notif.svcLost(getApplicationContext());
+    }
+
     private final Runnable ovRefresh = new Runnable() {
         @Override public void run() { render(); }
     };
@@ -558,6 +640,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (HeroOverlay.isOpen()) { HeroOverlay.refresh(); return; }
         if (res != RESULT_OK || data == null) return;
         final String p = data.getStringExtra(AppPickerActivity.EXTRA_PKGS);
         if (p == null || p.length() == 0) return;
@@ -1170,8 +1253,12 @@ public class MainActivity extends Activity {
         card.addView(row);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Zoom.start(MainActivity.this, v,
-                        new Intent(MainActivity.this, AppKeysActivity.class).putExtra("pkg", pkg));
+                // 续接：同一个窗口里把详情页铺成 overlay，列表卡直接变成详情头卡飞过去。
+                // 没有窗口切换，所以不会有黑屏/两张卡/落点偏；用不了再退回缩放转场。
+                if (HeroOverlay.open(MainActivity.this, card, pkg)) return;
+                Intent keysIntent = new Intent(MainActivity.this, AppKeysActivity.class)
+                        .putExtra("pkg", pkg);
+                Zoom.start(MainActivity.this, v, keysIntent);
             }
         });
         card.setOnLongClickListener(new View.OnLongClickListener() {
@@ -1629,7 +1716,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout actCard() {
         LinearLayout c = Ui.col(this);
-        c.setBackground(Ui.round(Ui.CARD, 26, this, Ui.LINE, 1));
+        c.setBackground(Ui.sheet(this, 26));
         c.setPadding(Ui.dp(this, 20), Ui.dp(this, 18), Ui.dp(this, 20), Ui.dp(this, 14));
         return c;
     }
@@ -2236,14 +2323,38 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = Ui.dp(this, 12);
         card.setLayoutParams(lp);
-        card.addView(permRow(Ico.SHIELD, "激活方式", activationSubtitle(a11y),
-                a11y, new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        showActivationDialog();
+        final Accordion[] actRef = new Accordion[1];
+        Accordion actAcc = new Accordion(this, pageScroll, "激活方式", "",
+                injectItems(), a11yOn() ? Cfg.injectMode(this) : -1, new Accordion.OnPick() {
+                    @Override public String onPick(int i) {
+                        Cfg.setInjectMode(MainActivity.this, i);
+                        MapService.refreshInjectorBackend();
+                        if (i == 0) {
+                            // 选 Shizuku 注入：无障碍没开就先申请 Shizuku 授权，
+                            // 授权通过后由 Shizuku 直接把无障碍服务打开（老版「Shizuku 激活」的行为）
+                            if (!a11yOn()) startShizukuFlow();
+                            else Notif.toast(MainActivity.this, "已切换：" + MapService.backendName());
+                        } else {
+                            // 选无障碍注入：无障碍没开就引导去系统里打开
+                            if (!a11yOn()) startA11yFlow();
+                            else Notif.toast(MainActivity.this, "已切换：" + MapService.backendName());
+                        }
+                        paintActPill(actRef[0]);
+                        if (a11yOn() && actRef[0] != null) {
+                            actRef[0].setItems(injectItems());   // 「当前」跟着 inject_mode 走
+                            actRef[0].setSelected(i);            // 蓝框立刻换到刚选的那一项
+                        }
+                        return null;
                     }
-                }));
+                });
+        actRef[0] = actAcc;
+        actAcc.setSelectOnPick(false);      // 无障碍还没开时，点完也别在子项上留蓝框
+        actAcc.setRowsAsCards(true);        // 两个激活方式自己也做成卡片
+        actAcc.setHeadIcon(Ico.SHIELD, 0xFF5B55D6);
+        paintActPill(actAcc);
+        card.addView(actAcc.view());
         card.addView(divider());
-        card.addView(permRow(Ico.LAYERS, "悬浮窗", ov ? "已授权 · 可以在游戏里显示" : "未授权，定位球显示不出来",
+        card.addView(permRow(Ico.LAYERS, "悬浮窗", ov ? "已授权" : "未授权",
                 ov, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         try { startActivity(Notif.overlayPermissionIntent(MainActivity.this)); }
@@ -2251,7 +2362,7 @@ public class MainActivity extends Activity {
                     }
                 }));
         card.addView(divider());
-        card.addView(permRow(Ico.BELL, "通知", no ? "已开启 · 常驻通知可见" : "未开启，后台容易被杀",
+        card.addView(permRow(Ico.BELL, "通知", no ? "常驻通知" : "未开启",
                 no, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         if (Build.VERSION.SDK_INT >= 33 && !notifOn()) {
@@ -2272,7 +2383,8 @@ public class MainActivity extends Activity {
 
     private View permRow(int icon, String title, String sub, boolean ok, View.OnClickListener click) {
         LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 11), Ui.dp(this, 12), Ui.dp(this, 11));
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         Ico ic = new Ico(this, icon).color(0xFF5B55D6);
         LinearLayout box = new LinearLayout(this);
         box.setGravity(Gravity.CENTER);
@@ -2281,11 +2393,13 @@ public class MainActivity extends Activity {
         row.addView(box, new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 6), 0);
-        TextView t = Ui.text(this, title, 13.5f, Ui.INK, true);
-        TextView s = Ui.text(this, sub, 10, Ui.FAINT, false);
-        s.setPadding(0, Ui.dp(this, 1), 0, 0);
+        TextView t = Ui.text(this, title, sub != null && sub.length() > 0 ? 13.5f : 16f, Ui.INK, true);
         col.addView(t);
-        col.addView(s);
+        if (sub != null && sub.length() > 0) {
+            TextView s = Ui.text(this, sub, 10, Ui.FAINT, false);
+            s.setPadding(0, Ui.dp(this, 1), 0, 0);
+            col.addView(s);
+        }
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(Ui.pill(this, ok ? "就绪" : "去开启", ok ? Ui.GREEN : Ui.AMBER,
                 ok ? Ui.GREEN_BG : Ui.AMBER_BG));
@@ -2318,25 +2432,37 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    /** 行分隔：左右各留 16dp、上下留一点空气，颜色比卡片底色明显一档，堆叠的多行不再糊成一块。 */
     private View divider() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
         View v = new View(this);
-        v.setBackgroundColor(Ui.dark ? 0x14FFFFFF : 0xFFF0EEF8);
-        v.setLayoutParams(new LinearLayout.LayoutParams(-1, 1));
-        return v;
+        // 暗色保持原来的 0x2EFFFFFF；亮色卡片是近乎白的玻璃，原来的 #E3E0F0 太浅，
+        // 换成明显一档的冷灰蓝，多行才看得出是分开的
+        v.setBackgroundColor(Ui.dark ? 0x2EFFFFFF : 0xFFCBD8EC);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, Ui.dp(this, 1)));
+        lp.leftMargin = Ui.dp(this, 16);
+        lp.rightMargin = Ui.dp(this, 16);
+        lp.topMargin = Ui.dp(this, 3);
+        lp.bottomMargin = Ui.dp(this, 3);
+        box.addView(v, lp);
+        box.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        return box;
     }
 
     private View overlayQuickCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         BubbleDot dot = new BubbleDot(this, 46);
         row.addView(dot, new LinearLayout.LayoutParams(Ui.dp(this, 46), Ui.dp(this, 46)));
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 8), 0);
         TextView t = Ui.text(this, "悬浮定位球", 14.5f, Ui.INK, true);
-        TextView s = Ui.text(this, "在其他应用上点一下就能定位", 10.5f, Ui.SUB, false);
-        s.setPadding(0, Ui.dp(this, 1), 0, 0);
+        TextView qs = Ui.text(this, "跨应用定位", 10.5f, Ui.SUB, false);
+        qs.setPadding(0, Ui.dp(this, 1), 0, 0);
         col.addView(t);
-        col.addView(s);
+        col.addView(qs);
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         Switch sw = new Switch(this);
         Ui.tintSwitch(sw);
@@ -2454,11 +2580,10 @@ public class MainActivity extends Activity {
         LinearLayout col = Ui.col(this);
         col.setPadding(Ui.dp(this, 14), 0, 0, 0);
         TextView t = Ui.text(this, "悬浮定位球", 17, Ui.INK, true);
-        TextView s = Ui.text(this, "开着它，切到游戏点一下就能定位或添加键位", 10.5f, Ui.SUB, false);
-        s.setPadding(0, Ui.dp(this, 2), 0, 0);
-        s.setLineSpacing(Ui.dp(this, 2), 1f);
+        TextView qs = Ui.text(this, "跨应用定位", 10.5f, Ui.SUB, false);
+        qs.setPadding(0, Ui.dp(this, 2), 0, 0);
         col.addView(t);
-        col.addView(s);
+        col.addView(qs);
         top.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         hero.addView(top);
 
@@ -2493,12 +2618,9 @@ public class MainActivity extends Activity {
         // 第一行换成「游戏进入前台时自动开启」（原来的「显示键位点」总开关拿掉了，
         // 键位点的显示与否由下面这行「定位后自动隐藏键位点」间接控制）
         LinearLayout bgRow = Ui.row(this);
+        bgRow.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
         LinearLayout bgCol = Ui.col(this);
         bgCol.addView(Ui.text(this, "游戏进入前台时自动开启", 14, Ui.INK, true));
-        TextView bgSub = Ui.text(this, "打开已配置的应用时自动唤起悬浮定位球，回到键流再收起", 10, Ui.FAINT, false);
-        bgSub.setPadding(0, Ui.dp(this, 2), 0, 0);
-        bgSub.setLineSpacing(Ui.dp(this, 2), 1f);
-        bgCol.addView(bgSub);
         bgRow.addView(bgCol, new LinearLayout.LayoutParams(0, -2, 1));
         final Switch bgSw = new Switch(this);
         Ui.tintSwitch(bgSw);
@@ -2513,12 +2635,9 @@ public class MainActivity extends Activity {
         show.addView(divider());
         final Switch asw = new Switch(this);
         LinearLayout arow = Ui.row(this);
-        arow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 2));
+        arow.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
         LinearLayout acol = Ui.col(this);
         acol.addView(Ui.text(this, "定位后自动隐藏键位点", 13.5f, Ui.INK, true));
-        TextView as = Ui.text(this, "保存位置后不再把圆点留在游戏画面上", 10, Ui.FAINT, false);
-        as.setPadding(0, Ui.dp(this, 1), 0, 0);
-        acol.addView(as);
         arow.addView(acol, new LinearLayout.LayoutParams(0, -2, 1));
         Ui.tintSwitch(asw);
         asw.setChecked(Cfg.autoHideMarkers(this));
@@ -2535,12 +2654,9 @@ public class MainActivity extends Activity {
         show.addView(arow);
         show.addView(divider());
         LinearLayout irow = Ui.row(this);
-        irow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 6));
+        irow.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
         LinearLayout icol = Ui.col(this);
         icol.addView(Ui.text(this, "闲置自动降低透明度", 13.5f, Ui.INK, true));
-        TextView isub = Ui.text(this, idleDimSub(), 10, Ui.FAINT, false);
-        isub.setPadding(0, Ui.dp(this, 1), 0, 0);
-        icol.addView(isub);
         irow.addView(icol, new LinearLayout.LayoutParams(0, -2, 1));
         irow.addView(new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6),
                 new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
@@ -2646,92 +2762,10 @@ public class MainActivity extends Activity {
 
         content.addView(Ui.section(this, "外观"));
         LinearLayout look = Ui.card(this);
-        LinearLayout lrow = Ui.row(this);
-        LinearLayout lcol = Ui.col(this);
-        lcol.addView(Ui.text(this, "暗色模式", 13.5f, Ui.INK, true));
-        TextView ls = Ui.text(this, "深色底 + 亮字，晚上玩不刺眼", 10, Ui.FAINT, false);
-        ls.setPadding(0, Ui.dp(this, 2), 0, 0);
-        lcol.addView(ls);
-        lrow.addView(lcol, new LinearLayout.LayoutParams(0, -2, 1));
-        final IconSwitch lsw = new IconSwitch(this);
-        lsw.setChecked(Cfg.dark(this));
-        lsw.setOnToggleListener(new IconSwitch.OnToggleListener() {
-            @Override public void onToggleConfirmed(IconSwitch v, float rot, float remainDeg,
-                                                    long remainMs, float progress) {
-                Cfg.setBool(MainActivity.this, "dark_mode", v.isChecked());
-                applyThemeLive(v);
-            }
-        });
-        lrow.addView(lsw);
-        look.addView(lrow);
-        look.addView(divider());
-        LinearLayout animRow = Ui.row(this);
-        animRow.setPadding(0, Ui.dp(this, 12), 0, 0);
-        animRow.addView(Ui.text(this, "页面动画", 13.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        boolean isSlide = "slide".equals(Cfg.sp(this).getString("anim", "fade"));
-        final TextView anFade = animChip("叠化", !isSlide);
-        final TextView anSlide = animChip("滑入", isSlide);
-        animRow.addView(anFade);
-        animRow.addView(anSlide);
-        anFade.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Cfg.sp(MainActivity.this).edit().putString("anim", "fade").apply();
-                anFade.setTextColor(Ui.ACCENT);
-                anSlide.setTextColor(Ui.SUB);
-            }
-        });
-        anSlide.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Cfg.sp(MainActivity.this).edit().putString("anim", "slide").apply();
-                anSlide.setTextColor(Ui.ACCENT);
-                anFade.setTextColor(Ui.SUB);
-            }
-        });
-        look.addView(animRow);
-        look.addView(divider());
-        LinearLayout caRow = Ui.row(this);
-        caRow.setPadding(0, Ui.dp(this, 12), 0, 0);
-        LinearLayout caCol = Ui.col(this);
-        caCol.addView(Ui.text(this, "卡片动画", 13.5f, Ui.INK, true));
-        TextView cas = Ui.text(this, "点击卡片按钮时的动画效果", 10, Ui.FAINT, false);
-        cas.setPadding(0, Ui.dp(this, 2), 0, 0);
-        caCol.addView(cas);
-        caRow.addView(caCol, new LinearLayout.LayoutParams(0, -2, 1));
-        final TextView caNone = cardAnimChip("无", Cfg.cardAnim(this) == 0);
-        final TextView caQ = cardAnimChip("Q弹", Cfg.cardAnim(this) == 1);
-        LinearLayout.LayoutParams caLp1 = new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 34));
-        caLp1.leftMargin = Ui.dp(this, 8);
-        LinearLayout.LayoutParams caLp2 = new LinearLayout.LayoutParams(Ui.dp(this, 54), Ui.dp(this, 34));
-        caLp2.leftMargin = Ui.dp(this, 8);
-        caRow.addView(caNone, caLp1);
-        caRow.addView(caQ, caLp2);
-        caNone.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Cfg.setInt(MainActivity.this, "card_anim", 0);
-                caNone.setTextColor(Ui.onGlass(Ui.ACCENT));
-                caNone.setBackground(Ui.accentGlassBg(MainActivity.this, 10));
-                caQ.setTextColor(Ui.SUB);
-                caQ.setBackground(Ui.round(Ui.LAV, 10, MainActivity.this, 0, 0));
-            }
-        });
-        caQ.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Cfg.setInt(MainActivity.this, "card_anim", 1);
-                caQ.setTextColor(Ui.onGlass(Ui.ACCENT));
-                caQ.setBackground(Ui.accentGlassBg(MainActivity.this, 10));
-                caNone.setTextColor(Ui.SUB);
-                caNone.setBackground(Ui.round(Ui.LAV, 10, MainActivity.this, 0, 0));
-            }
-        });
-        look.addView(caRow);
-        look.addView(divider());
         LinearLayout crow = Ui.row(this);
-        crow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
+        crow.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
         LinearLayout ccol = Ui.col(this);
         ccol.addView(Ui.text(this, "主题色", 13.5f, Ui.INK, true));
-        TextView cs = Ui.text(this, "按钮、开关、滑杆的主色都跟着变", 10, Ui.FAINT, false);
-        cs.setPadding(0, Ui.dp(this, 2), 0, 0);
-        ccol.addView(cs);
         crow.addView(ccol, new LinearLayout.LayoutParams(0, -2, 1));
         View dot = new View(this);
         dot.setBackground(Ui.round(Ui.ACCENT, 9, this, 0, 0));
@@ -2748,12 +2782,9 @@ public class MainActivity extends Activity {
         look.addView(crow);
         look.addView(divider());
         LinearLayout prow = Ui.row(this);
-        prow.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 4));
+        prow.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
         LinearLayout pcol = Ui.col(this);
         pcol.addView(Ui.text(this, "背景粒子", 13.5f, Ui.INK, true));
-        TextView ps = Ui.text(this, "页面上飘一层很淡的光点 · 颜色 / 密集程度可调", 10, Ui.FAINT, false);
-        ps.setPadding(0, Ui.dp(this, 2), 0, 0);
-        pcol.addView(ps);
         prow.addView(pcol, new LinearLayout.LayoutParams(0, -2, 1));
         final TextView pState = Ui.pill(this, ParticleView.enabled(this) ? "开" : "关",
                 ParticleView.enabled(this) ? 0xFF15803D : Ui.FAINT,
@@ -2784,9 +2815,9 @@ content.addView(look);
         LinearLayout wr = Ui.row(this);
         LinearLayout wc = Ui.col(this);
         wc.addView(Ui.text(this, "服务断开提醒", 13.5f, Ui.INK, true));
-        TextView wsub = Ui.text(this, "无障碍被系统关掉时，回应用会提示一次", 10, Ui.FAINT, false);
-        wsub.setPadding(0, Ui.dp(this, 2), 0, 0);
-        wc.addView(wsub);
+        TextView wtag = Ui.text(this, "通知栏提醒", 10, Ui.FAINT, false);
+        wtag.setPadding(0, Ui.dp(this, 2), 0, 0);
+        wc.addView(wtag);
         wr.addView(wc, new LinearLayout.LayoutParams(0, -2, 1));
         android.widget.Switch wsw = new android.widget.Switch(this);
         Ui.tintSwitch(wsw);
@@ -2803,7 +2834,7 @@ content.addView(look);
         content.addView(Ui.section(this, "更多"));
         LinearLayout more = Ui.card(this);
         more.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        more.addView(moreRow("检查更新", "从 GitHub 看有没有新版本 · 当前 v" + Updater.installed(this),
+        more.addView(moreRow("检查更新", null,
                 new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Notif.toast(MainActivity.this, "正在检查…");
@@ -2824,27 +2855,51 @@ content.addView(look);
             }
         }));
         more.addView(divider());
-        more.addView(moreRow("更新日志", "所有版本改了什么", new View.OnClickListener() {
-            @Override public void onClick(View v) { showChangelog(); }
-        }));
-        more.addView(divider());
-        more.addView(moreRow("卡键解决", "对账 / 兜底释放 / 防抖 / 时序 / 按住保持 / 状态转储", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, StuckActivity.class));
+        java.util.ArrayList<Accordion.Item> logItems = new java.util.ArrayList<Accordion.Item>();
+        int curIdx = -1;
+        if (releases == null) {
+            logItems.add(new Accordion.Item("正在取版本列表…", null));
+        } else {
+            for (int k = 0; k < releases.size(); k++) {
+                Updater.Release r = releases.get(k);
+                boolean cur = isCurrentRelease(r.tag);
+                if (cur) curIdx = k;
+                logItems.add(cur ? Accordion.Item.row(r.tag, "当前") : Accordion.Item.row(r.tag));
             }
-        }));
+        }
+        logAcc = new Accordion(this, pageScroll, "更新日志", "",
+                logItems, curIdx, new Accordion.OnPick() {
+                    @Override public String onPick(int i) {
+                        if (releases == null || i < 0 || i >= releases.size()) return null;
+                        showReleaseNote(releases.get(i));
+                        return null;   // 父项不显示摘要，只看不改
+                    }
+                });
+        logAcc.setAutoClose(false);
+        logAcc.setColumns(2);              // 版本号改成两列：左→右、上→下依次变小
+        logAcc.setOnOpen(new Runnable() {
+            @Override public void run() { if (releases == null) loadReleases(); }
+        });
+        more.addView(logAcc.view());
         more.addView(divider());
-        more.addView(moreRow("输入注入方式", injectSubText(), new View.OnClickListener() {
-            @Override public void onClick(View v) { showInjectPicker(); }
-        }));
+        final java.util.ArrayList<Runnable> keepActs = new java.util.ArrayList<Runnable>();
+        final Accordion[] keepRef = new Accordion[1];
+        final Accordion keepAcc = new Accordion(this, pageScroll, "后台保活与前台识别",
+                "", keepItems(keepActs), -1, new Accordion.OnPick() {
+                    @Override public String onPick(int i) {
+                        if (i >= 0 && i < keepActs.size()) {
+                            Runnable r = keepActs.get(i);
+                            if (r != null) r.run();
+                        }
+                        keepActs.clear();
+                        keepRef[0].setItems(keepItems(keepActs));
+                        return null;             // 父项不显示摘要
+                    }
+                });
+        keepRef[0] = keepAcc;
+        more.addView(keepAcc.view());
         more.addView(divider());
-        more.addView(moreRow("后台保活与前台识别",
-                "电池优化 / 使用情况访问 / 无障碍 / 隐藏后台 / 白名单",
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { showKeepAliveGuide(); }
-                }));
-        more.addView(divider());
-        more.addView(moreRow("诊断", "键盘高亮、外设、注入结果、触摸测试", new View.OnClickListener() {
+        more.addView(moreRow("诊断", null, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Zoom.start(MainActivity.this, v, new Intent(MainActivity.this, DiagActivity.class));
             }
@@ -2852,28 +2907,108 @@ content.addView(look);
         content.addView(more);
     }
 
-    private String injectSubText() {
-        int mode = Cfg.injectMode(this);
-        String cur = "当前：" + MapService.backendName();
-        if (mode == 1) return "只用无障碍 · " + cur;
-        return "官方原版（跟激活方式走）· " + cur;
+    /** 这一条是不是「当前装着的这个版本」（tag 形如 v2.5.5-mod）。 */
+    private boolean isCurrentRelease(String tag) {
+        if (tag == null) return false;
+        String cur = "v" + Updater.installed(this);
+        if (tag.equalsIgnoreCase(cur)) return true;
+        return tag.equalsIgnoreCase("v" + Updater.installed(this).replace("-mod", "") + "-mod");
     }
 
-    private void showInjectPicker() {
-        final int mode = Cfg.injectMode(this);
-        String[] items = new String[]{
-                (mode == 0 ? "✓ " : "") + "官方原版（跟激活方式走，默认）",
-                (mode == 1 ? "✓ " : "") + "只用无障碍注入（不用 Shizuku）"
-        };
-        KfDialog.items(this, false, "输入注入方式 · 当前 " + MapService.backendName(), items,
-                new KfDialog.OnItem() {
-                    @Override public void onItem(int which) {
-                        Cfg.setInjectMode(MainActivity.this, which);
-                        MapService.refreshInjectorBackend();
-                        Notif.toast(MainActivity.this, "已切换：" + MapService.backendName());
-                        render();
-                    }
-                }, "关闭", 0.62f);
+    /** 注入方式的可选项：设置页的「按键输入注入方式」和键位页的「激活方式」共用这一份。 */
+    private java.util.List<Accordion.Item> injectItems() {
+        boolean ok = a11yOn();                       // 无障碍没开时两个子项都不要蓝框
+        int mode = Cfg.injectMode(this);
+        java.util.ArrayList<Accordion.Item> list = new java.util.ArrayList<Accordion.Item>();
+        list.add(Accordion.Item.tagged("Shizuku 激活", "按键不会冲突",
+                ok && mode == 0 ? "当前" : null));
+        list.add(Accordion.Item.tagged("无障碍激活", "按键会冲突",
+                ok && mode == 1 ? "当前" : null));
+        return list;
+    }
+
+    /** 「激活方式」父项右侧的胶囊：和「悬浮窗」那一行同一套判断（无障碍开没开）。 */
+    private void paintActPill(Accordion acc) {
+        if (acc == null) return;
+        boolean ok = a11yOn();
+        acc.setPillSummary(ok ? "就绪" : "去开启",
+                ok ? Ui.GREEN : Ui.AMBER, ok ? Ui.GREEN_BG : Ui.AMBER_BG);
+    }
+
+    /** 后台保活与前台识别：只留 5 项，每项右侧带一个只看状态的开关，点整行去做对应的事。 */
+    private java.util.List<Accordion.Item> keepItems(java.util.ArrayList<Runnable> acts) {
+        java.util.ArrayList<Accordion.Item> list = new java.util.ArrayList<Accordion.Item>();
+
+        final boolean bat = batteryIgnoring();
+        list.add(Accordion.Item.toggle("电池优化",
+                bat ? "已忽略电池优化" : "可能限制后台，点开设为无限制", bat));
+        acts.add(new Runnable() { @Override public void run() { openBatterySettings(); } });
+
+        final boolean hide = Cfg.sp(this).getBoolean("hide_recents", false);
+        list.add(Accordion.Item.toggle("隐藏后台",
+                hide ? "已隐藏：系统后台/最近任务里看不到键流" : "点一下开启：最近任务里隐藏键流", hide));
+        acts.add(new Runnable() {
+            @Override public void run() {
+                Cfg.sp(MainActivity.this).edit().putBoolean("hide_recents", !hide).apply();
+                Life.applyHideRecents(MainActivity.this);
+                Notif.toast(MainActivity.this, !hide ? "已隐藏后台" : "已恢复显示");
+            }
+        });
+
+        final boolean ua = FgAccess.usageAccess(this);
+        list.add(Accordion.Item.toggle("使用情况访问",
+                ua ? "已开启（前台识别兜底）" : "未开启，点开去授权", ua));
+        acts.add(new Runnable() { @Override public void run() { openUsageAccessSettings(); } });
+
+        final boolean ay = a11yOn();
+        list.add(Accordion.Item.toggle("无障碍服务",
+                ay ? "已开启（窗口状态变化主通道）" : "未开启，按键映射无法工作", ay));
+        acts.add(new Runnable() {
+            @Override public void run() {
+                if (ay) Notif.toast(MainActivity.this, "无障碍已开启");
+                else Notif.guideA11y(MainActivity.this);
+            }
+        });
+
+        final ShizukuActivation.State st = ShizukuActivation.state(this);
+        String sz;
+        if (st == ShizukuActivation.State.READY) sz = "已授权（dumpsys window 高优先级可用）";
+        else if (st == ShizukuActivation.State.NO_PERMISSION) sz = "未授权，点一下申请";
+        else if (st == ShizukuActivation.State.NOT_RUNNING) sz = "Shizuku 服务未启动";
+        else if (st == ShizukuActivation.State.NOT_INSTALLED) sz = "未安装（可选）";
+        else sz = "Shizuku 版本过低";
+        list.add(Accordion.Item.toggle("Shizuku 授权", sz, st == ShizukuActivation.State.READY));
+        acts.add(new Runnable() {
+            @Override public void run() {
+                if (st == ShizukuActivation.State.READY) {
+                    Notif.toast(MainActivity.this, "Shizuku 已授权");
+                } else if (st == ShizukuActivation.State.NOT_INSTALLED) {
+                    showShizukuInstallGuide();
+                } else if (st == ShizukuActivation.State.NOT_RUNNING) {
+                    showShizukuStartGuide();
+                } else if (st == ShizukuActivation.State.VERSION_TOO_LOW) {
+                    showShizukuVersionGuide();
+                } else {
+                    requestShizukuPermission();
+                }
+            }
+        });
+
+        return list;
+    }
+
+    /** 键位页「激活方式」那一行的关键词：就写现在实际在用的注入方式，不写整句。 */
+    private String injectName() {
+        if (Cfg.injectMode(this) == 1) return "无障碍注入";
+        boolean shz = Cfg.actShizuku(this)
+                && ShizukuActivation.state(this) == ShizukuActivation.State.READY;
+        return shz ? "Shizuku 注入" : "无障碍注入";
+    }
+
+    /** 父项折叠时那行摘要：当前用的是哪种注入 + 实际生效的后端。 */
+    private String injectSummary(int mode) {
+        String name = mode == 1 ? "无障碍注入" : "Shizuku 注入";
+        return name + " · " + MapService.backendName();
     }
 
     private void openUsageAccessSettings() {
@@ -2948,7 +3083,8 @@ content.addView(look);
             keepDialog = null;
         }
         LinearLayout card = Ui.col(this);
-        card.setBackground(Ui.round(Ui.CARD, 26, this, Ui.LINE, 1));
+        // 不再是一整块纯白：取页面卡片的色（不透明，压倒暗背景上的字要清楚）
+        card.setBackground(Ui.sheet(this, 26));
         card.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 12));
         card.addView(Ui.text(this, "后台保活与前台识别", 18, Ui.INK, true));
         TextView sub = Ui.text(this, "从最近任务删掉键流后，系统可能杀掉悬浮窗服务。\n当前设备：" + Build.MANUFACTURER + " " + Build.MODEL, 10.5f, Ui.FAINT, false);
@@ -3150,7 +3286,7 @@ content.addView(look);
                 + "4. 国产 ROM 白名单：自启动、电池优化无限制、后台弹出界面、悬浮窗、最近任务锁定/清理白名单。\n\n"
                 + "5. 仍识别不到：在游戏里打开一次悬浮窗，或重新打开键流；仍不行可导出诊断。";
         LinearLayout card = Ui.col(this);
-        card.setBackground(Ui.round(Ui.CARD, 26, this, Ui.LINE, 1));
+        card.setBackground(Ui.sheet(this, 26));
         card.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 12));
         card.addView(Ui.text(this, "保活排查清单", 18, Ui.INK, true));
         TextView tv = Ui.text(this, msg, 11.5f, Ui.SUB, false);
@@ -3185,26 +3321,33 @@ content.addView(look);
         checklistDialog = d;
     }
 
-    /** 先列出 GitHub 上的历代版本号，点某个版本再看那一版的更新公告。 */
-    private void showChangelog() {
-        final Dialog loading = KfDialog.message(this, false, "更新日志",
-                "正在从 GitHub 取版本列表…", null, null, "取消", null);
+    /** GitHub 上的历代版本：缓存一次，之后在「更多-更新日志」原地展开就是这份列表。 */
+    private static java.util.List<Updater.Release> releases;
+    private static boolean releasesLoading;
+    private Accordion logAcc;
+
+    private void loadReleases() {
+        if (releasesLoading) return;
+        releasesLoading = true;
         Updater.releases(this, new Updater.ListCb() {
             @Override public void onResult(final java.util.List<Updater.Release> list) {
-                try { loading.dismiss(); } catch (Throwable ignored) {}
+                releasesLoading = false;
                 if (list == null || list.isEmpty()) {
-                    KfDialog.message(MainActivity.this, false, "取不到版本列表",
-                            "网络或 GitHub 不通，可以先去 Releases 页看。",
-                            "去 GitHub", new KfDialog.Action() {
-                                @Override public void run() { Updater.openReleasesPage(MainActivity.this); }
-                            }, "关闭", null);
+                    Notif.toast(MainActivity.this, "取不到版本列表，网络或 GitHub 不通");
                     return;
                 }
-                String[] items = new String[list.size()];
-                for (int i = 0; i < list.size(); i++) items[i] = list.get(i).tag;
-                KfDialog.items(MainActivity.this, false, "更新日志", items, new KfDialog.OnItem() {
-                    @Override public void onItem(int which) { showReleaseNote(list.get(which)); }
-                }, "关闭", 0.5f);
+                releases = list;
+                if (logAcc == null) return;
+                java.util.ArrayList<Accordion.Item> items = new java.util.ArrayList<Accordion.Item>();
+                int ci = -1;
+                for (int k = 0; k < list.size(); k++) {
+                    Updater.Release r = list.get(k);
+                    boolean cur = isCurrentRelease(r.tag);
+                    if (cur) ci = k;
+                    items.add(cur ? Accordion.Item.row(r.tag, "当前") : Accordion.Item.row(r.tag));
+                }
+                logAcc.setItems(items);
+                logAcc.setSelected(ci);
             }
         });
     }
@@ -3295,12 +3438,15 @@ content.addView(look);
 
     private View moreRow(String title, String sub, View.OnClickListener l) {
         LinearLayout row = Ui.row(this);
-        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        row.setPadding(Ui.dp(this, 16), sub != null && sub.length() > 0 ? Ui.dp(this, 11) : Ui.dp(this, 9),
+                Ui.dp(this, 12), sub != null && sub.length() > 0 ? Ui.dp(this, 11) : Ui.dp(this, 9));
         LinearLayout col = Ui.col(this);
         col.addView(Ui.text(this, title, 13.5f, Ui.INK, true));
-        TextView s = Ui.text(this, sub, 10, Ui.FAINT, false);
-        s.setPadding(0, Ui.dp(this, 1), 0, 0);
-        col.addView(s);
+        if (sub != null && sub.length() > 0) {
+            TextView s = Ui.text(this, sub, 10, Ui.FAINT, false);
+            s.setPadding(0, Ui.dp(this, 1), 0, 0);
+            col.addView(s);
+        }
         row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6),
                 new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
@@ -3314,11 +3460,11 @@ content.addView(look);
         return t;
     }
 
-    private TextView cardAnimChip(String s, boolean on) {
-        TextView t = Ui.text(this, s, 12.5f, on ? Ui.onGlass(Ui.ACCENT) : Ui.SUB, true);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(on ? Ui.accentGlassBg(this, 10) : Ui.round(Ui.LAV, 10, this, 0, 0));
-        return t;
+    /** 页面动画三个选项的选中态：只改文字颜色，和原来两个 chip 的表现一致。 */
+    private void animChipColor(TextView fade, TextView slide, TextView cont, String mode) {
+        fade.setTextColor(Cfg.ANIM_FADE.equals(mode) ? Ui.ACCENT : Ui.SUB);
+        slide.setTextColor(Cfg.ANIM_SLIDE.equals(mode) ? Ui.ACCENT : Ui.SUB);
+        cont.setTextColor(Cfg.ANIM_CONTINUATION.equals(mode) ? Ui.ACCENT : Ui.SUB);
     }
 
     private TextView styleChip(String s, boolean on) {

@@ -1364,7 +1364,7 @@ public class EditActivity extends ZoomActivity {
         KeyDialog(Activity a) {
             super(a);
             LinearLayout box = Ui.col(a);
-            box.setBackground(Ui.round(0xFFFFFFFF, 24, a, 0, 0));
+            box.setBackground(Ui.sheet(a, 24));      // 原来是死白，暗色下一整块白板
             box.setPadding(Ui.dp(a, 24), Ui.dp(a, 24), Ui.dp(a, 24), Ui.dp(a, 18));
 
             TextView t = Ui.text(a, "按下键盘上的按键", 18, Ui.INK, true);
@@ -1380,7 +1380,7 @@ public class EditActivity extends ZoomActivity {
             mouseTip.setPadding(0, Ui.dp(a, 6), 0, 0);
             final LinearLayout keyBox = Ui.col(a);
             keyBox.setGravity(Gravity.CENTER);
-            keyBox.setBackground(Ui.round(Ui.LAV, 14, a, 0, 0));
+            keyBox.setBackground(Ui.chip(a, 14));
             keyBox.setPadding(Ui.dp(a, 16), Ui.dp(a, 28), Ui.dp(a, 16), Ui.dp(a, 26));
             keyBox.addView(listText);
             keyBox.addView(mouseTip);
@@ -1401,7 +1401,7 @@ public class EditActivity extends ZoomActivity {
                 final int mi = i;
                 TextView chip = Ui.text(a, mn[i], 13, Ui.SUB, true);
                 chip.setGravity(Gravity.CENTER);
-                chip.setBackground(Ui.round(Ui.LAV, 12, a, 0, 0));
+                chip.setBackground(Ui.chip(a, 12));
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1);
                 if (i > 0) p.leftMargin = Ui.dp(a, 8);
                 chip.setOnClickListener(new View.OnClickListener() {
@@ -1446,7 +1446,7 @@ public class EditActivity extends ZoomActivity {
                 final int c = i;
                 TextView chip = Ui.text(a, cn[i], 13, Ui.SUB, true);
                 chip.setGravity(Gravity.CENTER);
-                chip.setBackground(Ui.round(Ui.LAV, 12, a, 0, 0));
+                chip.setBackground(Ui.chip(a, 12));
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1);
                 if (i > 0) p.leftMargin = Ui.dp(a, 8);
                 chip.setOnClickListener(new View.OnClickListener() {
@@ -1523,6 +1523,13 @@ public class EditActivity extends ZoomActivity {
             setCanceledOnTouchOutside(true);
         }
 
+        @Override protected void onStart() {
+            super.onStart();
+            // 面板自己带圆角和材质，窗口底必须透明，否则暗色下四周会留一圈系统白边
+            Window w = getWindow();
+            if (w != null) w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+        }
+
         private void refresh() {
             if (rec.isEmpty()) {
                 listText.setText("等待输入…");
@@ -1547,7 +1554,7 @@ public class EditActivity extends ZoomActivity {
                 boolean sel = multi && i == combo;
                 comboChips[i].setTextColor(sel ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
                 comboChips[i].setBackground(sel ? Ui.accentGlassBg(getContext(), 12)
-                        : Ui.round(Ui.LAV, 12, getContext(), 0, 0));
+                        : Ui.chip(getContext(), 12));
             }
             if (trigBox != null) trigBox.setVisibility(trigHold > 0 ? View.VISIBLE : View.GONE);
             if (trigValue != null) trigValue.setText(trigHold + " ms");
@@ -1560,7 +1567,7 @@ public class EditActivity extends ZoomActivity {
                 boolean sel = (i == 0) == (trigHold == 0);
                 modeChips[i].setTextColor(sel ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
                 modeChips[i].setBackground(sel ? Ui.accentGlassBg(getContext(), 12)
-                        : Ui.round(Ui.LAV, 12, getContext(), 0, 0));
+                        : Ui.chip(getContext(), 12));
             }
             ok.setAlpha(rec.isEmpty() ? 0.4f : 1f);
         }

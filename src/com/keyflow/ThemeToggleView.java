@@ -548,6 +548,8 @@ public class ThemeToggleView extends View {
 
     @Override // android.view.View
     protected void onDraw(Canvas canvas) {
+        // 点击/长按都不再放大缩小：缩放系数固定 1，动画照跑也画不出放大效果
+        this.scale = 1.0f;
         int width = getWidth();
         int height = getHeight();
         if (width <= 0 || height <= 0) {
