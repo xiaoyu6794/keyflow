@@ -490,55 +490,146 @@ public class GlassThumb extends FrameLayout {
         }
     }
 
+    /* JADX WARN: Can't wrap try/catch for region: R(40:0|1|2|3|(1:5)(1:98)|6|(1:8)(1:97)|9|(1:11)(1:96)|12|(18:23|24|(2:29|(1:31))|32|(2:36|(11:42|(1:44)(1:77)|45|46|47|48|(1:50)(1:74)|51|(8:53|54|55|56|57|58|59|(4:61|62|63|64))|71|72)(1:40))|78|(1:38)|42|(0)(0)|45|46|47|48|(0)(0)|51|(0)|71|72)|79|(1:81)|82|(1:84)|85|(1:87)|88|(1:90)|91|(1:93)(1:95)|94|24|(2:29|(0))|32|(13:36|(0)|42|(0)(0)|45|46|47|48|(0)(0)|51|(0)|71|72)|78|(0)|42|(0)(0)|45|46|47|48|(0)(0)|51|(0)|71|72|(1:(0))) */
+    /* JADX WARN: Removed duplicated region for block: B:31:0x019b A[Catch: all -> 0x02a3, TryCatch #0 {all -> 0x02a3, blocks: (B:3:0x0001, B:6:0x000a, B:9:0x0021, B:12:0x0030, B:14:0x0091, B:16:0x0099, B:18:0x00a1, B:20:0x00a9, B:24:0x0149, B:27:0x014f, B:29:0x0155, B:31:0x019b, B:32:0x01b1, B:38:0x01d1, B:42:0x01d6, B:45:0x01e3, B:48:0x0207, B:51:0x0216, B:53:0x0228, B:56:0x0249, B:59:0x026f, B:61:0x0278, B:64:0x0299, B:71:0x029e, B:79:0x00b5, B:81:0x00b9, B:82:0x00be, B:84:0x00c2, B:85:0x00c7, B:87:0x00cb, B:88:0x00d0, B:90:0x00d4, B:91:0x00d9, B:93:0x0110, B:94:0x0127, B:95:0x0122), top: B:2:0x0001 }] */
+    /* JADX WARN: Removed duplicated region for block: B:38:0x01d1 A[Catch: all -> 0x02a3, TryCatch #0 {all -> 0x02a3, blocks: (B:3:0x0001, B:6:0x000a, B:9:0x0021, B:12:0x0030, B:14:0x0091, B:16:0x0099, B:18:0x00a1, B:20:0x00a9, B:24:0x0149, B:27:0x014f, B:29:0x0155, B:31:0x019b, B:32:0x01b1, B:38:0x01d1, B:42:0x01d6, B:45:0x01e3, B:48:0x0207, B:51:0x0216, B:53:0x0228, B:56:0x0249, B:59:0x026f, B:61:0x0278, B:64:0x0299, B:71:0x029e, B:79:0x00b5, B:81:0x00b9, B:82:0x00be, B:84:0x00c2, B:85:0x00c7, B:87:0x00cb, B:88:0x00d0, B:90:0x00d4, B:91:0x00d9, B:93:0x0110, B:94:0x0127, B:95:0x0122), top: B:2:0x0001 }] */
+    /* JADX WARN: Removed duplicated region for block: B:44:0x01dc  */
+    /* JADX WARN: Removed duplicated region for block: B:50:0x0210  */
+    /* JADX WARN: Removed duplicated region for block: B:53:0x0228 A[Catch: all -> 0x02a3, TRY_LEAVE, TryCatch #0 {all -> 0x02a3, blocks: (B:3:0x0001, B:6:0x000a, B:9:0x0021, B:12:0x0030, B:14:0x0091, B:16:0x0099, B:18:0x00a1, B:20:0x00a9, B:24:0x0149, B:27:0x014f, B:29:0x0155, B:31:0x019b, B:32:0x01b1, B:38:0x01d1, B:42:0x01d6, B:45:0x01e3, B:48:0x0207, B:51:0x0216, B:53:0x0228, B:56:0x0249, B:59:0x026f, B:61:0x0278, B:64:0x0299, B:71:0x029e, B:79:0x00b5, B:81:0x00b9, B:82:0x00be, B:84:0x00c2, B:85:0x00c7, B:87:0x00cb, B:88:0x00d0, B:90:0x00d4, B:91:0x00d9, B:93:0x0110, B:94:0x0127, B:95:0x0122), top: B:2:0x0001 }] */
+    /* JADX WARN: Removed duplicated region for block: B:74:0x0214  */
+    /* JADX WARN: Removed duplicated region for block: B:77:0x01e0  */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
     private boolean capture(float f, float f2) {
+        boolean z;
+        boolean z2;
         try {
             float dp = dp(this.staticGlass ? 16.0f : C_S);
-            float halfW = (getWidth() / 2.0f) * (this.staticGlass ? 1.0f : 1.6800001f);
-            float halfH = (getHeight() / 2.0f) * (this.staticGlass ? 1.0f : 1.4f);
-            this.winL = (float) Math.floor((f - halfW) - dp);
-            this.winT = (float) Math.floor((f2 - halfH) - dp);
-            this.winR = (float) Math.ceil(f + halfW + dp);
-            this.winB = (float) Math.ceil(f2 + halfH + dp);
-            int w = Math.max(1, Math.round(this.winR - this.winL));
-            int h = Math.max(1, Math.round(this.winB - this.winT));
-            int sw = Math.max(1, Math.round(w * DS_BG));
-            int sh = Math.max(1, Math.round(h * DS_BG));
-            boolean wantEdge = !this.staticGlass;
-            boolean sizeChanged = this.bgBmp == null || this.bgBmp.getWidth() != sw || this.bgBmp.getHeight() != sh
-                    || this.barBmp == null || this.barBmp.getWidth() != w || this.barBmp.getHeight() != h
-                    || this.rowBmp == null || this.rowBmp.getWidth() != w || this.rowBmp.getHeight() != h
-                    || (wantEdge && (this.edgeBmp == null || this.edgeBmp.getWidth() != w || this.edgeBmp.getHeight() != h));
-            if (sizeChanged) {
-                recycleQuietly(this.bgBmp);
-                recycleQuietly(this.barBmp);
-                recycleQuietly(this.rowBmp);
-                recycleQuietly(this.edgeBmp);
-                this.bgBmp = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888);
-                this.bgCv = new Canvas(this.bgBmp);
-                this.barBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                this.barCv = new Canvas(this.barBmp);
-                this.rowBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                this.rowCv = new Canvas(this.rowBmp);
-                if (wantEdge) {
-                    this.edgeBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-                    this.edgeCv = new Canvas(this.edgeBmp);
-                } else {
-                    this.edgeBmp = null;
-                    this.edgeCv = null;
-                }
-                this.bgSrc.set(0, 0, sw, sh);
-                this.fullSrc.set(0, 0, w, h);
-                int n = sw * sh;
-                this.blurA = new int[n];
-                this.blurB = new int[n];
-                if (this.gl != null) {
-                    this.gl.bgShader = null;
-                    this.gl.barShader = null;
-                    this.gl.rowShader = null;
-                }
+            float f3 = 1.0f;
+            float width = (getWidth() / 2.0f) * (this.staticGlass ? 1.0f : 1.6800001f);
+            float height = getHeight() / 2.0f;
+            if (!this.staticGlass) {
+                f3 = 1.4f;
             }
+            float f4 = height * f3;
+            this.winL = (float) Math.floor((f - width) - dp);
+            this.winT = (float) Math.floor((f2 - f4) - dp);
+            this.winR = (float) Math.ceil(f + width + dp);
+            this.winB = (float) Math.ceil(f2 + f4 + dp);
+            int max = Math.max(1, Math.round(this.winR - this.winL));
+            int max2 = Math.max(1, Math.round(this.winB - this.winT));
+            int max3 = Math.max(1, Math.round(max * DS_BG));
+            int max4 = Math.max(1, Math.round(max2 * DS_BG));
+            if (this.bgBmp != null && this.bgBmp.getWidth() == max3 && this.bgBmp.getHeight() == max4 && this.rowBmp.getWidth() == max && this.rowBmp.getHeight() == max2) {
+                z = false;
+                if (this.gl != null && (z || this.gl.bgShader == null)) {
+                    this.gl.bgShader = new BitmapShader(this.bgBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    this.gl.barShader = new BitmapShader(this.barBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    this.gl.rowShader = new BitmapShader(this.rowBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    linear(this.gl.bgShader);
+                    linear(this.gl.barShader);
+                    linear(this.gl.rowShader);
+                    if (this.edgeBmp != null) {
+                        this.gl.edgeShader = new BitmapShader(this.edgeBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                        linear(this.gl.edgeShader);
+                    }
+                }
+                float left = getLeft() + getTranslationX();
+                float top = getTop() + getTranslationY();
+                if (!this.dirtyAll && !z) {
+                    z2 = false;
+                    if (z2 && !this.dirtyBg) {
+                        return true;
+                    }
+                    this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
+                    int save = this.bgCv.save();
+                    this.bgCv.scale(DS_BG, DS_BG);
+                    this.bgCv.translate(-(this.winL + left), -(this.winT + top));
+                    this.source.drawBackdrop(this.bgCv);
+                    this.bgCv.restoreToCount(save);
+                    blurBox(max3, max4, Math.max(1, Math.round(dp(!this.staticGlass ? 2.2f : 4.0f) * DS_BG)));
+                    if (z2) {
+                        this.barBmp.eraseColor(0);
+                        int save2 = this.barCv.save();
+                        this.barCv.translate(-(this.winL + left), -(this.winT + top));
+                        try {
+                            this.source.drawBar(this.barCv);
+                        } catch (Throwable th) {
+                        }
+                        this.barCv.restoreToCount(save2);
+                        this.rowBmp.eraseColor(0);
+                        int save3 = this.rowCv.save();
+                        this.rowCv.translate(-(this.winL + left), -(this.winT + top));
+                        try {
+                            this.source.drawRow(this.rowCv);
+                        } catch (Throwable th2) {
+                        }
+                        this.rowCv.restoreToCount(save3);
+                        if (this.edgeBmp != null) {
+                            this.edgeBmp.eraseColor(0);
+                            int save4 = this.edgeCv.save();
+                            this.edgeCv.translate(-(left + this.winL), -(top + this.winT));
+                            try {
+                                this.source.drawBarStroke(this.edgeCv);
+                            } catch (Throwable th3) {
+                            }
+                            this.edgeCv.restoreToCount(save4);
+                        }
+                    }
+                    this.dirtyAll = false;
+                    this.dirtyBg = false;
+                    return true;
+                }
+                z2 = true;
+                if (z2) {
+                }
+                this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
+                int save5 = this.bgCv.save();
+                this.bgCv.scale(DS_BG, DS_BG);
+                this.bgCv.translate(-(this.winL + left), -(this.winT + top));
+                this.source.drawBackdrop(this.bgCv);
+                this.bgCv.restoreToCount(save5);
+                blurBox(max3, max4, Math.max(1, Math.round(dp(!this.staticGlass ? 2.2f : 4.0f) * DS_BG)));
+                if (z2) {
+                }
+                this.dirtyAll = false;
+                this.dirtyBg = false;
+                return true;
+            }
+            if (this.bgBmp != null) {
+                this.bgBmp.recycle();
+            }
+            if (this.barBmp != null) {
+                this.barBmp.recycle();
+            }
+            if (this.rowBmp != null) {
+                this.rowBmp.recycle();
+            }
+            if (this.edgeBmp != null) {
+                this.edgeBmp.recycle();
+            }
+            this.bgBmp = Bitmap.createBitmap(max3, max4, Bitmap.Config.ARGB_8888);
+            this.bgCv = new Canvas(this.bgBmp);
+            this.barBmp = Bitmap.createBitmap(max, max2, Bitmap.Config.ARGB_8888);
+            this.barCv = new Canvas(this.barBmp);
+            this.rowBmp = Bitmap.createBitmap(max, max2, Bitmap.Config.ARGB_8888);
+            this.rowCv = new Canvas(this.rowBmp);
+            if (!this.staticGlass) {
+                this.edgeBmp = Bitmap.createBitmap(max, max2, Bitmap.Config.ARGB_8888);
+                this.edgeCv = new Canvas(this.edgeBmp);
+            } else {
+                this.edgeBmp = null;
+                this.edgeCv = null;
+            }
+            this.bgSrc.set(0, 0, max3, max4);
+            this.fullSrc.set(0, 0, max, max2);
             this.winDst.set(this.winL, this.winT, this.winR, this.winB);
-            if (this.gl != null && this.gl.bgShader == null) {
+            int i = max3 * max4;
+            this.blurA = new int[i];
+            this.blurB = new int[i];
+            z = true;
+            if (this.gl != null) {
                 this.gl.bgShader = new BitmapShader(this.bgBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 this.gl.barShader = new BitmapShader(this.barBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 this.gl.rowShader = new BitmapShader(this.rowBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
@@ -546,65 +637,44 @@ public class GlassThumb extends FrameLayout {
                 linear(this.gl.barShader);
                 linear(this.gl.rowShader);
                 if (this.edgeBmp != null) {
-                    this.gl.edgeShader = new BitmapShader(this.edgeBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                    linear(this.gl.edgeShader);
-                } else {
-                    this.gl.edgeShader = new BitmapShader(this.gl.emptyBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                    linear(this.gl.edgeShader);
                 }
             }
-            float left = getLeft() + getTranslationX();
-            float top = getTop() + getTranslationY();
-            this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
-            int save = this.bgCv.save();
-            this.bgCv.scale(DS_BG, DS_BG);
-            this.bgCv.translate(-(this.winL + left), -(this.winT + top));
-            try {
+            float left2 = getLeft() + getTranslationX();
+            float top2 = getTop() + getTranslationY();
+            if (!this.dirtyAll) {
+                z2 = false;
+                if (z2) {
+                }
+                this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
+                int save52 = this.bgCv.save();
+                this.bgCv.scale(DS_BG, DS_BG);
+                this.bgCv.translate(-(this.winL + left2), -(this.winT + top2));
                 this.source.drawBackdrop(this.bgCv);
-            } catch (Throwable th) {
-            }
-            this.bgCv.restoreToCount(save);
-            blurBox(sw, sh, Math.max(1, Math.round(dp(this.staticGlass ? 4.0f : 2.2f) * DS_BG)));
-            this.barBmp.eraseColor(0);
-            int save2 = this.barCv.save();
-            this.barCv.translate(-(this.winL + left), -(this.winT + top));
-            try {
-                this.source.drawBar(this.barCv);
-            } catch (Throwable th2) {
-            }
-            this.barCv.restoreToCount(save2);
-            this.rowBmp.eraseColor(0);
-            int save3 = this.rowCv.save();
-            this.rowCv.translate(-(this.winL + left), -(this.winT + top));
-            try {
-                this.source.drawRow(this.rowCv);
-            } catch (Throwable th3) {
-            }
-            this.rowCv.restoreToCount(save3);
-            if (this.edgeBmp != null) {
-                this.edgeBmp.eraseColor(0);
-                int save4 = this.edgeCv.save();
-                this.edgeCv.translate(-(this.winL + left), -(this.winT + top));
-                try {
-                    this.source.drawBarStroke(this.edgeCv);
-                } catch (Throwable th4) {
+                this.bgCv.restoreToCount(save52);
+                blurBox(max3, max4, Math.max(1, Math.round(dp(!this.staticGlass ? 2.2f : 4.0f) * DS_BG)));
+                if (z2) {
                 }
-                this.edgeCv.restoreToCount(save4);
+                this.dirtyAll = false;
+                this.dirtyBg = false;
+                return true;
+            }
+            z2 = true;
+            if (z2) {
+            }
+            this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
+            int save522 = this.bgCv.save();
+            this.bgCv.scale(DS_BG, DS_BG);
+            this.bgCv.translate(-(this.winL + left2), -(this.winT + top2));
+            this.source.drawBackdrop(this.bgCv);
+            this.bgCv.restoreToCount(save522);
+            blurBox(max3, max4, Math.max(1, Math.round(dp(!this.staticGlass ? 2.2f : 4.0f) * DS_BG)));
+            if (z2) {
             }
             this.dirtyAll = false;
             this.dirtyBg = false;
             return true;
-        } catch (Throwable th5) {
+        } catch (Throwable th4) {
             return false;
-        }
-    }
-
-    private static void recycleQuietly(Bitmap bitmap) {
-        if (bitmap != null) {
-            try {
-                bitmap.recycle();
-            } catch (Throwable th) {
-            }
         }
     }
 
