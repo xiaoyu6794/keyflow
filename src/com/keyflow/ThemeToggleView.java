@@ -18,9 +18,9 @@ import android.view.animation.OvershootInterpolator;
 public class ThemeToggleView extends View {
     private static final long BOUNCE_MS = 120;
     private static final long LONG_PRESS_MS = 280;
-    private static final float LONG_SPIN_DEG_PER_SEC = 1800.0f;
-    private static final float ROTATE_DEG = 1080.0f;
-    private static final long ROTATE_MS = 650;
+    private static final float LONG_SPIN_DEG_PER_SEC = 900.0f;
+    private static final float ROTATE_DEG = 720.0f;
+    private static final long ROTATE_MS = 1000;
     private static final long SCALE_MS = 160;
     private static final long SHRINK_MS = 75;
     private static final float SHRINK_SCALE = 0.76f;

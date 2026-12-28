@@ -60,6 +60,17 @@ public class MainActivity extends Activity {
     private ScrollView pageScroll;
     private FrameLayout pageHost;          // 页面根，粒子层夹在底色和内容之间
     private ParticleView particleLayer;
+    /**
+     * 主题揭示期间的「配色覆盖」：圆形揭示没盖到滑块时，新页滑块已经按新主题重绘了，
+     * 玻璃层又不受揭示裁剪，看起来就是「圆还没到它先变色」。用旧主题配色建新页，
+     * 揭示结束（finishThemeSwap）再换回新配色。
+     */
+    private Boolean swapDark;
+    /** 背景舞台：粒子 + 滚动内容。液态玻璃把它当采样源，导航条自己不在里面，不会递归采样。 */
+    private FrameLayout stage;
+    /** 液态玻璃底；null = 回退到 res/drawable/nav_glass_* 的毛玻璃。 */
+    private View navGlassView;
+    private static boolean liquidDead = false;   // 库初始化失败过一次就不再尝试
     /** 上一次 render 画的是哪个页签：相同就保住滚动位置，不同才回到顶部。 */
     private int renderedTab = -1;
     /** 滚动恢复的代际号：每次重绘自增，旧的恢复任务看到号变了就退出。 */
@@ -269,8 +280,13 @@ public class MainActivity extends Activity {
         Ui.applyTheme(this);
         applySystemBars(true);
         if (pageHost != null) pageHost.setBackground(Ui.bg(this));
+        if (stage != null) stage.setBackground(Ui.bg(this));   // 滑块采样源的页面底也要跟着换
         navGlass();
-        if (navThumb != null) navThumb.setBackground(Ui.glassThumb(this, 20));
+        if (navThumb != null) {              // 玻璃层的 tint 要跟着主题换：整体重装一次
+            navThumb.removeAllViews();
+            navThumb.setBackground(null);
+            installThumbGlass(navThumb);
+        }
         if (navScrim != null) navScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{Ui.BG & 0x00FFFFFF, Ui.BG}));
@@ -288,12 +304,14 @@ public class MainActivity extends Activity {
                 particleLayer.setClickable(false);
                 particleLayer.setFocusable(false);
                 // 垫在内容之下：卡片半透明，粒子能透出一点轮廓
-                pageHost.addView(particleLayer, 0, new FrameLayout.LayoutParams(-1, -1));
+                ViewGroup host = stage != null ? stage : pageHost;
+                host.addView(particleLayer, 0, new FrameLayout.LayoutParams(-1, -1));
             } else {
                 particleLayer.reload();
             }
         } else if (particleLayer != null) {
-            pageHost.removeView(particleLayer);
+            if (stage != null && particleLayer.getParent() == stage) stage.removeView(particleLayer);
+            else pageHost.removeView(particleLayer);
             particleLayer = null;
         }
     }
@@ -333,6 +351,9 @@ public class MainActivity extends Activity {
         pendingRestoreY = -1;
         pendingRestoreTab = -1;
         for (int i = 0; i < heldScroll.length; i++) heldScroll[i] = -1;
+        // 底色（stage / pageHost 的柔光场）在建树时就把亮暗烘焙进去了（见 Ui.Field），
+        // 换主题不会让旧页面提前变色，所以揭示圆之外一直是旧配色，不需要截屏垫层。
+        final boolean oldDark = Ui.dark;   // 揭示期间新页要用旧配色建（滑块/导航条）
         Ui.applyTheme(this);
         applySystemBars(false);          // 底色先切，状态栏图标等扩散完再切，免得提前闪
         final int keep = tab;
@@ -360,6 +381,7 @@ public class MainActivity extends Activity {
                 navItems.clear();
                 navIcons.clear();
                 navLabels.clear();
+                swapDark = oldDark;        // buildRoot 里滑块/导航条按旧配色建
                 final View fresh = buildRoot();
                 host.addView(fresh, new FrameLayout.LayoutParams(-1, -1));
                 pendingFresh = fresh;
@@ -413,7 +435,7 @@ public class MainActivity extends Activity {
 
     /**
      * Material 标准缓动 cubic-bezier(0.4, 0, 0.2, 1)，末段再叠 3% 的极轻过冲。
-     * 半径本身留了 20dp 余量，过冲不会露出屏幕边缘。
+     * 半径本身留了 20dp 余量，过冲不会露出屏幕边缘。（b352 的行为）
      */
     private android.view.animation.Interpolator themeEasing() {
         final android.view.animation.Interpolator base =
@@ -445,6 +467,21 @@ public class MainActivity extends Activity {
             setContentView(fresh);
         }
         fresh.setAlpha(1f);
+        if (swapDark != null) {          // 揭示结束：滑块/导航条换回新主题配色
+            swapDark = null;
+            navGlass();
+            if (navBox != null && navGlassView != null) {   // 导航条玻璃按新配色重装
+                navBox.removeView(navGlassView);
+                navGlassView = null;
+            }
+            installLiquidNav();
+            if (navThumb != null) {
+                navThumb.removeAllViews();
+                navThumb.setBackground(null);
+                installThumbGlass(navThumb);
+                navThumb.invalidate();      // 换完主题立刻按新配色重绘（sDarkBake 已更新）
+            }
+        }
         applyBarIcons();                 // 扩散完了再切状态栏/导航栏图标
         themeDone();
     }
@@ -655,23 +692,206 @@ public class MainActivity extends Activity {
     }
 
     private NavBar navBox;
-    private View navThumb;
+    private GlassThumb navThumb;
+    private FrameLayout.LayoutParams navThumbLp;
     private View navScrim;
     /** 纯 XML 仿毛玻璃胶囊底（res/drawable/nav_glass_*.xml），不再抓屏做实时模糊。 */
     private void navGlass() {
         if (navBox == null) return;
         // 工程没有 R（aapt2 只链接、不生成 R.java），按资源名取 id
         int id = getResources().getIdentifier(
-                Ui.dark ? "nav_glass_dark" : "nav_glass_light", "drawable", getPackageName());
+                themeDarkBake() ? "nav_glass_dark" : "nav_glass_light", "drawable", getPackageName());
         if (id == 0) { navBox.setBackground(Ui.glass(this, 24)); return; }
         navBox.setBackgroundResource(id);
     }
+    /**
+     * 底部导航的液态玻璃底（QWEA0/Liquid-Glass-Android，:liquidglass AAR 的 classes.jar 已并进 libs/）。
+     * 玻璃自己采样「舞台」（粒子 + 滚动内容），所以必须垫在导航子项之下、且不在采样源里，否则会递归。
+     * API 33 以下、或库初始化抛异常，一律回退 nav_glass_* 的 XML 毛玻璃，保证不崩不白屏。
+     */
+    private void installLiquidNav() {
+        if (navBox == null) return;
+        if (liquidDead || Build.VERSION.SDK_INT < 33) { navGlass(); return; }
+        // 揭示期（swapDark != null）：不装 LiquidGlassView，只留 XML 静态玻璃。
+        // 库玻璃走 RenderEffect/硬件模糊，是独立 RenderNode，圆形揭示的裁剪裁不到它，
+        // 圆还没扩到导航条时它就已经按新底色重画 → 导航条看起来「提前变色」。
+        // 静态玻璃是普通 drawable，老老实实被 reveal 裁，圆到了才露出。
+        // 揭示结束 finishThemeSwap 会统一重装真玻璃（那时 swapDark 已清空）。
+        if (swapDark != null) { navGlassView = null; navGlass(); return; }
+        try {
+            com.example.liquidglass.LiquidGlassView g = new com.example.liquidglass.LiquidGlassView(this);
+            g.setCornerRadius(Ui.dp(this, 24));
+            final boolean darkGlass = themeDarkBake();   // 揭示期沿用旧配色
+            // 材质决定模糊强度：CLEAR 的 blurScale 只有 0.35，浅色用它等于把模糊砍到 1/3，
+            // 背后文字就透出来了。两种主题统一用 REGULAR（blurScale 1.0），浅色只靠 tint 提亮。
+            g.setMaterial(com.example.liquidglass.GlassMaterial.REGULAR);
+            g.setEnableBackdropBlur(true);               // 背景模糊显式打开，不吃默认值
+            g.setHighQualityBlur(true);
+            g.setUseHardwareBlurWhenPossible(true);
+            g.setBlurMethod(com.example.liquidglass.BlurMethod.SMART);
+            g.setSaturation(140f);
+            // 全分辨率采样：降采样会把 9.5sp 的导航文字直接糊成一团，只剩图标看得见
+            g.setGlobalDownsampleFactor(1f);
+            g.setAberrationDownsample(1f);
+            g.setDispersionDownsample(1f);                       // 与库默认一致，两主题同值
+            // 物理参数（弯折/厚度/衰减/色散）两主题完全相同，浅色不再单独降档
+            g.setRefractionHeight(Ui.dp(this, 14));      // 边缘弯折幅度（12~16dp）
+            g.setBevelWidth(Ui.dp(this, 34));            // 玻璃「厚度」带（36~44dp 量级，边缘才有真实折射）
+            g.setRefractionFalloff(2f);
+            g.setDispersionStrength(0.42f);              // 边缘 RGB 色散：看得见棱镜边但不至于整圈彩虹
+            g.setEnableSensorHighlight(themeDarkBake());  // 浅色不要跟重力跑的高光，只留顶部渐亮            // 高光跟重力走
+            g.setEnableAdaptiveTint(darkGlass);          // 浅色不做自适应染色，否则会越染越暗
+            g.setEnableShadow(false);
+            g.setEnablePressEffect(false);               // 导航条自己已有按压缩放
+            g.setCollectFrameStats(false);
+            // 浅色：高透亮白偏冰蓝；深色：才用深色玻璃
+            g.setGlassTint(darkGlass ? 0x33101820 : 0x66F4FAFF);
+            g.setEdgeHighlightBorderWidth(Ui.dp(this, 1));
+            g.setEdgeHighlightOpacity(darkGlass ? 90f : 70f);
+            g.setEnableDynamicBackground(true);          // 背景会动：必须开，否则玻璃冻结
+            if (stage != null) g.setBackdropSource(stage);
+            g.setClickable(false);
+            g.setFocusable(false);
+            g.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            navBox.addView(g, 0, new FrameLayout.LayoutParams(-1, -1));
+            // 底下那层 nav_glass_* 保留：万一玻璃在某个 ROM 上采不到背景，
+            // 至少还是原来的毛玻璃胶囊，不会变成一段没底的文字
+            navGlassView = g;
+        } catch (Throwable t) {
+            liquidDead = true;
+            navGlassView = null;
+            navGlass();                                  // 回退 XML 毛玻璃
+        }
+    }
+
+    /**
+     * 滑块本体：纯自绘的液态玻璃胶囊（GlassThumb + AGSL）。
+     * 采样源 = 页面柔光底 + 导航条胶囊底 + 导航行图标文字（不含滑块自身 → 不递归、无重影）。
+     */
+    private void installThumbGlass(final GlassThumb t) {
+        if (t == null) return;
+        GlassThumb.sDarkBake = themeDarkBake();
+        t.setBackground(null);
+        t.installRim();
+        t.setSource(new GlassThumb.Source() {
+            /** 背景层：页面柔光底 + 滚动内容（延伸到导航栏下方）。1/2 捕获 + 预模糊后做平滑折射。不含图标/滑块自身。 */
+            @Override public void drawBackdrop(android.graphics.Canvas c) {
+                if (navBox == null) return;
+                float bx = navBox.getLeft(), by = navBox.getTop();
+                // ① 页面底（柔光场）
+                android.graphics.drawable.Drawable bg = stage != null ? stage.getBackground() : null;
+                if (bg != null) {
+                    int s = c.save();
+                    c.translate(-bx, -by);
+                    bg.draw(c);
+                    c.restoreToCount(s);
+                }
+                // ② 滚动内容（卡片/文字等真实页面内容，滚到导航条下方时也参与磨砂模糊与提饱和）
+                if (pageScroll != null && pageScroll.getWidth() > 0 && pageScroll.getHeight() > 0) {
+                    int s = c.save();
+                    float sx = (stage != null ? stage.getLeft() : 0f) + pageScroll.getLeft();
+                    float sy = (stage != null ? stage.getTop() : 0f) + pageScroll.getTop();
+                    c.translate(sx - bx, sy - by);
+                    try { pageScroll.draw(c); } catch (Throwable ignored) {}
+                    c.restoreToCount(s);
+                }
+            }
+            /** 导航条胶囊填充底（无描边）：1:1 高清单独捕获，原位叠加、不折射不色散 → 圆角放大不出块、也不出 RGB 横条。 */
+            @Override public void drawBar(android.graphics.Canvas c) {
+                if (navBox == null) return;
+                android.graphics.drawable.Drawable fill = navFill();
+                if (fill != null && navBox.getWidth() > 0 && navBox.getHeight() > 0) {
+                    int s = c.save();
+                    fill.setBounds(0, 0, navBox.getWidth(), navBox.getHeight());
+                    fill.draw(c);
+                    c.restoreToCount(s);
+                }
+            }
+            /** 导航条白色描边：不进折射/色散采样，由滑块裁在胶囊内 1:1 高清盖在玻璃上。 */
+            @Override public void drawBarStroke(android.graphics.Canvas c) {
+                if (navBox == null) return;
+                android.graphics.drawable.Drawable st = navStroke();
+                if (st != null && navBox.getWidth() > 0 && navBox.getHeight() > 0) {
+                    int s = c.save();
+                    st.setBounds(0, 0, navBox.getWidth(), navBox.getHeight());
+                    st.draw(c);
+                    c.restoreToCount(s);
+                }
+            }
+            /** 前景层：导航图标/文字（透明底，1:1 高清）。只做 RGB 通道微小错位，不做任何几何折射/放大。 */
+            @Override public void drawRow(android.graphics.Canvas c) {
+                if (nav != null && nav.getWidth() > 0 && nav.getHeight() > 0) {
+                    int s = c.save();
+                    try { nav.draw(c); } catch (Throwable ignored) {}
+                    c.restoreToCount(s);
+                }
+            }
+        });
+        t.invalidate();
+    }
+
+    private android.graphics.drawable.Drawable navStrokeDark, navStrokeLight;
+
+    /** 导航条描边单独一张：只画 1.4dp 边框（透明填充），1:1 高清叠在滑块玻璃上，避免被拆成 RGB 横条。 */
+    private android.graphics.drawable.Drawable navStroke() {
+        boolean dark = themeDarkBake();
+        android.graphics.drawable.Drawable cached = dark ? navStrokeDark : navStrokeLight;
+        if (cached != null) return cached;
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.RECTANGLE);
+        g.setCornerRadius(Ui.dp(this, 24));
+        g.setColor(0x00000000);
+        g.setStroke(Ui.dp(this, 1.4f) < 1 ? 1 : Math.round(Ui.dp(this, 1.4f)), dark ? 0x2EFFFFFF : 0xF0FFFFFF);
+        if (dark) navStrokeDark = g; else navStrokeLight = g;
+        return g;
+    }
+
+    private android.graphics.drawable.Drawable navFillDark, navFillLight;
+
+    /**
+     * 滑块玻璃采样用的导航条胶囊底：只有填充/渐变，不带 1.4dp 描边。
+     * 描边留在真实导航条上（在滑块之下）；样层里若带描边，鼓出后白线横穿滑块会被当成横向色带。
+     */
+    private android.graphics.drawable.Drawable navFill() {
+        boolean dark = themeDarkBake();
+        android.graphics.drawable.Drawable cached = dark ? navFillDark : navFillLight;
+        if (cached != null) return cached;
+        float r = Ui.dp(this, 24);
+        GradientDrawable base = new GradientDrawable();
+        base.setShape(GradientDrawable.RECTANGLE);
+        base.setCornerRadius(r);
+        base.setColor(dark ? 0xA60F141C : 0xA6F2F7FF);
+        GradientDrawable grad = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                dark ? new int[]{0x1FFFFFFF, 0x8A141A26, 0x0DFFFFFF}
+                     : new int[]{0x8CFFFFFF, 0x2EF0F8FF, 0x76FFFFFF});
+        grad.setShape(GradientDrawable.RECTANGLE);
+        grad.setCornerRadius(r);
+        android.graphics.drawable.Drawable d = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{base, grad});
+        if (dark) navFillDark = d; else navFillLight = d;
+        return d;
+    }
+
+    private boolean themeDarkBake() { return swapDark != null ? swapDark : Ui.dark; }
+
+    /** 底部导航实际占的高度：胶囊 48 + 下间距 16 + 系统导航栏安全区 + 24 余量。 */
+    private int navReserved() {
+        return Ui.dp(this, 48 + 16 + 24) + Ui.navBarH(this);
+    }
+
     private int navItemW = 0;
     private float navP = 0f;          // 滑块的连续位置，0..2
     private boolean navDragging = false;
     private boolean navMoved = false;
+    private boolean navKeepPress = false;    // 点击换页滑行中保持放大，落位后再释放
     private float navDownX = 0f;
     private float navStartP = 0f;
+    private float navVelX = 0f;              // 拖动即时速度（px/s）
+    private float navLastX = 0f;
+    private long navLastT = 0L;
+    private android.view.VelocityTracker navVt;
+    /** 重建后滑块从哪一格起步（格为单位），让弹簧能把动量接过去。 */
+    private static float navSlideFromP = 0f;
     /** 切暗色模式会重建页面，用它把当前标签留住。 */
     private static int lastTab = 0;
 
@@ -680,6 +900,12 @@ public class MainActivity extends Activity {
         root.setBackground(Ui.bg(this));
         pageHost = root;
         particleLayer = null;
+        stage = new FrameLayout(this);
+        // 采样源要有实底（透明像素会被当成黑色）。底用页面同款四极柔光场：
+        // 纯色底会把柔光整块盖死，屏幕上就只剩「一片死色」。
+        stage.setBackground(Ui.bg(this));
+        stage.setClipChildren(true);
+        root.addView(stage, new FrameLayout.LayoutParams(-1, -1));
         syncParticleLayer();
 
         ScrollView sc = Ui.scroll(this);
@@ -703,16 +929,21 @@ public class MainActivity extends Activity {
         sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
         content = Ui.col(this);
         int pad = Ui.sidePad(this);
-        content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, Ui.dp(this, 278));
+        content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, navReserved());
         sc.addView(content, new ScrollView.LayoutParams(-1, -2));
-        root.addView(sc, new FrameLayout.LayoutParams(-1, -1));
+        stage.addView(sc, new FrameLayout.LayoutParams(-1, -1));
 
         NavBar bar = new NavBar(this);
         navPlaced = false;               // 新的导航条还没量过，第一次对齐不打动画
         navBox = bar;
         bar.setClipChildren(false);      // 滑块按下会放大，超出部分要能画出来
         bar.setClipToPadding(false);
-        bar.setElevation(Ui.dp(this, 10));
+        bar.setElevation(Ui.dp(this, 3));
+        bar.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), Ui.dp(MainActivity.this, 24));
+            }
+        });
         navGlass();
         // 导航条宽度是算出来的（不依赖布局），滑块的宽度/位置建的时候就能摆准，
         // 这样整页重建后第一帧就是最终形状，不会出现「先窄再撑开」的变形。
@@ -720,13 +951,20 @@ public class MainActivity extends Activity {
         int navW0 = Math.min(Ui.dp(this, 392), screenW0 - Ui.dp(this, 110));
         navItemW = navW0 / 3;
         navP = tab;
-        navThumb = new View(this);
-        navThumb.setBackground(Ui.glassThumb(this, 20));
+        navThumb = new GlassThumb(this);
+        navThumb.setItemW(navItemW);
+        installThumbGlass(navThumb);         // 真玻璃采样 + 色散；不行就退回半透明胶囊
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
                 Math.max(1, navItemW - Ui.dp(this, 12)), -1);
         tlp.setMargins(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
-        navThumb.setTranslationX(tab * (float) navItemW);
-        bar.addView(navThumb, tlp);
+        navThumb.jumpTo(tab * (float) navItemW);
+        navThumbLp = tlp;
+        bar.addView(navThumb, tlp);               // 先进导航条；导航行建好后再拎到最上层（见下）
+        {
+            // 左边极限：胶囊左沿可以滑出导航条半个滑块；右边极限：贴着条边不出去
+            int pillW = Math.max(1, navItemW - Ui.dp(this, 12));
+            navThumb.setTravelLimits(-(pillW / 2f) - Ui.dp(this, 6), 2f * navItemW);
+        }
         // 整条导航自己接管触摸：子项不抢，按住才能拖着走
         bar.touch = new NavBar.Touch() {
             @Override public boolean on(android.view.MotionEvent e) {
@@ -760,7 +998,11 @@ public class MainActivity extends Activity {
             tv.setPadding(0, Ui.dp(this, 2), 0, 0);
             item.addView(tv);
             item.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { tab = idx; lastTab = idx; render(); }
+                @Override public void onClick(View v) {
+                    Accordion.forget();          // 换大页：回来时子项收起
+                    navSlideFromP = tab;         // 滑块从原位置弹过去
+                    tab = idx; lastTab = idx; render();
+                }
             });
 
             nav.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
@@ -769,6 +1011,10 @@ public class MainActivity extends Activity {
             navLabels.add(tv);
         }
         navBox.addView(nav, new FrameLayout.LayoutParams(-1, -1));
+        // 滑块玻璃在导航行之上：它自己采样「页面底 + 导航条底 + 图标文字」后一次性画出，
+        // 色散/折射直接作用在图标文字上；画出来是不透明的采样结果，盖住下面未折射的行，不重影。
+        if (navThumb != null) navBox.bringChildToFront(navThumb);
+        installLiquidNav();
         int navW = navW0;
         FrameLayout.LayoutParams nlp = new FrameLayout.LayoutParams(navW, Ui.dp(this, 48),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -782,6 +1028,9 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 44), Gravity.BOTTOM);
         root.setClipChildren(false);
         root.addView(navBox, nlp);
+
+
+
         Ui.noScrollbars(root);          // 主页面：页面/方案条/输入框都不显示滚动条
         return root;
     }
@@ -789,8 +1038,9 @@ public class MainActivity extends Activity {
     private void updateNav() {
         for (int i = 0; i < navItems.size(); i++) {
             boolean on = i == tab;
-            navIcons.get(i).color(on ? Ui.ACCENT : 0xFF9C99AF);
-            navLabels.get(i).setTextColor(on ? Ui.ACCENT : 0xFF9C99AF);
+            int idle = Ui.dark ? 0xFFD2D8E4 : 0xFF4E5A70;   // 玻璃上未选中项也要看得清
+            navIcons.get(i).color(on ? Ui.ACCENT : idle);
+            navLabels.get(i).setTextColor(on ? Ui.ACCENT : idle);
             navLabels.get(i).setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
         if (navThumb != null && nav != null) {
@@ -819,11 +1069,14 @@ public class MainActivity extends Activity {
                 navMoved = false;
                 navDownX = e.getX();
                 navStartP = navP;
-                navThumb.animate().cancel();
-                navThumb.animate().scaleX(1.10f).scaleY(1.10f)
-                        .setDuration(180)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(1.7f))
-                        .start();
+                navThumb.press(true);            // 一碰就原地鼓出栏外，零延时；长按只保持放大，不滑向手指
+                shrinkUnderLens(true);           // 透镜压住的那一项：图标/文字一起缩一点
+                navVelX = 0f;
+                navLastX = e.getX();
+                navLastT = e.getEventTime();
+                if (navVt == null) navVt = android.view.VelocityTracker.obtain();
+                else navVt.clear();
+                navVt.addMovement(e);
                 return true;
             case android.view.MotionEvent.ACTION_MOVE:
                 if (!navMoved && Math.abs(e.getX() - navDownX) > Ui.dp(this, 6)) {
@@ -831,46 +1084,52 @@ public class MainActivity extends Activity {
                     navDragging = true;
                 }
                 if (navDragging) {
-                    navThumb.animate().cancel();
-                    // 水滴被拖拽：沿运动方向拉长、横向压扁，拉得越远越明显
-                    float frac = navItemW <= 0 ? 0f
-                            : Math.min(1f, Math.abs(e.getX() - navDownX) / navItemW);
-                    float want = 1.08f + 0.30f * frac;
-                    // 两头没有余量，拉长就会顶出胶囊：按到边界的距离压住最大拉伸
-                    int tw = navThumb.getWidth();
-                    int barW = navBox == null ? 0 : navBox.getWidth();
-                    if (tw > 0 && barW > 0) {
-                        float tx = navP * navItemW + Ui.dp(this, 6);
-                        float left = tx, right = barW - (tx + tw);
-                        float maxS = 1f + 2f * Math.max(0f, Math.min(left, right)) / tw;
-                        want = Math.min(want, Math.max(1f, maxS));
-                    }
-                    navThumb.setScaleX(want);
-                    navThumb.setScaleY(1.08f - 0.12f * frac);
+                    // VelocityTracker 测手速：拉伸/色散/惯性都由它驱动
+                    if (navVt == null) navVt = android.view.VelocityTracker.obtain();
+                    navVt.addMovement(e);
+                    navVt.computeCurrentVelocity(1000, 8000f);
+                    float v = navVt.getXVelocity();
+                    navVelX = navVelX * 0.35f + v * 0.65f;   // 轻度平滑，避免抖动成锯齿
+                    navLastX = e.getX();
+                    navLastT = e.getEventTime();
                     // 相对位移：从按下时的位置跟着手指走，不会瞬移
                     float p = navStartP + (e.getX() - navDownX) / navItemW;
-                    p = Math.max(0f, Math.min(navItems.size() - 1, p));
+                    // 两头允许拖出一点点（越界挤压），松手再由弹簧拉回格子
+                    p = Math.max(-0.12f, Math.min(navItems.size() - 1 + 0.12f, p));
                     navP = p;
-                    navThumb.setTranslationX(p * navItemW);
+                    navThumb.dragTo(p * navItemW, navVelX);
                 }
                 return true;
             case android.view.MotionEvent.ACTION_UP:
             case android.view.MotionEvent.ACTION_CANCEL: {
                 int t;
                 if (navDragging) {
-                    t = Math.round(navP);
+                    // 惯性吸附：target = round(position + velocity * 0.22s)
+                    t = navThumb.project(navItems.size());
                 } else {
                     float p = navItemW <= 0 ? 0f : (e.getX() - navItemW / 2f) / navItemW;
                     t = Math.round(Math.max(0f, Math.min(navItems.size() - 1, p)));
                 }
+                boolean wasDrag = navDragging;
                 navDragging = false;
                 navMoved = false;
+                if (navVt != null) { navVt.recycle(); navVt = null; }
                 t = Math.max(0, Math.min(navItems.size() - 1, t));
                 boolean changed = t != tab;
+                boolean keepPress = !wasDrag && changed;   // 点击换页：滑行期间保持放大+色散，落位再回落
+                if (keepPress) navThumb.deferRelease();
+                else navThumb.press(false);
+                shrinkUnderLens(false);
+                // 滑块实际位置会有滞后，取它当前的真实位置当重启点，动量才接得上
+                navSlideFromP = navItemW <= 0 ? navP : navThumb.getTranslationX() / navItemW;
                 tab = t;
                 lastTab = t;
-                if (changed) render();          // render -> updateNav 会带动画挪过去
-                else settleThumb();
+                if (changed) {
+                    navKeepPress = keepPress;
+                    Accordion.forget(); render();           // render -> updateNav 会带着动量弹过去
+                } else {
+                    settleThumb();                          // 轻点当前 tab：原地放大回落
+                }
                 return true;
             }
             default:
@@ -881,6 +1140,15 @@ public class MainActivity extends Activity {
     /**
      * 底部导航容器：所有触摸都归自己，不派发给子项（否则子项一吃 DOWN 就没法拖动了）。
      */
+    /**
+     * 只用来放滑块的一层：完全不吃触摸。不然滑块挡在上面会把 DOWN 拦下来，
+     * 导航条收不到按下事件，滑块就不会鼓起来（只有没被挡住的边缘能按）。
+     */
+    static class ThumbLayer extends FrameLayout {
+        ThumbLayer(Context c) { super(c); }
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) { return false; }
+    }
+
     static class NavBar extends FrameLayout {
         interface Touch { boolean on(android.view.MotionEvent e); }
         interface Laid { void onLaid(); }
@@ -916,22 +1184,45 @@ public class MainActivity extends Activity {
             lp.width = want;
             navThumb.setLayoutParams(lp);
         }
+        navThumb.setItemW(navItemW);
+        if (animate && navKeepPress) {
+            navKeepPress = false;
+            navThumb.deferRelease();         // 点击换页：滑行中保持放大+色散，到格后自己回落
+        } else {
+            navKeepPress = false;
+            navThumb.press(false);           // 落位前先确保扩张收回到常态
+        }
         navP = tab;
         float target = tab * (float) navItemW;
         if (animate) {
-            // 液态感：一路滑过去 + 按下时放大的尺寸带回弹地收回 1.0
-            navThumb.animate().cancel();
-            navThumb.animate().translationX(target).scaleX(1f).scaleY(1f)
-                    .setDuration(280)
-                    .setInterpolator(new android.view.animation.OvershootInterpolator(1.15f))
-                    .start();
+            // 液态感：从上一格的位置起步，交给欠阻尼弹簧一路弹过去（会轻微过冲再回落）
+            navThumb.springFrom(navSlideFromP * (float) navItemW, navVelX);
+            navThumb.springTo(target, Math.abs(navVelX) > 1200f);
+            navVelX = 0f;
         } else {
-            navThumb.animate().cancel();
-            navThumb.setScaleX(1f);
-            navThumb.setScaleY(1f);
-            navThumb.setTranslationX(target);
+            navThumb.jumpTo(target);         // 重建第一帧直接归位，不滑动
         }
+        navSlideFromP = tab;
         navPlaced = true;
+    }
+
+    /**
+     * 滑块放大时，它底下的导航内容要跟着「被透镜压小」一点：
+     * 把当前项（图标+文字整块）缩到 0.92，松手回 1.0。只动 scale，不改布局。
+     */
+    private void shrinkUnderLens(boolean in) {
+        if (navItems.isEmpty()) return;
+        int i = Math.max(0, Math.min(navItems.size() - 1, tab));
+        View item = navItems.get(i);
+        if (item == null) return;
+        item.animate().cancel();
+        item.animate()
+                .scaleX(in ? 0.92f : 1f)
+                .scaleY(in ? 0.92f : 1f)
+                .setDuration(in ? 170 : 220)
+                .setInterpolator(in ? new android.view.animation.DecelerateInterpolator(1.4f)
+                        : new android.view.animation.OvershootInterpolator(1.2f))
+                .start();
     }
 
     /** 手指位置换成滑块的 translationX；两端夹住，滑块不会越出导航条。 */
@@ -946,12 +1237,8 @@ public class MainActivity extends Activity {
     /** 松手后回到当前标签，顺便把放大的滑块收回去。 */
     private void settleThumb() {
         if (navThumb == null) return;
-        navThumb.animate().cancel();
-        navThumb.animate().scaleX(1f).scaleY(1f)
-                .translationX(tab * (float) navItemW)
-                .setDuration(200)
-                .setInterpolator(new android.view.animation.OvershootInterpolator(1.1f))
-                .start();
+        // 位置不变时也让弹簧自己收：残留速度继续形变，急停能看到短暂过冲/压缩
+        navThumb.springTo(tab * (float) navItemW, Math.abs(navVelX) > 1200f);
         navP = tab;
     }
 
@@ -1236,13 +1523,16 @@ public class MainActivity extends Activity {
         for (int i = 0; i < max; i++) {
             String label = list.get(i).title();
             if (label.length() > 3) label = label.substring(0, 3);
-            TextView chip = Ui.pill(this, label, 0xFF4B4B5A, 0xFFF1EFF9);
+            TextView chip = Ui.pill(this, label, Ui.softInk(), 0x00000000);
+            chip.setBackground(Ui.softSurface(this, 9));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
             clp.rightMargin = Ui.dp(this, 5);
             chips.addView(chip, clp);
         }
         if (list.size() > max) {
-            chips.addView(Ui.pill(this, "+" + (list.size() - max), 0xFF4B4B5A, 0xFFF1EFF9));
+            TextView more = Ui.pill(this, "+" + (list.size() - max), Ui.softInk(), 0x00000000);
+            more.setBackground(Ui.softSurface(this, 9));
+            chips.addView(more);
         }
         col.addView(t);
         col.addView(s);
@@ -1323,7 +1613,7 @@ public class MainActivity extends Activity {
         } else {
             pad = Ui.sidePad(this);
         }
-        content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, Ui.dp(this, 136));
+        content.setPadding(pad, Ui.dp(this, 8) + sbInset(), pad, navReserved());
     }
 
     // 主题开关角度接力：切完主题重建视图后，新开关接着把没转完的角度转完
@@ -2834,7 +3124,7 @@ content.addView(look);
         content.addView(Ui.section(this, "更多"));
         LinearLayout more = Ui.card(this);
         more.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        more.addView(moreRow("检查更新", null,
+        more.addView(moreRowR("检查更新", "v" + Updater.installed(this),
                 new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Notif.toast(MainActivity.this, "正在检查…");
@@ -3034,17 +3324,42 @@ content.addView(look);
         }
     }
 
+    /**
+     * 申请「忽略电池优化」。先走系统的直接申请框（多数 ROM 会弹「是否允许」），
+     * 该 action 被裁掉/没入口时退回整页列表，再退回应用详情页；全失败给提示，别静默什么都不发生。
+     */
     private void openBatterySettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:" + getPackageName())));
-        } catch (Throwable t) {
-            try {
-                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
-            } catch (Throwable t2) {
-                openAppDetailsSettings();
-            }
+        if (batteryIgnoring()) {                 // 已经在白名单：系统不会再弹申请框，直接说清楚
+            Notif.toast(this, "已经忽略电池优化，后台不受限制");
+            return;
         }
+        boolean opened = false;
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            if (i.resolveActivity(getPackageManager()) != null) {
+                startActivity(i);
+                opened = true;
+            }
+        } catch (Throwable ignored) {}
+        if (!opened) {
+            try {
+                Intent i = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                if (i.resolveActivity(getPackageManager()) != null) {
+                    startActivity(i);
+                    opened = true;
+                    Notif.toast(this, "在列表里把「键流」设为不限制");
+                }
+            } catch (Throwable ignored) {}
+        }
+        if (!opened) {
+            try {
+                openAppDetailsSettings();
+                opened = true;
+                Notif.toast(this, "进「耗电/电池」里把键流设为不限制");
+            } catch (Throwable ignored) {}
+        }
+        if (!opened) Notif.toast(this, "这个系统没有电池优化入口");
     }
 
     private void openAppDetailsSettings() {
@@ -3434,6 +3749,23 @@ content.addView(look);
             case 4: return "右";
             default: return "";
         }
+    }
+
+    /** 一行 + 右侧小字（版本号之类），右箭头仍在最后。 */
+    private View moreRowR(String title, String right, View.OnClickListener l) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 16), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
+        row.addView(Ui.text(this, title, 13.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
+        if (right != null && right.length() > 0) {
+            TextView v = Ui.text(this, right, 11, Ui.FAINT, false);
+            v.setPadding(0, 0, Ui.dp(this, 6), 0);
+            row.addView(v);
+        }
+        row.addView(new Ico(this, Ico.CHEVRON).color(0xFFC3C0D6),
+                new LinearLayout.LayoutParams(Ui.dp(this, 14), Ui.dp(this, 14)));
+        row.setOnClickListener(l);
+        return row;
     }
 
     private View moreRow(String title, String sub, View.OnClickListener l) {

@@ -385,9 +385,9 @@ public class AppKeysPane {
         final String cur = Cfg.activeLayout(c, pkg);
         for (final String name : Cfg.layouts(c, pkg)) {
             boolean on = name.equals(cur);
-            TextView chip = Ui.pill(c, name, on ? Ui.onGlass(Ui.ACCENT) : (Ui.dark ? 0xFFB9B9C9 : 0xFF4B4B5A),
-                    on ? Ui.ACCENT : (Ui.dark ? 0xFF26262E : 0xFFF1EFF9));
-            if (on) chip.setBackground(Ui.accentGlassBg(c, 9));
+            TextView chip = Ui.pill(c, name, on ? Ui.onGlass(Ui.ACCENT) : Ui.softInk(),
+                    on ? Ui.ACCENT : Ui.dark ? 0x00000000 : 0x00000000);
+            chip.setBackground(on ? Ui.accentGlassBg(c, 9) : Ui.softSurface(c, 9));
             chip.setTextSize(12);
             chip.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 12), Ui.dp(c, 6));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
@@ -404,8 +404,8 @@ public class AppKeysPane {
             });
             chips.addView(chip, clp);
         }
-        TextView add = Ui.pill(c, "＋ 新方案", Ui.dark ? 0xFF9FB6FF : 0xFF3F6FE0,
-                Ui.dark ? 0xFF1E2740 : 0xFFEAEDFF);
+        TextView add = Ui.pill(c, "＋ 新方案", Ui.dark ? 0xFF9FB6FF : 0xFF3F6FE0, 0x00000000);
+        add.setBackground(Ui.softSurface(c, 9));
         add.setTextSize(12);
         add.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 12), Ui.dp(c, 6));
         add.setOnClickListener(new View.OnClickListener() {
@@ -570,16 +570,14 @@ public class AppKeysPane {
         return box;
     }
 
-    private int badgeBg() { return Ui.dark ? 0xFF232838 : 0xFFEDF1FF; }
+    private int badgeBg() { return Ui.dark ? 0x2A8AB4F8 : 0x1F3F6FE0; }   // 统一 accent 软底（10~16% 透明）
 
     private int badgeFg() { return Ui.dark ? 0xFF9FB8FF : 0xFF3F6FE0; }
 
     private TextView greyButton(String label) {
-        int fg = Ui.dark ? 0xFFC7C7D2 : 0xFF55555F;
-        int bg = Ui.dark ? 0xFF2C2C34 : 0xFFE7E7EE;
-        TextView b = Ui.text(c, label, 14.5f, fg, true);
+        TextView b = Ui.text(c, label, 14.5f, Ui.softInk(), true);
         b.setGravity(Gravity.CENTER);
-        b.setBackground(Ui.ripple(c, Ui.round(bg, 15, c, 0, 0)));
+        b.setBackground(Ui.ripple(c, Ui.softSurface(c, 15)));   // 跟卡片同族的软表面，不再用不透明灰块
         b.setLayoutParams(new LinearLayout.LayoutParams(-1, Ui.dp(c, 42)));
         b.setClickable(true);
         return b;
@@ -762,8 +760,7 @@ public class AppKeysPane {
         lp.bottomMargin = Ui.dp(c, 4);
         card.setLayoutParams(lp);
         LinearLayout row = Ui.row(c);
-        row.addView(icoBadge(Ico.EYE, Ui.dark ? 0xFF2C2440 : 0xFFF0E9FF,
-                Ui.dark ? 0xFFC4A8FF : 0xFF8B5CF6, 42));
+        row.addView(icoBadge(Ico.EYE, badgeBg(), badgeFg(), 42));
         LinearLayout col = Ui.col(c);
         col.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 6), 0);
         col.addView(Ui.text(c, "视野滑动", 15, Ui.INK, true));

@@ -52,7 +52,7 @@ else
     --output "$OUT" $(find "$OUT/classes" -name '*.class') libs/*.jar
 fi
 
-python3 tools/inject_dex.py "$OUT/unsigned.apk" "$OUT/classes.dex" "$OUT/withdex.apk"
+python3 tools/pack_apk.py "$OUT/unsigned.apk" "$OUT" "$OUT/withdex.apk"
 zipalign -f 4 "$OUT/withdex.apk" "$OUT/aligned.apk"
 
 if [ -n "$KEYSTORE" ]; then

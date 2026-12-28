@@ -68,6 +68,9 @@ public final class Accordion {
     /** 当前展开的那一组（弱引用，页面重建后自然失效）。 */
     private static java.lang.ref.WeakReference<Accordion> current;
 
+    /** 当前处于展开态的是哪一组（按标题记）：页面重建 / 换主题后据此恢复，不然子项会莫名收起。 */
+    private static String openKey;
+    private final String name;               // 组名（标题），用来跨重建记住展开态
     private static final int MAX_DP = 220;   // 展开体限高（超出靠内层滚动，不再截断条目）
 
     private final Activity act;
@@ -93,6 +96,7 @@ public final class Accordion {
 
     public Accordion(Activity act, ScrollView page, String title, String summaryText,
                      java.util.List<Item> items, int sel, OnPick onPick) {
+        this.name = title;
         this.act = act;
         this.page = page;
         this.items = items;
@@ -194,6 +198,40 @@ public final class Accordion {
         body.addView(scroller, new LinearLayout.LayoutParams(-1, -2));
 
         buildKids();
+        if (name != null && name.equals(openKey)) {
+            openInstantly();               // 重建后直接摆好展开态，不跑展开动画（否则会「先收起再展开」闪一下）
+        }
+    }
+
+    /** 切走底部大页时清掉记忆：回到这页时子项默认收起。 */
+    public static void forget() {
+        openKey = null;
+        current = null;
+    }
+
+    /** 恢复展开态专用：直接到终态，无高度动画、无错峰淡入。 */
+    private void openInstantly() {
+        if (open) return;
+        open = true;
+        openKey = name;
+        current = new java.lang.ref.WeakReference<Accordion>(this);
+        buildKids();
+        if (anim != null) { anim.cancel(); anim = null; }
+        arrow.setRotation(90f);
+        body.setVisibility(View.VISIBLE);
+        final ViewGroup.LayoutParams lp = body.getLayoutParams();
+        lp.height = -2;
+        body.requestLayout();
+        scroller.scrollTo(0, 0);
+        for (int i = 0; i < kids.getChildCount(); i++) {
+            View v = kids.getChildAt(i);
+            v.animate().cancel();
+            v.setAlpha(1f);
+            v.setTranslationY(0f);
+        }
+        scroller.post(new Runnable() {
+            @Override public void run() { fitMaxHeight(); }
+        });
     }
 
     /** 整块（父行 + 展开体），直接 addView 到设置卡片里。 */
@@ -289,6 +327,7 @@ public final class Accordion {
     public void expand() {
         Accordion other = current == null ? null : current.get();
         if (other != null && other != this) other.close(true);
+        openKey = name;
         current = new java.lang.ref.WeakReference<Accordion>(this);
         if (open) return;
         open = true;
@@ -315,6 +354,7 @@ public final class Accordion {
     public void close(boolean animate) {
         if (!open) return;
         open = false;
+        if (name != null && name.equals(openKey)) openKey = null;
         if (current != null && current.get() == this) current = null;
         arrow.animate().rotation(0f).setDuration(190).start();
         final ViewGroup.LayoutParams lp = body.getLayoutParams();

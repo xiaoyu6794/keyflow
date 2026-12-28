@@ -204,6 +204,16 @@ public final class Ui {
         return g;
     }
 
+    /** 软表面：和玻璃卡片同族的半透明白/黑 + 1dp 细边，主题自适应。
+     *  取代 0xFFF1EFF9 / 0xFFE7E7EE 这类写死的浅色块（暗色下会变成一块白贴纸）。 */
+    public static GradientDrawable softSurface(Context c, float radiusDp) {
+        return dark ? round(0x24FFFFFF, radiusDp, c, 0x33FFFFFF, 1f)
+                    : round(0xB8FFFFFF, radiusDp, c, 0x5C7086A0, 1f);
+    }
+
+    /** 软表面上的正文色：比 INK 柔一档。 */
+    public static int softInk() { return dark ? 0xFFE7EDF8 : 0xFF3B4353; }
+
     /** 虚线描边胶囊：次要信息用，视觉上比实心 pill 弱一档。 */
     public static GradientDrawable dashed(int color, float radiusDp, Context c, int strokeColor, float strokeDp) {
         GradientDrawable g = round(color, radiusDp, c, 0, 0);
@@ -256,27 +266,42 @@ public final class Ui {
         return new Field();
     }
 
+    /** 明示主题的柔光场：给「必须保持某一版配色」的底用。 */
+    public static Drawable bg(Context c, boolean darkTheme) {
+        return new Field(darkTheme);
+    }
+
     static class Field extends Drawable {
         // 位图按「这个背景自己的尺寸」缓存：不同页面/弹窗尺寸不同，
         // 用全局单槽会在同一帧里反复重建，等于每帧重新渲染一遍柔光。
         private android.graphics.Bitmap bmp;
         private int bw, bh;
         private boolean bDark = true;
+        /**
+         * 建这个背景时是亮还是暗：主题只在这里「烘焙」一次。
+         * 以前 draw 时读 Ui.dark，换了主题后旧页面里的背景会立刻按新配色重画，
+         * 圆形揭示还没扩到的地方就先变色。烘焙之后旧页面永远是它出生时的样子。
+         */
+        private final boolean theme;
 
         @Override public void setAlpha(int a) {}
         @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        Field() { this.theme = dark; }
+        Field(boolean theme) { this.theme = theme; }
+
         @Override public int getOpacity() { return android.graphics.PixelFormat.OPAQUE; }
 
         @Override public void draw(android.graphics.Canvas cv) {
             Rect r = getBounds();
             int w = r.width(), h = r.height();
             if (w <= 0 || h <= 0) return;
-            if (bmp == null || bw != w || bh != h || bDark != dark) build(w, h);
+            if (bmp == null || bw != w || bh != h || bDark != theme) build(w, h);
             if (bmp == null) return;
             cv.drawBitmap(bmp, null, r, null);
         }
 
         private void build(int w, int h) {
+            final boolean dark = theme;
             int sw = Math.max(2, w / 2), sh = Math.max(2, h / 2);   // 半分辨率足够，柔光是连续的
             bmp = android.graphics.Bitmap.createBitmap(sw, sh,
                     android.graphics.Bitmap.Config.ARGB_8888);
@@ -345,11 +370,11 @@ public final class Ui {
     public static android.graphics.drawable.Drawable glassThumb(Context c, float radiusDp) {
         int r = dp(c, radiusDp);
         GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                dark ? new int[]{0x40FFFFFF, 0x1AFFFFFF} : new int[]{0x99BFC3CC, 0x66A9AFC2});
+                dark ? new int[]{0x40FFFFFF, 0x1AFFFFFF} : new int[]{0x33CFE9FF, 0x1AD8F2FF});
         base.setCornerRadius(r);
-        base.setStroke(Math.max(1, dp(c, 1)), dark ? 0x4DFFFFFF : 0xCCFFFFFF);
+        base.setStroke(Math.max(1, dp(c, 1)), dark ? 0x4DFFFFFF : 0x66DDEEFF);
         GradientDrawable sheen = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x59FFFFFF, 0x00FFFFFF, dark ? 0x24000000 : 0x1A000000});
+                new int[]{dark ? 0x59FFFFFF : 0x1FFFFFFF, 0x00FFFFFF, dark ? 0x24000000 : 0x1A000000});
         sheen.setCornerRadius(r);
         android.graphics.drawable.LayerDrawable ld =
                 new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base, sheen});
