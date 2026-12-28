@@ -1,442 +1,463 @@
 package com.keyflow;
 
-import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.hardware.input.InputManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.Gravity;
+import android.os.SystemClock;
 import android.view.InputDevice;
-import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 
-/** 诊断页：键盘/手柄按键实时高亮、外设列表、服务状态、触摸测试和日志。 */
+/* loaded from: classes.dex */
 public class DiagActivity extends ZoomActivity {
-    private TextView status;
-    private TextView log;
-    private TextView touchLog;
-    private TextView mouseState;
     private LinearLayout devBox;
+    private TextView log;
+    private TextView mouseState;
+    private Pad pad;
+    private TextView status;
+    private TextView touchLog;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final StringBuilder events = new StringBuilder();
-    private Pad pad;
-
     private final LinkedHashMap<Integer, TextView> keyViews = new LinkedHashMap<>();
     private final LinkedHashMap<Integer, TextView> padViews = new LinkedHashMap<>();
     private final HashSet<Integer> lit = new HashSet<>();
     private int ticks = 0;
-
-    private final Runnable tick = new Runnable() {
-        @Override public void run() {
-            paintKeys();
-            ticks++;
-            if (ticks % 5 == 0) update();
-            if (ticks % 20 == 0) fillDevices();
-            h.postDelayed(this, 120);
+    private final Runnable tick = new Runnable() { // from class: com.keyflow.DiagActivity.1
+        @Override // java.lang.Runnable
+        public void run() {
+            DiagActivity.this.paintKeys();
+            DiagActivity.access$108(DiagActivity.this);
+            if (DiagActivity.this.ticks % 5 == 0) {
+                DiagActivity.this.update();
+            }
+            if (DiagActivity.this.ticks % 20 == 0) {
+                DiagActivity.this.fillDevices();
+            }
+            DiagActivity.this.h.postDelayed(this, 120L);
         }
     };
 
-    @Override protected void onCreate(Bundle b) {
+    static /* synthetic */ int access$108(DiagActivity diagActivity) {
+        int i = diagActivity.ticks;
+        diagActivity.ticks = i + 1;
+        return i;
+    }
+
+    @Override // android.app.Activity
+    protected void onCreate(Bundle bundle) {
         Ui.applyTheme(this);
         Nav.enter(this);
-        super.onCreate(b);
+        super.onCreate(bundle);
         Ui.sysBars(this);
         setContentView(build());
     }
 
-    @Override protected void onResume() {
+    @Override // com.keyflow.ZoomActivity, android.app.Activity
+    protected void onResume() {
         super.onResume();
-        h.post(tick);
+        this.h.post(this.tick);
     }
 
-    @Override protected void onPause() {
+    @Override // android.app.Activity
+    protected void onPause() {
         super.onPause();
-        h.removeCallbacks(tick);
+        this.h.removeCallbacks(this.tick);
     }
 
     private View build() {
-        LinearLayout root = Ui.col(this);
-        root.setBackground(Ui.bg(this));
-        root.setFitsSystemWindows(true);
-
-        LinearLayout bar = Ui.row(this);
-        bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
-        Ico back = new Ico(this, Ico.BACK);
-        back.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
+        LinearLayout col = Ui.col(this);
+        col.setBackground(Ui.bg(this));
+        col.setFitsSystemWindows(true);
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 8.0f), Ui.dp(this, 14.0f), Ui.dp(this, 8.0f));
+        Ico ico = new Ico(this, 10);
+        ico.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40.0f), Ui.dp(this, 40.0f)));
+        ico.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.DiagActivity.2
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                DiagActivity.this.finish();
+            }
         });
-        bar.addView(back);
-        bar.addView(Ui.text(this, "诊断", 20, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView copy = Ui.text(this, "复制日志", 12, Ui.ACCENT, true);
-        copy.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), 0, Ui.dp(this, 8));
-        copy.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(ClipData.newPlainText("keyflow-log", Diag.dump()));
+        row.addView(ico);
+        row.addView(Ui.text(this, "诊断", 20.0f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView text = Ui.text(this, "复制日志", 12.0f, Ui.ACCENT, true);
+        text.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 8.0f), 0, Ui.dp(this, 8.0f));
+        text.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.DiagActivity.3
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                ((ClipboardManager) DiagActivity.this.getSystemService("clipboard")).setPrimaryClip(ClipData.newPlainText("keyflow-log", Diag.dump()));
                 Notif.toast(DiagActivity.this, "日志已复制");
             }
         });
-        bar.addView(copy);
-        root.addView(bar);
-
-        ScrollView sc = Ui.scroll(this);
-        LinearLayout content = Ui.col(this);
-        int sp = Ui.sidePad(this);
-        content.setPadding(sp, 0, sp, Ui.dp(this, 24));
-        sc.addView(content, new ScrollView.LayoutParams(-1, -2));
-        root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        content.addView(Ui.section(this, "键盘"));
-        content.addView(keyboardCard());
-
-        content.addView(Ui.section(this, "手柄"));
-        content.addView(gamepadCard());
-
-        content.addView(Ui.section(this, "鼠标"));
-        LinearLayout mouseCard = Ui.card(this);
-        mouseState = Ui.text(this, "读取中…", 11.5f, Ui.INK, false);
-        mouseState.setTypeface(Typeface.MONOSPACE);
-        mouseState.setLineSpacing(Ui.dp(this, 4), 1f);
-        mouseCard.addView(mouseState);
-        TextView mHint = Ui.text(this, "移动数据来自「接管鼠标」；鼠标键（左右中侧键）要在接管状态下按才会记到这里。没接管的鼠标由游戏自己处理。", 9.5f, Ui.FAINT, false);
-        mHint.setLineSpacing(Ui.dp(this, 2), 1f);
-        mHint.setPadding(0, Ui.dp(this, 8), 0, 0);
-        mouseCard.addView(mHint);
-        content.addView(mouseCard);
-
-        content.addView(Ui.section(this, "外设"));
-        LinearLayout devCard = Ui.card(this);
-        devBox = Ui.col(this);
-        devCard.addView(devBox);
-        content.addView(devCard);
-
-        content.addView(Ui.section(this, "状态"));
-        LinearLayout st = Ui.card(this);
-        status = Ui.text(this, "读取中…", 11.5f, Ui.INK, false);
-        status.setTypeface(Typeface.MONOSPACE);
-        status.setLineSpacing(Ui.dp(this, 4), 1f);
-        st.addView(status);
-        content.addView(st);
-
-        content.addView(Ui.section(this, "触摸测试"));
-        LinearLayout test = Ui.card(this);
-        TextView tip = Ui.text(this, "下面这块区域会记录收到的触摸事件。点按钮模拟一次注入，看是不是 DOWN → 保持 → UP。", 10.5f, Ui.FAINT, false);
-        tip.setLineSpacing(Ui.dp(this, 3), 1f);
-        test.addView(tip);
-        pad = new Pad(this);
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 130));
-        plp.topMargin = Ui.dp(this, 10);
-        test.addView(pad, plp);
-        LinearLayout btns = Ui.row(this);
-        TextView tap = Ui.button(this, "注入一次点击", false, 44);
-        TextView hold = Ui.button(this, "按住 1.2 秒", true, 44);
-        LinearLayout.LayoutParams blp1 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
-        LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
-        blp2.leftMargin = Ui.dp(this, 8);
-        btns.addView(tap, blp1);
-        btns.addView(hold, blp2);
-        LinearLayout.LayoutParams btlp = new LinearLayout.LayoutParams(-1, -2);
-        btlp.topMargin = Ui.dp(this, 10);
-        test.addView(btns, btlp);
-        tap.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { inject(false); }
+        row.addView(text);
+        col.addView(row);
+        ScrollView scroll = Ui.scroll(this);
+        LinearLayout col2 = Ui.col(this);
+        int sidePad = Ui.sidePad(this);
+        col2.setPadding(sidePad, 0, sidePad, Ui.dp(this, 24.0f));
+        scroll.addView(col2, new FrameLayout.LayoutParams(-1, -2));
+        col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        col2.addView(Ui.section(this, "键盘"));
+        col2.addView(keyboardCard());
+        col2.addView(Ui.section(this, "手柄"));
+        col2.addView(gamepadCard());
+        col2.addView(Ui.section(this, "鼠标"));
+        LinearLayout card = Ui.card(this);
+        this.mouseState = Ui.text(this, "读取中…", 11.5f, Ui.INK, false);
+        this.mouseState.setTypeface(Typeface.MONOSPACE);
+        this.mouseState.setLineSpacing(Ui.dp(this, 4.0f), 1.0f);
+        card.addView(this.mouseState);
+        TextView text2 = Ui.text(this, "移动数据来自「接管鼠标」；鼠标键（左右中侧键）要在接管状态下按才会记到这里。没接管的鼠标由游戏自己处理。", 9.5f, Ui.FAINT, false);
+        text2.setLineSpacing(Ui.dp(this, 2.0f), 1.0f);
+        text2.setPadding(0, Ui.dp(this, 8.0f), 0, 0);
+        card.addView(text2);
+        col2.addView(card);
+        col2.addView(Ui.section(this, "外设"));
+        LinearLayout card2 = Ui.card(this);
+        this.devBox = Ui.col(this);
+        card2.addView(this.devBox);
+        col2.addView(card2);
+        col2.addView(Ui.section(this, "状态"));
+        LinearLayout card3 = Ui.card(this);
+        this.status = Ui.text(this, "读取中…", 11.5f, Ui.INK, false);
+        this.status.setTypeface(Typeface.MONOSPACE);
+        this.status.setLineSpacing(Ui.dp(this, 4.0f), 1.0f);
+        card3.addView(this.status);
+        col2.addView(card3);
+        col2.addView(Ui.section(this, "触摸测试"));
+        LinearLayout card4 = Ui.card(this);
+        TextView text3 = Ui.text(this, "下面这块区域会记录收到的触摸事件。点按钮模拟一次注入，看是不是 DOWN → 保持 → UP。", 10.5f, Ui.FAINT, false);
+        text3.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+        card4.addView(text3);
+        this.pad = new Pad(this);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 130.0f));
+        layoutParams.topMargin = Ui.dp(this, 10.0f);
+        card4.addView(this.pad, layoutParams);
+        LinearLayout row2 = Ui.row(this);
+        TextView button = Ui.button(this, "注入一次点击", false, 44);
+        TextView button2 = Ui.button(this, "按住 1.2 秒", true, 44);
+        LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44.0f), 1.0f);
+        LinearLayout.LayoutParams layoutParams3 = new LinearLayout.LayoutParams(0, Ui.dp(this, 44.0f), 1.0f);
+        layoutParams3.leftMargin = Ui.dp(this, 8.0f);
+        row2.addView(button, layoutParams2);
+        row2.addView(button2, layoutParams3);
+        LinearLayout.LayoutParams layoutParams4 = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams4.topMargin = Ui.dp(this, 10.0f);
+        card4.addView(row2, layoutParams4);
+        button.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.DiagActivity.4
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                DiagActivity.this.inject(false);
+            }
         });
-        hold.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { inject(true); }
+        button2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.DiagActivity.5
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                DiagActivity.this.inject(true);
+            }
         });
-        content.addView(test);
-
-        content.addView(Ui.section(this, "触摸事件"));
-        LinearLayout tl = Ui.card(this);
-        touchLog = Ui.text(this, "（还没收到触摸）", 10, 0xFF4A4760, false);
-        touchLog.setTypeface(Typeface.MONOSPACE);
-        touchLog.setLineSpacing(Ui.dp(this, 2), 1f);
-        tl.addView(touchLog);
-        content.addView(tl);
-
-        content.addView(Ui.section(this, "日志"));
-        LinearLayout lg = Ui.card(this);
-        log = Ui.text(this, "…", 9.5f, 0xFF4A4760, false);
-        log.setTypeface(Typeface.MONOSPACE);
-        log.setLineSpacing(Ui.dp(this, 2), 1f);
-        lg.addView(log);
-        content.addView(lg);
-
-        return root;
+        col2.addView(card4);
+        col2.addView(Ui.section(this, "触摸事件"));
+        LinearLayout card5 = Ui.card(this);
+        this.touchLog = Ui.text(this, "（还没收到触摸）", 10.0f, -11909280, false);
+        this.touchLog.setTypeface(Typeface.MONOSPACE);
+        this.touchLog.setLineSpacing(Ui.dp(this, 2.0f), 1.0f);
+        card5.addView(this.touchLog);
+        col2.addView(card5);
+        col2.addView(Ui.section(this, "日志"));
+        LinearLayout card6 = Ui.card(this);
+        this.log = Ui.text(this, "…", 9.5f, -11909280, false);
+        this.log.setTypeface(Typeface.MONOSPACE);
+        this.log.setLineSpacing(Ui.dp(this, 2.0f), 1.0f);
+        card6.addView(this.log);
+        col2.addView(card6);
+        return col;
     }
 
     private LinearLayout keyboardCard() {
         LinearLayout card = Ui.card(this);
-        card.setPadding(Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
-
-        int[] d1 = {KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2, KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4,
-                KeyEvent.KEYCODE_5, KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8,
-                KeyEvent.KEYCODE_9, KeyEvent.KEYCODE_0};
-        String[] l1 = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
-        addRow(card, d1, l1, keyViews);
-
+        card.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 12.0f), Ui.dp(this, 10.0f), Ui.dp(this, 12.0f));
+        addRow(card, new int[]{8, 9, 10, 11, 12, 13, 14, 15, 16, 7}, new String[]{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"}, this.keyViews);
         addLetters(card, "QWERTYUIOP");
         addLetters(card, "ASDFGHJKL");
         addLetters(card, "ZXCVBNM");
-
-        int[] d5 = {KeyEvent.KEYCODE_TAB, KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SPACE,
-                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_CTRL_LEFT,
-                KeyEvent.KEYCODE_ALT_LEFT};
-        String[] l5 = {"Tab", "Shift", "空格", "回车", "Esc", "Ctrl", "Alt"};
-        addRow(card, d5, l5, keyViews);
-
-        int[] d6 = {KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT};
-        String[] l6 = {"↑", "↓", "←", "→"};
-        addRow(card, d6, l6, keyViews);
-
-        TextView hint = Ui.text(this, "按下键盘上的键，对应的方块会变深蓝；松开会恢复。", 9.5f, Ui.FAINT, false);
-        hint.setPadding(0, Ui.dp(this, 6), 0, 0);
-        card.addView(hint);
+        addRow(card, new int[]{61, 59, 62, 66, 111, 113, 57}, new String[]{"Tab", "Shift", "空格", "回车", "Esc", "Ctrl", "Alt"}, this.keyViews);
+        addRow(card, new int[]{19, 20, 21, 22}, new String[]{"↑", "↓", "←", "→"}, this.keyViews);
+        TextView text = Ui.text(this, "按下键盘上的键，对应的方块会变深蓝；松开会恢复。", 9.5f, Ui.FAINT, false);
+        text.setPadding(0, Ui.dp(this, 6.0f), 0, 0);
+        card.addView(text);
         return card;
     }
 
     private LinearLayout gamepadCard() {
         LinearLayout card = Ui.card(this);
-        card.setPadding(Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12));
-
-        int[] d1 = {KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X,
-                KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1,
-                KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2};
-        String[] l1 = {"A", "B", "X", "Y", "L1", "R1", "L2", "R2"};
-        addRow(card, d1, l1, padViews);
-
-        int[] d2 = {KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
-                KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT};
-        String[] l2 = {"L3", "R3", "Start", "Select"};
-        addRow(card, d2, l2, padViews);
-
-        TextView hint = Ui.text(this, "蓝牙手柄的按键也会被拦截；这里能看到它到底有没有把按下/抬起传上来。", 9.5f, Ui.FAINT, false);
-        hint.setPadding(0, Ui.dp(this, 6), 0, 0);
-        card.addView(hint);
+        card.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 12.0f), Ui.dp(this, 10.0f), Ui.dp(this, 12.0f));
+        addRow(card, new int[]{96, 97, 99, 100, 102, 103, 104, 105}, new String[]{"A", "B", "X", "Y", "L1", "R1", "L2", "R2"}, this.padViews);
+        addRow(card, new int[]{106, 107, 108, 109}, new String[]{"L3", "R3", "Start", "Select"}, this.padViews);
+        TextView text = Ui.text(this, "蓝牙手柄的按键也会被拦截；这里能看到它到底有没有把按下/抬起传上来。", 9.5f, Ui.FAINT, false);
+        text.setPadding(0, Ui.dp(this, 6.0f), 0, 0);
+        card.addView(text);
         return card;
     }
 
-    private void addLetters(LinearLayout card, String letters) {
-        int n = letters.length();
-        int[] codes = new int[n];
-        String[] labels = new String[n];
-        for (int i = 0; i < n; i++) {
-            char ch = letters.charAt(i);
-            codes[i] = KeyEvent.KEYCODE_A + (ch - 'A');
-            labels[i] = String.valueOf(ch);
+    private void addLetters(LinearLayout linearLayout, String str) {
+        int length = str.length();
+        int[] iArr = new int[length];
+        String[] strArr = new String[length];
+        for (int i = 0; i < length; i++) {
+            char charAt = str.charAt(i);
+            iArr[i] = (charAt - 'A') + 29;
+            strArr[i] = String.valueOf(charAt);
         }
-        addRow(card, codes, labels, keyViews);
+        addRow(linearLayout, iArr, strArr, this.keyViews);
     }
 
-    private void addRow(LinearLayout card, int[] codes, String[] labels,
-                        LinkedHashMap<Integer, TextView> into) {
+    private void addRow(LinearLayout linearLayout, int[] iArr, String[] strArr, LinkedHashMap<Integer, TextView> linkedHashMap) {
         LinearLayout row = Ui.row(this);
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-        rlp.topMargin = Ui.dp(this, 4);
-        row.setLayoutParams(rlp);
-        for (int i = 0; i < codes.length; i++) {
-            TextView t = Ui.text(this, labels[i], 9.5f, Ui.SUB, true);
-            t.setGravity(Gravity.CENTER);
-            t.setSingleLine(true);
-            t.setBackground(Ui.round(0xFFF3F1FA, 7, this, 0, 0));
-            LinearLayout.LayoutParams lp =
-                    new LinearLayout.LayoutParams(0, Ui.dp(this, 30), 1f);
-            lp.rightMargin = Ui.dp(this, 3);
-            row.addView(t, lp);
-            into.put(codes[i], t);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams.topMargin = Ui.dp(this, 4.0f);
+        row.setLayoutParams(layoutParams);
+        for (int i = 0; i < iArr.length; i++) {
+            TextView text = Ui.text(this, strArr[i], 9.5f, Ui.SUB, true);
+            text.setGravity(17);
+            text.setSingleLine(true);
+            text.setBackground(Ui.round(-790022, 7.0f, this, 0, 0.0f));
+            LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(0, Ui.dp(this, 30.0f), 1.0f);
+            layoutParams2.rightMargin = Ui.dp(this, 3.0f);
+            row.addView(text, layoutParams2);
+            linkedHashMap.put(Integer.valueOf(iArr[i]), text);
         }
-        card.addView(row);
+        linearLayout.addView(row);
     }
 
-    private void paintKeys() {
-        MapService s = MapService.I;
-        HashSet<Integer> on = new HashSet<>();
-        if (s != null) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void paintKeys() {
+        MapService mapService = MapService.I;
+        HashSet<Integer> hashSet = new HashSet<>();
+        if (mapService != null) {
             try {
-                List<Integer> ks = s.pressedKeys();
-                if (ks != null) on.addAll(ks);
-            } catch (Throwable ignored) {}
-        }
-        if (on.equals(lit) && !keyViews.isEmpty()) return;
-        lit.clear();
-        lit.addAll(on);
-        paint(keyViews, on);
-        paint(padViews, on);
-    }
-
-    private void paint(LinkedHashMap<Integer, TextView> map, HashSet<Integer> on) {
-        for (Integer code : map.keySet()) {
-            TextView t = map.get(code);
-            if (t == null) continue;
-            boolean down = on.contains(code);
-            t.setTextColor(down ? Color.WHITE : Ui.SUB);
-            t.setBackground(Ui.round(down ? 0xFF3F6FE0 : 0xFFF3F1FA, 7, this, 0, 0));
-        }
-    }
-
-    private void fillDevices() {
-        if (devBox == null) return;
-        devBox.removeAllViews();
-        int n = 0;
-        try {
-            android.hardware.input.InputManager im =
-                    (android.hardware.input.InputManager) getSystemService(Context.INPUT_SERVICE);
-            if (im != null) {
-                for (int id : im.getInputDeviceIds()) {
-                    InputDevice d = im.getInputDevice(id);
-                    if (d == null || d.isVirtual()) continue;
-                    int src = d.getSources();
-                    String kind = null;
-                    if ((src & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD) kind = "手柄";
-                    else if ((src & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK) kind = "手柄";
-                    else if ((src & InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) kind = "鼠标";
-                    else if ((src & InputDevice.SOURCE_TOUCHPAD) == InputDevice.SOURCE_TOUCHPAD) kind = "触控板";
-                    else if ((src & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD) kind = "键盘";
-                    if (kind == null) continue;
-                    n++;
-                    LinearLayout row = Ui.row(this);
-                    row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-                    row.addView(Ui.pill(this, kind, 0xFF3F6FE0, 0xFFEAEDFF));
-                    TextView name = Ui.text(this, "  " + d.getName(), 11.5f, Ui.INK, false);
-                    name.setSingleLine(true);
-                    row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                    row.addView(Ui.text(this, "#" + id, 10, Ui.FAINT, false));
-                    devBox.addView(row);
+                List<Integer> pressedKeys = mapService.pressedKeys();
+                if (pressedKeys != null) {
+                    hashSet.addAll(pressedKeys);
                 }
+            } catch (Throwable th) {
             }
-        } catch (Throwable t) {
-            devBox.addView(Ui.text(this, "读取外设失败：" + t, 10.5f, Ui.AMBER, false));
+        }
+        if (!hashSet.equals(this.lit) || this.keyViews.isEmpty()) {
+            this.lit.clear();
+            this.lit.addAll(hashSet);
+            paint(this.keyViews, hashSet);
+            paint(this.padViews, hashSet);
+        }
+    }
+
+    private void paint(LinkedHashMap<Integer, TextView> linkedHashMap, HashSet<Integer> hashSet) {
+        for (Integer num : linkedHashMap.keySet()) {
+            TextView textView = linkedHashMap.get(num);
+            if (textView != null) {
+                boolean contains = hashSet.contains(num);
+                textView.setTextColor(contains ? -1 : Ui.SUB);
+                textView.setBackground(Ui.round(contains ? -12619808 : -790022, 7.0f, this, 0, 0.0f));
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void fillDevices() {
+        int i;
+        if (this.devBox == null) {
             return;
         }
-        if (n == 0) {
-            devBox.addView(Ui.text(this, "没有识别到外接键盘 / 鼠标 / 手柄（手机自带触摸屏不算）。", 10.5f, Ui.FAINT, false));
+        this.devBox.removeAllViews();
+        try {
+            InputManager inputManager = (InputManager) getSystemService("input");
+            if (inputManager == null) {
+                i = 0;
+            } else {
+                i = 0;
+                for (int i2 : inputManager.getInputDeviceIds()) {
+                    InputDevice inputDevice = inputManager.getInputDevice(i2);
+                    if (inputDevice != null && !inputDevice.isVirtual()) {
+                        int sources = inputDevice.getSources();
+                        String str = "手柄";
+                        if ((sources & 1025) != 1025 && (sources & 16777232) != 16777232) {
+                            if ((sources & 8194) == 8194) {
+                                str = "鼠标";
+                            } else if ((sources & 1048584) == 1048584) {
+                                str = "触控板";
+                            } else {
+                                str = (sources & 257) == 257 ? "键盘" : null;
+                            }
+                        }
+                        if (str != null) {
+                            i++;
+                            LinearLayout row = Ui.row(this);
+                            row.setPadding(0, Ui.dp(this, 4.0f), 0, Ui.dp(this, 4.0f));
+                            row.addView(Ui.pill(this, str, -12619808, -1380865));
+                            TextView text = Ui.text(this, "  " + inputDevice.getName(), 11.5f, Ui.INK, false);
+                            text.setSingleLine(true);
+                            row.addView(text, new LinearLayout.LayoutParams(0, -2, 1.0f));
+                            row.addView(Ui.text(this, "#" + i2, 10.0f, Ui.FAINT, false));
+                            this.devBox.addView(row);
+                        }
+                    }
+                }
+            }
+            if (i == 0) {
+                this.devBox.addView(Ui.text(this, "没有识别到外接键盘 / 鼠标 / 手柄（手机自带触摸屏不算）。", 10.5f, Ui.FAINT, false));
+            }
+        } catch (Throwable th) {
+            this.devBox.addView(Ui.text(this, "读取外设失败：" + th, 10.5f, Ui.AMBER, false));
         }
     }
 
-    private void inject(boolean hold) {
-        MapService s = MapService.I;
-        if (s == null) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void inject(boolean z) {
+        MapService mapService = MapService.I;
+        if (mapService == null) {
             Notif.toast(this, "无障碍服务未开启");
             return;
         }
-        int[] loc = new int[2];
-        pad.getLocationOnScreen(loc);
-        int x = loc[0] + pad.getWidth() / 2;
-        int y = loc[1] + pad.getHeight() / 2;
-        if (hold) s.testHold(x, y, 1200);
-        else s.testTap(x, y);
-    }
-
-    private void update() {
-        MapService s = MapService.I;
-        StringBuilder b = new StringBuilder();
-        b.append("无障碍    ").append(s == null ? "未连接" : "已连接").append('\n');
-        b.append("悬浮球    ").append(OverlayService.I == null ? "未开启" : "运行中").append('\n');
-        b.append("注入后端  ").append(MapService.backendName()).append('\n');
-        b.append("前台      ").append(s == null ? "—" : MapService.fgStatic()).append('\n');
-        b.append("最近按键  ").append(Diag.lastKey).append('\n');
-        b.append("按住手指  ").append(s == null ? "—" : s.chain()).append('\n');
-        b.append("注入次数  ").append(Diag.taps).append(" 点击 / 失败 ").append(Diag.fails).append('\n');
-        b.append("最近注入  ").append(Diag.lastInject).append('\n');
-        if (status != null) status.setText(b.toString());
-        if (log != null) {
-            String d = Diag.dump();
-            if (d.length() > 2600) d = d.substring(0, 2600) + "…";
-            log.setText(d);
-        }
-        if (touchLog != null) {
-            String e = events.length() == 0 ? "（还没收到触摸）" : events.toString();
-            touchLog.setText(e);
-        }
-        if (mouseState != null) {
-            StringBuilder m = new StringBuilder();
-            boolean cap = OverlayService.mouseCapturedNow();
-            m.append("接管      ").append(cap ? "已接管" : "未接管（悬浮面板 → 接管鼠标）").append('\n');
-            long now = android.os.SystemClock.uptimeMillis();
-            String ago = OverlayService.mouseLastAt == 0 ? "—"
-                    : ((now - OverlayService.mouseLastAt) / 1000) + " 秒前";
-            m.append("移动      ").append(OverlayService.mouseEventCount).append(" 次 · 最近 dx ")
-                    .append(Math.round(OverlayService.mouseLastDx)).append(" dy ")
-                    .append(Math.round(OverlayService.mouseLastDy)).append('\n');
-            m.append("最后移动  ").append(ago).append('\n');
-            int mc = MapService.lastMouseCode;
-            m.append("鼠标键    ").append(mc == 0 ? "还没按过" : Keys.name(mc))
-                    .append(" · 共 ").append(MapService.mousePressCount).append(" 次").append('\n');
-            m.append("左键      ").append(MapService.mouseLeftDown ? "按着" : "松开");
-            mouseState.setText(m.toString());
+        int[] iArr = new int[2];
+        this.pad.getLocationOnScreen(iArr);
+        int width = iArr[0] + (this.pad.getWidth() / 2);
+        int height = iArr[1] + (this.pad.getHeight() / 2);
+        if (!z) {
+            mapService.testTap(width, height);
+        } else {
+            mapService.testHold(width, height, 1200);
         }
     }
 
-    private void recordTouch(MotionEvent e) {
-        String name;
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: name = "DOWN"; break;
-            case MotionEvent.ACTION_POINTER_DOWN: name = "PTR_DOWN"; break;
-            case MotionEvent.ACTION_MOVE: name = "MOVE"; break;
-            case MotionEvent.ACTION_UP: name = "UP"; break;
-            case MotionEvent.ACTION_POINTER_UP: name = "PTR_UP"; break;
-            case MotionEvent.ACTION_CANCEL: name = "CANCEL"; break;
-            default: name = "?" + e.getActionMasked(); break;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void update() {
+        MapService mapService = MapService.I;
+        StringBuilder sb = new StringBuilder();
+        sb.append("无障碍    ").append(mapService == null ? "未连接" : "已连接").append('\n');
+        sb.append("悬浮球    ").append(OverlayService.I == null ? "未开启" : "运行中").append('\n');
+        sb.append("注入后端  ").append(MapService.backendName()).append('\n');
+        sb.append("前台      ").append(mapService == null ? "—" : MapService.fgStatic()).append('\n');
+        sb.append("最近按键  ").append(Diag.lastKey).append('\n');
+        sb.append("按住手指  ").append(mapService == null ? "—" : mapService.chain()).append('\n');
+        sb.append("注入次数  ").append(Diag.taps).append(" 点击 / 失败 ").append(Diag.fails).append('\n');
+        sb.append("最近注入  ").append(Diag.lastInject).append('\n');
+        if (this.status != null) {
+            this.status.setText(sb.toString());
         }
-        int x = (int) e.getX(), y = (int) e.getY();
-        events.insert(0, name + "  p=" + e.getPointerCount() + "  " + x + "," + y + "\n");
-        if (events.length() > 900) events.setLength(900);
+        if (this.log != null) {
+            String dump = Diag.dump();
+            if (dump.length() > 2600) {
+                dump = dump.substring(0, 2600) + "…";
+            }
+            this.log.setText(dump);
+        }
+        if (this.touchLog != null) {
+            this.touchLog.setText(this.events.length() == 0 ? "（还没收到触摸）" : this.events.toString());
+        }
+        if (this.mouseState != null) {
+            StringBuilder sb2 = new StringBuilder();
+            sb2.append("接管      ").append(OverlayService.mouseCapturedNow() ? "已接管" : "未接管（悬浮面板 → 接管鼠标）").append('\n');
+            String str = OverlayService.mouseLastAt != 0 ? ((SystemClock.uptimeMillis() - OverlayService.mouseLastAt) / 1000) + " 秒前" : "—";
+            sb2.append("移动      ").append(OverlayService.mouseEventCount).append(" 次 · 最近 dx ").append(Math.round(OverlayService.mouseLastDx)).append(" dy ").append(Math.round(OverlayService.mouseLastDy)).append('\n');
+            sb2.append("最后移动  ").append(str).append('\n');
+            int i = MapService.lastMouseCode;
+            sb2.append("鼠标键    ").append(i == 0 ? "还没按过" : Keys.name(i)).append(" · 共 ").append(MapService.mousePressCount).append(" 次").append('\n');
+            sb2.append("左键      ").append(MapService.mouseLeftDown ? "按着" : "松开");
+            this.mouseState.setText(sb2.toString());
+        }
+    }
+
+    private void recordTouch(MotionEvent motionEvent) {
+        String str;
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                str = "DOWN";
+                break;
+            case 1:
+                str = "UP";
+                break;
+            case 2:
+                str = "MOVE";
+                break;
+            case 3:
+                str = "CANCEL";
+                break;
+            case 4:
+            default:
+                str = "?" + motionEvent.getActionMasked();
+                break;
+            case 5:
+                str = "PTR_DOWN";
+                break;
+            case Ico.CLOSE /* 6 */:
+                str = "PTR_UP";
+                break;
+        }
+        this.events.insert(0, str + "  p=" + motionEvent.getPointerCount() + "  " + ((int) motionEvent.getX()) + "," + ((int) motionEvent.getY()) + "\n");
+        if (this.events.length() > 900) {
+            this.events.setLength(900);
+        }
     }
 
     class Pad extends View {
-        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private boolean down;
-        Pad(Context c) { super(c); }
-        @Override protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight();
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(down ? 0xFFE4E9FF : 0xFFF4F3FA);
-            canvas.drawRoundRect(0, 0, w, h, Ui.dp(getContext(), 18), Ui.dp(getContext(), 18), p);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(Ui.dp(getContext(), 1.2f));
-            p.setColor(0xFFDCD8F0);
-            canvas.drawRoundRect(0, 0, w, h, Ui.dp(getContext(), 18), Ui.dp(getContext(), 18), p);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(down ? Ui.ACCENT : 0xFFDAD6EE);
-            canvas.drawCircle(w / 2, h / 2, Math.min(w, h) * 0.18f, p);
-            p.setColor(down ? 0xFFFFFFFF : 0xFF8A86A8);
-            p.setTextSize(Ui.dp(getContext(), 11));
-            p.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(down ? "按住中" : "触摸测试区", w / 2, h / 2 + Math.min(w, h) * 0.34f, p);
+        private final Paint p;
+
+        Pad(Context context) {
+            super(context);
+            this.p = new Paint(1);
         }
-        @Override public boolean onTouchEvent(MotionEvent e) {
-            down = e.getActionMasked() == MotionEvent.ACTION_DOWN
-                    || e.getActionMasked() == MotionEvent.ACTION_MOVE
-                    || e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN;
-            onTouchEventLog(e);
+
+        @Override // android.view.View
+        protected void onDraw(Canvas canvas) {
+            float width = getWidth();
+            float height = getHeight();
+            this.p.setStyle(Paint.Style.FILL);
+            this.p.setColor(this.down ? -1775105 : -723974);
+            canvas.drawRoundRect(0.0f, 0.0f, width, height, Ui.dp(getContext(), 18.0f), Ui.dp(getContext(), 18.0f), this.p);
+            this.p.setStyle(Paint.Style.STROKE);
+            this.p.setStrokeWidth(Ui.dp(getContext(), 1.2f));
+            this.p.setColor(-2303760);
+            canvas.drawRoundRect(0.0f, 0.0f, width, height, Ui.dp(getContext(), 18.0f), Ui.dp(getContext(), 18.0f), this.p);
+            this.p.setStyle(Paint.Style.FILL);
+            this.p.setColor(this.down ? Ui.ACCENT : -2435346);
+            float f = width / 2.0f;
+            float f2 = height / 2.0f;
+            canvas.drawCircle(f, f2, Math.min(width, height) * 0.18f, this.p);
+            this.p.setColor(this.down ? -1 : -7698776);
+            this.p.setTextSize(Ui.dp(getContext(), 11.0f));
+            this.p.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(this.down ? "按住中" : "触摸测试区", f, f2 + (Math.min(width, height) * 0.34f), this.p);
+        }
+
+        @Override // android.view.View
+        public boolean onTouchEvent(MotionEvent motionEvent) {
+            this.down = motionEvent.getActionMasked() == 0 || motionEvent.getActionMasked() == 2 || motionEvent.getActionMasked() == 5;
+            DiagActivity.this.onTouchEventLog(motionEvent);
             invalidate();
             return true;
         }
     }
 
-    private void onTouchEventLog(MotionEvent e) {
-        recordTouch(e);
-        if (touchLog != null) {
-            String s = events.length() == 0 ? "（还没收到触摸）" : events.toString();
-            touchLog.setText(s);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void onTouchEventLog(MotionEvent motionEvent) {
+        recordTouch(motionEvent);
+        if (this.touchLog != null) {
+            this.touchLog.setText(this.events.length() == 0 ? "（还没收到触摸）" : this.events.toString());
         }
     }
-
 }

@@ -7,338 +7,445 @@ import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.ViewGroup;
 
-/**
- * 背景粒子层：安静的三层飘雪。
- *
- * 总开关亮暗共用（particle_on）；颜色/密度/大小/速度亮暗各存一套，
- * 渲染时按当前主题读对应那套。
- *
- * 性能：固定 72 个预分配数组 + 3 张 64px 柔边贴图（只在换色/换主题时重建），
- * 帧内只 drawBitmap，零 new、无 Shader 重建、无实时模糊；页面不可见即停帧。
- */
+/* loaded from: classes.dex */
 public class ParticleView extends View {
-
+    private static final float[][] AMP;
+    private static final float[][] A_DARK;
+    private static final float[][] A_LIGHT;
+    private static final float A_LIGHT_MAX = 0.32f;
     public static final int DEF_DENSITY_DARK = 100;
     public static final int DEF_DENSITY_LIGHT = 100;
-
+    private static final float[][] FRQ;
     private static final int NMAX = 72;
-
-    private static final float[][] R_DARK  = {{1.0f, 1.9f}, {2.0f, 3.0f}, {3.1f, 4.3f}};
-    private static final float[][] R_LIGHT = {{1.0f, 1.5f}, {2.0f, 2.5f}, {3.0f, 4.0f}};
-    private static final float[][] V_RANGE = {{7f, 13f}, {13f, 21f}, {21f, 32f}};
-    private static final float[][] A_DARK  = {{0.22f, 0.34f}, {0.36f, 0.50f}, {0.52f, 0.68f}};
-    private static final float[][] A_LIGHT = {{0.08f, 0.12f}, {0.14f, 0.20f}, {0.20f, 0.28f}};
-    private static final float A_LIGHT_MAX = 0.32f;
-    private static final float[][] AMP     = {{2.5f, 5f}, {5f, 10f}, {9f, 17f}};
-    private static final float[][] FRQ     = {{0.5f, 1.0f}, {0.7f, 1.3f}, {0.9f, 1.6f}};
-
-    private final int[] layer = new int[NMAX];
-    private final float[] bx = new float[NMAX];
-    private final float[] y = new float[NMAX];
-    private final float[] rBase = new float[NMAX];
-    private final float[] rNow = new float[NMAX];
-    private final float[] a = new float[NMAX];
-    private final float[] vy = new float[NMAX];
-    private final float[] amp = new float[NMAX];
-    private final float[] frq = new float[NMAX];
-    private final float[] ph = new float[NMAX];
-    private final float[] wind = new float[NMAX];
-    private final RectF[] dst = new RectF[NMAX];
-
-    private final Bitmap[] dots = new Bitmap[3];
-    private final Paint dotPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-
+    private static final float[][] R_DARK;
+    private static final float[][] R_LIGHT;
+    private static final float SIN_SCALE = 162.97466f;
+    private static final float[][] V_RANGE;
+    private final float[] a;
+    private final float[] amp;
+    private final float[] bx;
     private int count;
+    private final Paint dotPaint;
+    private final Bitmap[] dots;
+    private final RectF[] dst;
+    private float fadeEdge;
+    private int frameDelayMs;
+    private final float[] frq;
+    private final float[] frqS;
+    private float kSpeed;
+    private long lastMs;
+    private final int[] layer;
+    private final int[] locTmp;
+    private boolean lowEnd;
+    private float ox;
+    private float oy;
+    private final float[] pad;
+    private float padExtra;
+    private boolean pdark;
+    private final float[] ph;
+    private final float[] rBase;
+    private final float[] rNow;
+    private boolean running;
+    private int screenH;
+    private int screenW;
+    private float sizeF;
+    private final float[] span;
+    private float swayBase;
+    private final Runnable tick;
     private int tint;
     private boolean tintDark;
-    private boolean running;
-    private long lastMs;
-    /**
-     * 这一层用哪套参数画（亮/暗），在 reload 时定死。
-     * 以前 drawSnow 每帧现读 Ui.dark：一亮暗一翻，旧页面的雪速度/大小立刻换一套，
-     * 而位置是「绝对时间 × 速度」的模运算 —— 速度一变整屏雪瞬间重排，
-     * 看起来就是「点一下开关，背景粒子闪了一下」。
-     */
-    private boolean pdark;
-    private float kSpeed = 1f;
-    private float sizeF = 1f;
+    private final float[] vy;
+    private final float[] vyS;
+    private final float[] y;
+    private static final int SIN_N = 1024;
+    private static final float[] SIN_T = new float[SIN_N];
 
-    public ParticleView(Context c) {
-        super(c);
+    static {
+        for (int i = 0; i < SIN_N; i++) {
+            SIN_T[i] = (float) Math.sin(((i * 3.141592653589793d) * 2.0d) / 1024.0d);
+        }
+        R_DARK = new float[][]{new float[]{1.0f, 1.9f}, new float[]{2.0f, 3.0f}, new float[]{3.1f, 4.3f}};
+        R_LIGHT = new float[][]{new float[]{1.0f, 1.5f}, new float[]{2.0f, 2.5f}, new float[]{3.0f, 4.0f}};
+        V_RANGE = new float[][]{new float[]{7.0f, 13.0f}, new float[]{13.0f, 21.0f}, new float[]{21.0f, 32.0f}};
+        A_DARK = new float[][]{new float[]{0.22f, 0.34f}, new float[]{0.36f, 0.5f}, new float[]{0.52f, 0.68f}};
+        A_LIGHT = new float[][]{new float[]{0.08f, 0.12f}, new float[]{0.14f, 0.2f}, new float[]{0.2f, 0.28f}};
+        AMP = new float[][]{new float[]{2.5f, 5.0f}, new float[]{5.0f, 10.0f}, new float[]{9.0f, 17.0f}};
+        FRQ = new float[][]{new float[]{0.5f, 1.0f}, new float[]{0.7f, 1.3f}, new float[]{0.9f, 1.6f}};
+    }
+
+    public ParticleView(Context context) {
+        super(context);
+        this.layer = new int[NMAX];
+        this.bx = new float[NMAX];
+        this.y = new float[NMAX];
+        this.rBase = new float[NMAX];
+        this.rNow = new float[NMAX];
+        this.a = new float[NMAX];
+        this.vy = new float[NMAX];
+        this.amp = new float[NMAX];
+        this.frq = new float[NMAX];
+        this.ph = new float[NMAX];
+        this.dst = new RectF[NMAX];
+        this.vyS = new float[NMAX];
+        this.frqS = new float[NMAX];
+        this.pad = new float[NMAX];
+        this.span = new float[NMAX];
+        this.dots = new Bitmap[3];
+        this.dotPaint = new Paint(2);
+        this.locTmp = new int[2];
+        this.kSpeed = 1.0f;
+        this.sizeF = 1.0f;
+        this.frameDelayMs = 33;
+        this.tick = new Runnable() { // from class: com.keyflow.ParticleView.1
+            @Override // java.lang.Runnable
+            public void run() {
+                ParticleView.this.invalidate();
+            }
+        };
         setWillNotDraw(false);
-        for (int i = 0; i < NMAX; i++) dst[i] = new RectF();
-        tintDark = Ui.dark;
+        for (int i = 0; i < NMAX; i++) {
+            this.dst[i] = new RectF();
+        }
+        this.tintDark = Ui.dark;
+        readMetrics();
         reload();
     }
 
-    // ================= 配置（亮暗各一套） =================
-
-    private static String key(String base, boolean dark) {
-        return base + (dark ? "_dark" : "_light");
-    }
-
-    /** 总开关：亮暗共用。 */
-    public static boolean enabled(Context c) {
-        return Cfg.sp(c).getBoolean("particle_on", true);
-    }
-
-    public static void setEnabled(Context c, boolean on) {
-        Cfg.setBool(c, "particle_on", on);
-    }
-
-    /** 该模式的出厂默认色；暗色默认是 0（跟随主题）。 */
-    public static int defColor(boolean dark) {
-        return dark ? 0 : 0xFF1067FF;
-    }
-
-    public static int color(Context c, boolean dark) {
-        return Cfg.sp(c).getInt(key("particle_color", dark), defColor(dark));
-    }
-
-    public static void setColor(Context c, boolean dark, int color) {
-        Cfg.setInt(c, key("particle_color", dark), color);
-    }
-
-    public static int density(Context c, boolean dark) {
-        int def = dark ? DEF_DENSITY_DARK : DEF_DENSITY_LIGHT;
-        int d = Cfg.sp(c).getInt(key("particle_density", dark), def);
-        return Math.max(0, Math.min(100, d));
-    }
-
-    public static void setDensity(Context c, boolean dark, int d) {
-        Cfg.setInt(c, key("particle_density", dark), Math.max(0, Math.min(100, d)));
-    }
-
-    public static int sizeScale(Context c, boolean dark) {
-        int def = dark ? 161 : 190;
-        int v = Cfg.sp(c).getInt(key("particle_size", dark), def);
-        return Math.max(40, Math.min(200, v));
-    }
-
-    public static void setSizeScale(Context c, boolean dark, int v) {
-        Cfg.setInt(c, key("particle_size", dark), Math.max(40, Math.min(200, v)));
-    }
-
-    public static int speed(Context c, boolean dark) {
-        int v = Cfg.sp(c).getInt(key("particle_speed", dark), 100);
-        return Math.max(30, Math.min(250, v));
-    }
-
-    public static void setSpeed(Context c, boolean dark, int v) {
-        Cfg.setInt(c, key("particle_speed", dark), Math.max(30, Math.min(250, v)));
-    }
-
-    public static int resolveColor(Context c, boolean dark) {
-        int col = color(c, dark);
-        if (col != 0) return col;
-        // 暗底：暖白微冷；亮底：低饱和冷灰蓝（纯白会隐身）
-        return dark ? 0xFFF9FFFD : 0xFF8E96B8;
-    }
-
-    public static int countFor(int density) {
-        return Math.max(6, Math.min(NMAX, Math.round(6 + density * 0.66f)));
-    }
-
-    /** 把当前模式整套参数复制到另一个模式。 */
-    public static void copyTo(Context c, boolean from, boolean to) {
-        Cfg.setInt(c, key("particle_color", to), color(c, from));
-        Cfg.setInt(c, key("particle_density", to), density(c, from));
-        Cfg.setInt(c, key("particle_size", to), sizeScale(c, from));
-        Cfg.setInt(c, key("particle_speed", to), speed(c, from));
-    }
-
-    /** 只恢复当前模式的默认值（不动另一套、不动总开关）。 */
-    public static void resetMode(Context c, boolean dark) {
-        Cfg.setInt(c, key("particle_color", dark), defColor(dark));
-        Cfg.setInt(c, key("particle_density", dark), dark ? DEF_DENSITY_DARK : DEF_DENSITY_LIGHT);
-        Cfg.setInt(c, key("particle_size", dark), dark ? 161 : 190);
-        Cfg.setInt(c, key("particle_speed", dark), dark ? 100 : 147);
-    }
-
-    private static int withAlpha(int color, int alpha) {
-        return (color & 0x00FFFFFF) | (alpha << 24);
-    }
-
-    // ================= 生命周期 =================
-
-    /** 读一次设置：颜色/主题变化重建贴图，密度变化补粒子。 */
-    public void reload() {
-        boolean dark = Ui.dark;
-        pdark = dark;
-        kSpeed = speed(getContext(), dark) / 100f;
-        sizeF = sizeScale(getContext(), dark) / 100f;
-        int col = resolveColor(getContext(), dark);
-        if (col != tint || dark != tintDark || dots[0] == null) {
-            tint = col;
-            tintDark = dark;
-            buildDots();
-            dotPaint.setXfermode(dark ? new PorterDuffXfermode(PorterDuff.Mode.SCREEN) : null);
+    private void readMetrics() {
+        try {
+            DisplayMetrics displayMetrics = getResources().getDisplayMetrics();
+            this.screenW = displayMetrics.widthPixels;
+            this.screenH = displayMetrics.heightPixels;
+        } catch (Throwable th) {
+            this.screenW = Math.max(1, getWidth());
+            this.screenH = Math.max(1, getHeight());
         }
-        int want = Math.min(NMAX, countFor(density(getContext(), dark)));
-        if (want > count) { seed(count, want); count = want; }
-        else if (want < count) count = want;
+        if (this.screenW <= 0) {
+            this.screenW = 1080;
+        }
+        if (this.screenH <= 0) {
+            this.screenH = 1920;
+        }
+    }
+
+    private void updateOrigin() {
+        try {
+            getLocationOnScreen(this.locTmp);
+            this.ox = this.locTmp[0];
+            this.oy = this.locTmp[1];
+        } catch (Throwable th) {
+        }
+    }
+
+    private static float fastSin(double d) {
+        return SIN_T[(int) (((long) (d * 162.9746551513672d)) & 1023)];
+    }
+
+    private static String key(String str, boolean z) {
+        return str + (z ? "_dark" : "_light");
+    }
+
+    public static boolean enabled(Context context) {
+        return Cfg.sp(context).getBoolean("particle_on", true);
+    }
+
+    public static void setEnabled(Context context, boolean z) {
+        Cfg.setBool(context, "particle_on", z);
+    }
+
+    public static int defColor(boolean z) {
+        return z ? 0 : -15702017;
+    }
+
+    public static int color(Context context, boolean z) {
+        return Cfg.sp(context).getInt(key("particle_color", z), defColor(z));
+    }
+
+    public static void setColor(Context context, boolean z, int i) {
+        Cfg.setInt(context, key("particle_color", z), i);
+    }
+
+    public static int density(Context context, boolean z) {
+        return Math.max(0, Math.min(100, Cfg.sp(context).getInt(key("particle_density", z), 100)));
+    }
+
+    public static void setDensity(Context context, boolean z, int i) {
+        Cfg.setInt(context, key("particle_density", z), Math.max(0, Math.min(100, i)));
+    }
+
+    public static int sizeScale(Context context, boolean z) {
+        return Math.max(40, Math.min(200, Cfg.sp(context).getInt(key("particle_size", z), z ? 161 : 190)));
+    }
+
+    public static void setSizeScale(Context context, boolean z, int i) {
+        Cfg.setInt(context, key("particle_size", z), Math.max(40, Math.min(200, i)));
+    }
+
+    public static int speed(Context context, boolean z) {
+        return Math.max(30, Math.min(250, Cfg.sp(context).getInt(key("particle_speed", z), 100)));
+    }
+
+    public static void setSpeed(Context context, boolean z, int i) {
+        Cfg.setInt(context, key("particle_speed", z), Math.max(30, Math.min(250, i)));
+    }
+
+    public static int resolveColor(Context context, boolean z) {
+        int color = color(context, z);
+        return color != 0 ? color : z ? -393219 : -7432520;
+    }
+
+    public static int countFor(int i) {
+        return Math.max(6, Math.min(NMAX, Math.round((i * 0.66f) + 6.0f)));
+    }
+
+    public static void copyTo(Context context, boolean z, boolean z2) {
+        Cfg.setInt(context, key("particle_color", z2), color(context, z));
+        Cfg.setInt(context, key("particle_density", z2), density(context, z));
+        Cfg.setInt(context, key("particle_size", z2), sizeScale(context, z));
+        Cfg.setInt(context, key("particle_speed", z2), speed(context, z));
+    }
+
+    public static void resetMode(Context context, boolean z) {
+        Cfg.setInt(context, key("particle_color", z), defColor(z));
+        Cfg.setInt(context, key("particle_density", z), 100);
+        Cfg.setInt(context, key("particle_size", z), z ? 161 : 190);
+        Cfg.setInt(context, key("particle_speed", z), z ? 100 : 147);
+    }
+
+    private static int withAlpha(int i, int i2) {
+        return (i & 16777215) | (i2 << 24);
+    }
+
+    public void reload() {
+        readMetrics();
+        boolean z = Ui.dark;
+        this.pdark = z;
+        this.lowEnd = Ui.lowEnd(getContext());
+        this.frameDelayMs = this.lowEnd ? 42 : 33;
+        this.kSpeed = speed(getContext(), z) / 100.0f;
+        this.sizeF = sizeScale(getContext(), z) / 100.0f;
+        this.padExtra = dp(40.0f);
+        this.fadeEdge = dp(60.0f);
+        this.swayBase = dp(3.0f) * this.kSpeed;
+        int resolveColor = resolveColor(getContext(), z);
+        if (resolveColor != this.tint || z != this.tintDark || this.dots[0] == null) {
+            this.tint = resolveColor;
+            this.tintDark = z;
+            buildDots();
+            this.dotPaint.setXfermode(z ? new PorterDuffXfermode(PorterDuff.Mode.SCREEN) : null);
+        }
+        int min = Math.min(NMAX, countFor(density(getContext(), z)));
+        if (this.lowEnd) {
+            min = Math.max(6, Math.round(min * 0.66f));
+        }
+        if (min > this.count) {
+            seed(this.count, min);
+            this.count = min;
+        } else if (min < this.count) {
+            this.count = min;
+        }
         applySize();
+        updateOrigin();
         invalidate();
     }
 
-    private float dp(float v) {
-        return v * getResources().getDisplayMetrics().density;
+    private float dp(float f) {
+        return f * getResources().getDisplayMetrics().density;
     }
 
-    /** 三张柔边圆点贴图（按景深分开），随主题/颜色重建。 */
     private void buildDots() {
-        int size = 64;
-        for (int t = 0; t < 3; t++) {
-            Bitmap bm = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
-            Canvas cv = new Canvas(bm);
-            Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
-            float cx = size / 2f;
-            int mid = tintDark ? 175 : 165;
-            float midStop = tintDark ? 0.42f : 0.28f;
-            RadialGradient g = new RadialGradient(cx, cx, cx,
-                    new int[]{withAlpha(tint, 255), withAlpha(tint, mid), withAlpha(tint, 0)},
-                    new float[]{0f, midStop, 1f}, Shader.TileMode.CLAMP);
-            pt.setShader(g);
-            cv.drawCircle(cx, cx, cx, pt);
-            dots[t] = bm;
+        for (int i = 0; i < 3; i++) {
+            Bitmap bitmap = this.dots[i];
+            Bitmap createBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(createBitmap);
+            Paint paint = new Paint(1);
+            float f = 64 / 2.0f;
+            paint.setShader(new RadialGradient(f, f, f, new int[]{withAlpha(this.tint, 255), withAlpha(this.tint, this.tintDark ? 175 : 165), withAlpha(this.tint, 0)}, new float[]{0.0f, this.tintDark ? 0.42f : 0.28f, 1.0f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(f, f, f, paint);
+            this.dots[i] = createBitmap;
+            if (bitmap != null) {
+                try {
+                    bitmap.recycle();
+                } catch (Throwable th) {
+                }
+            }
         }
     }
 
-    /** 按索引+盐取 0..1 的稳定随机数：同一份配置在任何页面、任何时刻都得到同一批粒子。 */
-    private static float rnd(int i, int salt) {
-        int h = i * 374761393 + salt * 668265263;
-        h = (h ^ (h >>> 13)) * 1274126177;
-        h ^= (h >>> 16);
-        return (h & 0x7fffffff) / (float) 0x7fffffff;
+    private static float rnd(int i, int i2) {
+        int i3 = (i * 374761393) + (i2 * 668265263);
+        int i4 = (i3 ^ (i3 >>> 13)) * 1274126177;
+        return ((i4 ^ (i4 >>> 16)) & Integer.MAX_VALUE) / 2.14748365E9f;
     }
 
-    private void seed(int from, int to) {
-        boolean dark = pdark;
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        int w = dm.widthPixels;
-        int h = dm.heightPixels;
-        for (int i = Math.max(0, from); i < Math.min(NMAX, to); i++) {
-            float q = (float) i / Math.max(1, NMAX);
-            int l = q < 0.40f ? 0 : (q < 0.75f ? 1 : 2);
-            layer[i] = l;
-            float[][] rTbl = dark ? R_DARK : R_LIGHT;
-            rBase[i] = dp(rTbl[l][0] + (float) rnd(i, 1) * (rTbl[l][1] - rTbl[l][0]));
-            float[][] aTbl = dark ? A_DARK : A_LIGHT;
-            a[i] = aTbl[l][0] + (float) rnd(i, 2) * (aTbl[l][1] - aTbl[l][0]);
-            if (!dark && a[i] > A_LIGHT_MAX) a[i] = A_LIGHT_MAX;
-            amp[i] = dp(AMP[l][0] + (float) rnd(i, 3) * (AMP[l][1] - AMP[l][0]));
-            frq[i] = FRQ[l][0] + (float) rnd(i, 4) * (FRQ[l][1] - FRQ[l][0]);
-            vy[i] = dp(V_RANGE[l][0] + (float) rnd(i, 5) * (V_RANGE[l][1] - V_RANGE[l][0]));
-            wind[i] = (float) (rnd(i, 6) - 0.5) * dp(4);
-            bx[i] = (float) rnd(i, 7) * w;
-            y[i] = (float) rnd(i, 9) * h;
-            ph[i] = (float) (rnd(i, 8) * Math.PI * 2);
+    private void seed(int i, int i2) {
+        int i3;
+        boolean z = this.pdark;
+        int i4 = this.screenW;
+        int i5 = this.screenH;
+        for (int max = Math.max(0, i); max < Math.min(NMAX, i2); max++) {
+            float max2 = max / Math.max(1, NMAX);
+            if (max2 < 0.4f) {
+                i3 = 0;
+            } else {
+                i3 = max2 < 0.75f ? 1 : 2;
+            }
+            this.layer[max] = i3;
+            float[][] fArr = z ? R_DARK : R_LIGHT;
+            this.rBase[max] = dp(fArr[i3][0] + (rnd(max, 1) * (fArr[i3][1] - fArr[i3][0])));
+            float[][] fArr2 = z ? A_DARK : A_LIGHT;
+            this.a[max] = fArr2[i3][0] + (rnd(max, 2) * (fArr2[i3][1] - fArr2[i3][0]));
+            if (!z && this.a[max] > A_LIGHT_MAX) {
+                this.a[max] = 0.32f;
+            }
+            this.amp[max] = dp(AMP[i3][0] + (rnd(max, 3) * (AMP[i3][1] - AMP[i3][0])));
+            this.frq[max] = FRQ[i3][0] + (rnd(max, 4) * (FRQ[i3][1] - FRQ[i3][0]));
+            this.vy[max] = dp(V_RANGE[i3][0] + (rnd(max, 5) * (V_RANGE[i3][1] - V_RANGE[i3][0])));
+            this.bx[max] = rnd(max, 7) * i4;
+            this.y[max] = rnd(max, 9) * i5;
+            this.ph[max] = (float) (rnd(max, 8) * 3.141592653589793d * 2.0d);
         }
         applySize();
     }
 
     private void applySize() {
-        float f = sizeF;
-        for (int i = 0; i < count; i++) rNow[i] = rBase[i] * f;
+        float f = this.sizeF;
+        float f2 = (this.kSpeed * 0.6f) + 0.4f;
+        for (int i = 0; i < this.count; i++) {
+            this.rNow[i] = this.rBase[i] * f;
+            this.vyS[i] = this.vy[i] * this.kSpeed;
+            this.frqS[i] = this.frq[i] * f2;
+            this.pad[i] = this.rNow[i] + this.padExtra;
+            this.span[i] = this.screenH + (this.pad[i] * 2.0f);
+        }
     }
 
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        super.onSizeChanged(w, h, ow, oh);
-        if (count == 0) count = Math.min(NMAX, countFor(density(getContext(), Ui.dark)));
-        seed(0, count);
+    @Override // android.view.View
+    protected void onSizeChanged(int i, int i2, int i3, int i4) {
+        super.onSizeChanged(i, i2, i3, i4);
+        updateOrigin();
+        if (this.count == 0) {
+            this.count = Math.min(NMAX, countFor(density(getContext(), Ui.dark)));
+        }
+        seed(0, this.count);
+        invalidate();
     }
 
-    @Override protected void onAttachedToWindow() {
+    @Override // android.view.View
+    protected void onLayout(boolean z, int i, int i2, int i3, int i4) {
+        super.onLayout(z, i, i2, i3, i4);
+        updateOrigin();
+    }
+
+    @Override // android.view.View
+    protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        running = true;
-        lastMs = 0;
+        updateOrigin();
+        this.running = true;
+        this.lastMs = 0L;
         postInvalidateOnAnimation();
     }
 
-    @Override protected void onDetachedFromWindow() {
-        running = false;
-        removeCallbacks(tick);
+    @Override // android.view.View
+    protected void onDetachedFromWindow() {
+        this.running = false;
+        removeCallbacks(this.tick);
         super.onDetachedFromWindow();
     }
 
-    @Override protected void onWindowVisibilityChanged(int v) {
-        super.onWindowVisibilityChanged(v);
-        running = v == VISIBLE;
-        if (running) { lastMs = 0; postInvalidateOnAnimation(); } else removeCallbacks(tick);
-    }
-
-    @Override protected void onVisibilityChanged(View changed, int v) {
-        super.onVisibilityChanged(changed, v);
-        running = v == VISIBLE;
-        if (running) { lastMs = 0; postInvalidateOnAnimation(); } else removeCallbacks(tick);
-    }
-
-    private final Runnable tick = new Runnable() {
-        @Override public void run() { invalidate(); }
-    };
-
-    // ================= 帧更新 + 绘制 =================
-
-    @Override protected void onDraw(Canvas canvas) {
-        long now = android.os.SystemClock.uptimeMillis();
-        float dt = lastMs == 0 ? 0.016f : (now - lastMs) / 1000f;
-        lastMs = now;
-        if (dt > 0.06f) dt = 0.06f;
-        drawSnow(canvas, dt);
-        if (running && isShown()) {
-            removeCallbacks(tick);
-            postOnAnimationDelayed(tick, 28);
+    @Override // android.view.View
+    protected void onWindowVisibilityChanged(int i) {
+        super.onWindowVisibilityChanged(i);
+        this.running = i == 0;
+        if (this.running) {
+            this.lastMs = 0L;
+            postInvalidateOnAnimation();
+        } else {
+            removeCallbacks(this.tick);
         }
     }
 
-    private void drawSnow(Canvas canvas, float dt) {
-        if (count <= 0) return;
-        int w = getResources().getDisplayMetrics().widthPixels;
-        int h = getResources().getDisplayMetrics().heightPixels;
-        float fadeEdge = dp(60);
-        // 图案锚定在屏幕坐标上：视图各自的内边距/落位不同也不会让两页的雪错位
-        float kSpeed = this.kSpeed;
-        int[] org = new int[2];
-        getLocationOnScreen(org);
-        float ox = org[0], oy = org[1];
-        // 位置是“开机的绝对时间”的函数而不是逐帧累加：列表页和详情页各自一个粒子层，
-        // 同一时刻画出来的图案完全一样，所以续接转场交接窗口时不会出现“换了一批雪”的闪烁。
-        double t = android.os.SystemClock.uptimeMillis() / 1000.0;
-        for (int i = 0; i < count; i++) {
-            float rr = rNow[i];
-            float pad = rr + dp(40);
-            float span = h + pad * 2f;
-            float yy = (float) ((y[i] + vy[i] * kSpeed * t) % span);
-            if (yy < 0) yy += span;
-            yy -= pad;
-            float pip = (float) (ph[i] + frq[i] * (0.4f + 0.6f * kSpeed) * t);
-            float x = bx[i] + (float) Math.sin(pip) * amp[i]
-                    + (float) Math.sin((float) (t * 0.35) + ph[i]) * dp(3) * kSpeed;
-            float breathe = 0.82f + 0.18f * (0.5f + 0.5f * (float) Math.sin(pip * 0.9f));
-            float edge = 1f;
-            if (yy < fadeEdge) edge = Math.max(0f, yy / fadeEdge);
-            else if (yy > h - fadeEdge) edge = Math.max(0f, (h - yy) / fadeEdge);
-            int alpha = (int) (255 * a[i] * breathe * edge);
-            if (alpha <= 4) continue;
-
-            dotPaint.setAlpha(alpha);
-            RectF d = dst[i];
-            d.set(x - ox - rr, yy - oy - rr, x - ox + rr, yy - oy + rr);
-            canvas.drawBitmap(dots[layer[i]], null, d, dotPaint);
+    @Override // android.view.View
+    protected void onVisibilityChanged(View view, int i) {
+        super.onVisibilityChanged(view, i);
+        this.running = i == 0;
+        if (this.running) {
+            this.lastMs = 0L;
+            postInvalidateOnAnimation();
+        } else {
+            removeCallbacks(this.tick);
         }
     }
 
-    /** 粒子层垫在内容下面：卡片半透明，粒子透出一点轮廓；空白处完整可见。 */
-    public static void attach(ViewGroup root) {
-        if (!enabled(root.getContext())) return;
-        ParticleView v = new ParticleView(root.getContext());
-        v.setClickable(false);
-        v.setFocusable(false);
-        root.addView(v, 0, new ViewGroup.LayoutParams(-1, -1));
+    @Override // android.view.View
+    protected void onDraw(Canvas canvas) {
+        long uptimeMillis = SystemClock.uptimeMillis();
+        float f = this.lastMs == 0 ? 0.016f : (uptimeMillis - this.lastMs) / 1000.0f;
+        this.lastMs = uptimeMillis;
+        if (f > 0.06f) {
+            f = 0.06f;
+        }
+        drawSnow(canvas, f);
+        if (this.running && isShown()) {
+            removeCallbacks(this.tick);
+            postOnAnimationDelayed(this.tick, this.frameDelayMs);
+        }
+    }
+
+    private void drawSnow(Canvas canvas, float f) {
+        float max;
+        if (this.count <= 0) {
+            return;
+        }
+        int i = this.screenH;
+        float f2 = this.fadeEdge;
+        float f3 = this.ox;
+        float f4 = this.oy;
+        float f5 = this.swayBase;
+        double uptimeMillis = SystemClock.uptimeMillis() / 1000.0d;
+        for (int i2 = 0; i2 < this.count; i2++) {
+            float f6 = this.rNow[i2];
+            float f7 = this.span[i2];
+            float f8 = (float) ((this.y[i2] + (this.vyS[i2] * uptimeMillis)) % f7);
+            if (f8 < 0.0f) {
+                f8 += f7;
+            }
+            float f9 = f8 - this.pad[i2];
+            double d = this.ph[i2] + (this.frqS[i2] * uptimeMillis);
+            float fastSin = this.bx[i2] + (fastSin(d) * this.amp[i2]) + (fastSin((0.35d * uptimeMillis) + this.ph[i2]) * f5);
+            float fastSin2 = (((fastSin(d * 0.9d) * 0.5f) + 0.5f) * 0.18f) + 0.82f;
+            if (f9 < f2) {
+                max = Math.max(0.0f, f9 / f2);
+            } else {
+                float f10 = i;
+                max = f9 > f10 - f2 ? Math.max(0.0f, (f10 - f9) / f2) : 1.0f;
+            }
+            int i3 = (int) (this.a[i2] * 255.0f * fastSin2 * max);
+            if (i3 > 4) {
+                this.dotPaint.setAlpha(i3);
+                RectF rectF = this.dst[i2];
+                float f11 = fastSin - f3;
+                float f12 = f9 - f4;
+                rectF.set(f11 - f6, f12 - f6, f11 + f6, f12 + f6);
+                canvas.drawBitmap(this.dots[this.layer[i2]], (Rect) null, rectF, this.dotPaint);
+            }
+        }
+    }
+
+    public static void attach(ViewGroup viewGroup) {
+        if (enabled(viewGroup.getContext())) {
+            ParticleView particleView = new ParticleView(viewGroup.getContext());
+            particleView.setClickable(false);
+            particleView.setFocusable(false);
+            viewGroup.addView(particleView, 0, new ViewGroup.LayoutParams(-1, -1));
+        }
     }
 }

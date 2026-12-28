@@ -1,728 +1,819 @@
 package com.keyflow;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
+import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
-import android.os.Bundle;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.text.TextUtils;
-import android.view.Gravity;
-import android.view.KeyEvent;
 import android.view.View;
-import android.widget.EditText;
-import android.widget.ImageView;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
-
+import com.keyflow.Accordion;
+import com.keyflow.Hotkeys;
+import com.keyflow.KfDialog;
+import com.keyflow.LayoutCode;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
-/** 单个应用下的键位列表。 */
-/** 单个应用下的键位列表：可以被 AppKeysActivity 承载，也可以直接铺进 MainActivity 的 overlay。 */
+/* loaded from: classes.dex */
 public class AppKeysPane {
     private static final int REQ_EDIT = 61;
     private final Activity act;
-    private final android.content.Context c;
-    private final String pkg;
-    private final Runnable onClose;
-    /** 粒子层由谁挂：Activity 路径自己挂；overlay 路径由 HeroOverlay 挂（全窗口只留一份）。 */
-    private final boolean ownParticles;
-    private View paneView;
-    private LinearLayout listCol;
-    private ScrollView pageSc;
+    private final Context c;
     private TextView countView;
-    /** 续接用的头卡 / 宿主 / 一起淡入淡出的滚动列表与底栏。 */
     private View heroCard;
+    private final List<View> heroFade;
     private View heroHost;
-    private final java.util.List<View> heroFade = new ArrayList<>();
+    private int iconTint;
+    private LinearLayout layoutCard;
+    private LinearLayout listCol;
+    private final Runnable onClose;
+    private final boolean ownParticles;
+    private ScrollView pageSc;
+    private View paneView;
+    private final String pkg;
+    private Accordion schemeAcc;
+    private String schemeForMenu;
 
-    public AppKeysPane(Activity act, String pkg, Runnable onClose) {
-        this(act, pkg, onClose, true);
+    public AppKeysPane(Activity activity, String str, Runnable runnable) {
+        this(activity, str, runnable, true);
     }
 
-    public AppKeysPane(Activity act, String pkg, Runnable onClose, boolean ownParticles) {
-        this.act = act;
-        this.c = act;
-        this.pkg = pkg == null ? "" : pkg;
-        this.onClose = onClose;
-        this.ownParticles = ownParticles;
+    public AppKeysPane(Activity activity, String str, Runnable runnable, boolean z) {
+        this.heroFade = new ArrayList();
+        this.iconTint = 0;
+        this.schemeForMenu = "";
+        this.act = activity;
+        this.c = activity;
+        this.pkg = str == null ? "" : str;
+        this.onClose = runnable;
+        this.ownParticles = z;
         this.paneView = build();
         fill();
     }
 
-    /** overlay / Activity 都拿这一个 View 显示。 */
-    public View getView() { return paneView; }
-    public View heroCard() { return heroCard; }
-    public View heroHost() { return heroHost; }
-    public java.util.List<View> heroFades() { return heroFade; }
+    public View getView() {
+        return this.paneView;
+    }
 
-    /** 数据变了（编辑页返回 / 方案切换）就重排列表。 */
-    public void refresh() { fill(); }
+    public View heroCard() {
+        return this.heroCard;
+    }
 
-    /** 关闭：由宿主决定是 finish 还是移除 overlay。 */
-    public void close() { if (onClose != null) onClose.run(); }
+    public View heroHost() {
+        return this.heroHost;
+    }
+
+    public List<View> heroFades() {
+        return this.heroFade;
+    }
+
+    public void refresh() {
+        fill();
+    }
+
+    public void close() {
+        if (this.onClose != null) {
+            this.onClose.run();
+        }
+    }
 
     private View build() {
-        // 底色放在外层宿主上，粒子层才能夹在底色和内容之间
-        android.widget.FrameLayout host = new android.widget.FrameLayout(c);
-        // overlay 路径：底色和粒子都由 HeroOverlay 的根承担（同一个窗口里只留一份粒子层）
-        if (ownParticles) host.setBackground(Ui.bg(c));
-        else host.setBackgroundColor(0x00000000);
-        heroHost = host;
-        host.setFitsSystemWindows(true);
-        host.setClipChildren(false);
-        LinearLayout root = Ui.col(c);
-        root.setClipChildren(false);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
-        tlp.leftMargin = Ui.sidePad(c);
-        tlp.rightMargin = Ui.sidePad(c);
-        tlp.topMargin = Ui.dp(c, 6);
-        root.addView(topBar(), tlp);
-
-        ScrollView sc = Ui.scroll(c);
-        pageSc = sc;
-        sc.setElevation(0);
-        sc.setClipToPadding(false);
-        // 列表到顶/到底继续拉都不再有任何越界反馈，底部按钮容器不受影响
-        sc.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        listCol = Ui.col(c);
-        int side = Ui.sidePad(c);
-        // 列表铺满整个 body、一直可以滚到底；底部留出按钮的高度，滚到底时最后一张卡刚好被按钮让开
-        listCol.setPadding(side, Ui.dp(c, 4), side, Ui.dp(c, 98));
-        sc.addView(listCol, new ScrollView.LayoutParams(-1, -2));
-        // 叠层：列表占满、按钮容器悬浮在底部。容器背景全透明，不铺任何底板，
-        // 所以键位卡从按钮底下穿过去也不会露出黑条/硬切矩形；按钮自己是不透明胶囊。
-        android.widget.FrameLayout body = new android.widget.FrameLayout(c);
-        body.setClipChildren(false);
-        body.addView(sc, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        View heroBottom = bottomBar();
-        android.widget.FrameLayout.LayoutParams blp = new android.widget.FrameLayout.LayoutParams(
-                -1, -2, Gravity.BOTTOM);
-        body.addView(heroBottom, blp);
-        root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
-        // 内容一起淡入淡出（overlay 与 Activity 两条路都用同一套）
-        heroFade.add(sc);
-        heroFade.add(heroBottom);
-        host.addView(root, new android.widget.FrameLayout.LayoutParams(-1, -1));
-        if (ownParticles) ParticleView.attach(host);
-        return host;
-    }
-
-    /** 页头：悬浮卡片，压在滚动内容之上，颜色取应用图标主色的淡染。 */
-    private View topBar() {
-        LinearLayout card = Ui.col(c);
-        heroCard = card;   // 「续接」：这张头卡就是接力对象，两端 key 必须一致才启用
-        // 头卡跟下面的列表卡用同一套玻璃材质：不再刷整块纯白（亮色）或半透明白（暗色），
-        // 只用应用图标主色在左上透一抹很淡的彩光，保留一点应用身份。
-        android.graphics.drawable.GradientDrawable glow = new android.graphics.drawable.GradientDrawable();
-        glow.setGradientType(android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT);
-        glow.setGradientCenter(0.22f, 0.20f);
-        glow.setGradientRadius(Ui.dp(c, 230));
-        glow.setColors(new int[]{(iconTint() & 0x00FFFFFF) | 0x2E000000, 0x00FFFFFF});
-        glow.setCornerRadius(Ui.dp(c, 20));
-        card.setBackground(new android.graphics.drawable.LayerDrawable(
-                new android.graphics.drawable.Drawable[]{Ui.glass(c, 20), glow}));
-        card.setElevation(Ui.dp(c, 12));
-        card.setClipChildren(false);
-        card.addView(topBarRow());
-        return card;
-    }
-
-    /** 应用图标主色：跳过黑白灰，取饱和度高的像素平均。 */
-    private int iconTint = 0;
-
-    private int iconTint() {
-        if (iconTint != 0) return iconTint;
-        try {
-            android.graphics.drawable.Drawable d = act.getPackageManager()
-                    .getApplicationIcon(pkg == null || pkg.length() == 0 ? act.getPackageName() : pkg);
-            int n = 30;
-            android.graphics.Bitmap bm = android.graphics.Bitmap.createBitmap(
-                    n, n, android.graphics.Bitmap.Config.ARGB_8888);
-            android.graphics.Canvas cv = new android.graphics.Canvas(bm);
-            d.setBounds(0, 0, n, n);
-            d.draw(cv);
-            long r = 0, g = 0, b = 0;
-            int cnt = 0;
-            for (int y = 0; y < n; y++) {
-                for (int x = 0; x < n; x++) {
-                    int p = bm.getPixel(x, y);
-                    if (((p >>> 24) & 0xFF) < 170) continue;
-                    int rr = (p >> 16) & 0xFF, gg = (p >> 8) & 0xFF, bb = p & 0xFF;
-                    int mx = Math.max(rr, Math.max(gg, bb));
-                    int mn = Math.min(rr, Math.min(gg, bb));
-                    if (mx - mn < 30) continue;      // 灰/白/黑不要
-                    r += rr;
-                    g += gg;
-                    b += bb;
-                    cnt++;
-                }
-            }
-            if (cnt > 20) iconTint = 0xFF000000 | ((int) (r / cnt) << 16) | ((int) (g / cnt) << 8) | (int) (b / cnt);
-        } catch (Throwable ignored) {
+        FrameLayout frameLayout = new FrameLayout(this.c);
+        if (this.ownParticles) {
+            frameLayout.setBackground(Ui.bg(this.c));
+        } else {
+            frameLayout.setBackgroundColor(0);
         }
-        if (iconTint == 0) iconTint = Ui.ACCENT;
-        return iconTint;
+        this.heroHost = frameLayout;
+        frameLayout.setFitsSystemWindows(true);
+        frameLayout.setClipChildren(false);
+        LinearLayout col = Ui.col(this.c);
+        col.setClipChildren(false);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams.leftMargin = Ui.sidePad(this.c);
+        layoutParams.rightMargin = Ui.sidePad(this.c);
+        layoutParams.topMargin = Ui.dp(this.c, 6.0f);
+        col.addView(topBar(), layoutParams);
+        ScrollView scroll = Ui.scroll(this.c);
+        this.pageSc = scroll;
+        scroll.setElevation(0.0f);
+        scroll.setClipToPadding(false);
+        scroll.setOverScrollMode(2);
+        this.listCol = Ui.col(this.c);
+        int sidePad = Ui.sidePad(this.c);
+        this.listCol.setPadding(sidePad, Ui.dp(this.c, 4.0f), sidePad, Ui.dp(this.c, 98.0f));
+        scroll.addView(this.listCol, new FrameLayout.LayoutParams(-1, -2));
+        FrameLayout frameLayout2 = new FrameLayout(this.c);
+        frameLayout2.setClipChildren(false);
+        frameLayout2.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        View bottomBar = bottomBar();
+        frameLayout2.addView(bottomBar, new FrameLayout.LayoutParams(-1, -2, 80));
+        col.addView(frameLayout2, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        this.heroFade.add(scroll);
+        this.heroFade.add(bottomBar);
+        frameLayout.addView(col, new FrameLayout.LayoutParams(-1, -1));
+        if (this.ownParticles) {
+            ParticleView.attach(frameLayout);
+        }
+        return frameLayout;
+    }
+
+    private View topBar() {
+        LinearLayout col = Ui.col(this.c);
+        this.heroCard = col;
+        GradientDrawable gradientDrawable = new GradientDrawable();
+        gradientDrawable.setGradientType(1);
+        gradientDrawable.setGradientCenter(0.22f, 0.2f);
+        gradientDrawable.setGradientRadius(Ui.dp(this.c, 230.0f));
+        gradientDrawable.setColors(new int[]{(iconTint() & 16777215) | 771751936, 16777215});
+        gradientDrawable.setCornerRadius(Ui.dp(this.c, 20.0f));
+        col.setBackground(new LayerDrawable(new Drawable[]{Ui.glass(this.c, 20.0f), gradientDrawable}));
+        col.setElevation(Ui.dp(this.c, 12.0f));
+        col.setClipChildren(false);
+        col.addView(topBarRow());
+        return col;
+    }
+
+    /* JADX WARN: Removed duplicated region for block: B:15:0x0048  */
+    /* JADX WARN: Removed duplicated region for block: B:33:0x0092 A[Catch: all -> 0x00a5, TRY_LEAVE, TryCatch #0 {all -> 0x00a5, blocks: (B:7:0x0009, B:9:0x0013, B:12:0x001c, B:13:0x0025, B:17:0x004b, B:21:0x0081, B:22:0x0058, B:26:0x0078, B:29:0x0087, B:33:0x0092, B:40:0x001f), top: B:6:0x0009 }] */
+    /* JADX WARN: Removed duplicated region for block: B:37:0x00aa  */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    private int iconTint() {
+        if (this.iconTint != 0) {
+            return this.iconTint;
+        }
+        PackageManager packageManager = this.act.getPackageManager();
+        String packageName = (this.pkg != null && this.pkg.length() != 0) ? this.pkg : this.act.getPackageName();
+        try {
+            Drawable applicationIcon = packageManager.getApplicationIcon(packageName);
+            int i = 30;
+            Bitmap createBitmap = Bitmap.createBitmap(30, 30, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(createBitmap);
+            applicationIcon.setBounds(0, 0, 30, 30);
+            applicationIcon.draw(canvas);
+            long j = 0;
+            int i2 = 0;
+            int i3 = 0;
+            long j2 = 0;
+            long j3 = 0;
+            while (i2 < i) {
+                for (int i5 = 0; i5 < i; i5++) {
+                    int pixel = createBitmap.getPixel(i5, i2);
+                    if (((pixel >>> 24) & 255) >= 170) {
+                        int i6 = (pixel >> 16) & 255;
+                        int i7 = (pixel >> 8) & 255;
+                        int i8 = pixel & 255;
+                        if (Math.max(i6, Math.max(i7, i8)) - Math.min(i6, Math.min(i7, i8)) >= 30) {
+                            j += i6;
+                            j2 += i7;
+                            j3 += i8;
+                            i3++;
+                        }
+                    }
+                }
+                i2++;
+            }
+            if (i3 > 20) {
+                long j4 = i3;
+                this.iconTint = (((int) (j / j4)) << 16) | (-16777216) | (((int) (j2 / j4)) << 8) | ((int) (j3 / j4));
+            }
+            if (this.iconTint == 0) {
+                this.iconTint = Ui.ACCENT;
+            }
+            return this.iconTint;
+        } catch (Throwable th) {
+            this.iconTint = Ui.ACCENT;
+            return this.iconTint;
+        }
     }
 
     private View topBarRow() {
-        LinearLayout bar = Ui.row(c);
-        bar.setPadding(Ui.dp(c, 10), Ui.dp(c, 10), Ui.dp(c, 16), Ui.dp(c, 8));
-        Ico back = new Ico(c, Ico.BACK).color(Ui.INK);
-        back.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 40), Ui.dp(c, 40)));
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { close(); }
-        });
-        bar.addView(back);
-
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(c, 42), Ui.dp(c, 42));
-        ilp.leftMargin = Ui.dp(c, 6);
-        bar.addView(appIcon(), ilp);
-
-        LinearLayout col = Ui.col(c);
-        col.setPadding(Ui.dp(c, 10), 0, 0, 0);
-        TextView t = Ui.text(c, label(), 18, Ui.INK, true);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
-        countView = Ui.text(c, "", 10.5f, Ui.SUB, false);
-        countView.setPadding(0, Ui.dp(c, 2), 0, 0);
-        col.addView(t);
-        col.addView(countView);
-        bar.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-
-        TextView clear = Ui.text(c, "清空", 12, Ui.RED, true);
-        clear.setPadding(Ui.dp(c, 10), Ui.dp(c, 10), Ui.dp(c, 4), Ui.dp(c, 10));
-        clear.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                KfDialog.message(act, false, "清空这个应用的键位？",
-                        (pkg.length() == 0 ? "全部应用" : label()) + " 下的键位会全部删除，不可恢复。",
-                        "清空", new KfDialog.Action() {
-                            @Override public void run() {
-                                List<MapItem> all = Cfg.items(act);
-                                for (int i = all.size() - 1; i >= 0; i--) {
-                                    if (Cfg.inPkg(all.get(i), pkg)) all.remove(i);
-                                }
-                                Cfg.saveItems(act, all);
-                                Cfg.removeKnown(act, pkg);
-                                if (MapService.I != null) MapService.I.reload();
-                                fill();
-                                Notif.toast(act, "已清空");
-                            }
-                        }, "取消", null);
+        LinearLayout row = Ui.row(this.c);
+        row.setPadding(Ui.dp(this.c, 10.0f), Ui.dp(this.c, 10.0f), Ui.dp(this.c, 16.0f), Ui.dp(this.c, 8.0f));
+        Ico color = new Ico(this.c, 10).color(Ui.INK);
+        color.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this.c, 40.0f), Ui.dp(this.c, 40.0f)));
+        color.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.1
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                AppKeysPane.this.close();
             }
         });
-        bar.addView(clear);
-        return bar;
+        row.addView(color);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(Ui.dp(this.c, 42.0f), Ui.dp(this.c, 42.0f));
+        layoutParams.leftMargin = Ui.dp(this.c, 6.0f);
+        row.addView(appIcon(), layoutParams);
+        LinearLayout col = Ui.col(this.c);
+        col.setPadding(Ui.dp(this.c, 10.0f), 0, 0, 0);
+        TextView text = Ui.text(this.c, label(), 18.0f, Ui.INK, true);
+        text.setSingleLine(true);
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        this.countView = Ui.text(this.c, "", 10.5f, Ui.SUB, false);
+        this.countView.setPadding(0, Ui.dp(this.c, 2.0f), 0, 0);
+        col.addView(text);
+        col.addView(this.countView);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView text2 = Ui.text(this.c, "清空", 12.0f, Ui.RED, true);
+        text2.setPadding(Ui.dp(this.c, 10.0f), Ui.dp(this.c, 10.0f), Ui.dp(this.c, 4.0f), Ui.dp(this.c, 10.0f));
+        text2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.2
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                KfDialog.message(AppKeysPane.this.act, false, "清空这个应用的键位？", (AppKeysPane.this.pkg.length() == 0 ? "全部应用" : AppKeysPane.this.label()) + " 下的键位会全部删除，不可恢复。", "清空", new KfDialog.Action() { // from class: com.keyflow.AppKeysPane.2.1
+                    @Override // com.keyflow.KfDialog.Action
+                    public void run() {
+                        List<MapItem> items = Cfg.items(AppKeysPane.this.act);
+                        for (int size = items.size() - 1; size >= 0; size--) {
+                            if (Cfg.inPkg(items.get(size), AppKeysPane.this.pkg)) {
+                                items.remove(size);
+                            }
+                        }
+                        Cfg.saveItems(AppKeysPane.this.act, items);
+                        Cfg.removeKnown(AppKeysPane.this.act, AppKeysPane.this.pkg);
+                        if (MapService.I != null) {
+                            MapService.I.reload();
+                        }
+                        AppKeysPane.this.fill();
+                        Notif.toast(AppKeysPane.this.act, "已清空");
+                    }
+                }, "取消", null);
+            }
+        });
+        row.addView(text2);
+        return row;
     }
 
     private View bottomBar() {
-        LinearLayout box = Ui.col(c);
-        // 背景透明：这一条不铺任何底色，透出页面自己的星空底（含粒子层）和滚上来的卡片，
-        // 没有死黑横条也不会有硬切口。
-        box.setBackgroundColor(0x00000000);
-        // 上留 14dp：最后一张卡到按钮正好一口呼吸，不贴死
-        box.setPadding(Ui.dp(c, 20), Ui.dp(c, 14), Ui.dp(c, 20), Ui.dp(c, 20));
-        TextView add = Ui.button(c, "＋ 添加键位", true, 52);
-        add.setTextColor(Ui.dark ? 0xFFD6E0FF : Ui.ACCENT_DEEP);
-        // 不透明蓝灰胶囊 + 轻微亮边（暗色 #2B3548→#303C52），外层只套 ripple
-        add.setBackground(Ui.ripple(c, Ui.dockSolid(c, 24)));
-        add.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Zoom.startForResult(act, v, new Intent(act, EditActivity.class)
-                        .putExtra("id", -1)
-                        .putExtra("pkgs", pkg), REQ_EDIT);
+        LinearLayout col = Ui.col(this.c);
+        col.setBackgroundColor(0);
+        col.setPadding(Ui.dp(this.c, 20.0f), Ui.dp(this.c, 14.0f), Ui.dp(this.c, 20.0f), Ui.dp(this.c, 20.0f));
+        TextView button = Ui.button(this.c, "＋ 添加键位", true, 52);
+        button.setTextColor(Ui.dark ? -2694913 : Ui.ACCENT_DEEP);
+        button.setBackground(Ui.ripple(this.c, Ui.dockSolid(this.c, 24.0f)));
+        button.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.3
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                Zoom.startForResult(AppKeysPane.this.act, view, new Intent(AppKeysPane.this.act, (Class<?>) EditActivity.class).putExtra("id", -1).putExtra(AppPickerActivity.EXTRA_PKGS, AppKeysPane.this.pkg), AppKeysPane.REQ_EDIT);
             }
         });
-        int sw = act.getResources().getDisplayMetrics().widthPixels;
-        int w = Math.min(Ui.dp(c, 420), sw - Ui.dp(c, 40));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, Ui.dp(c, 52));
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        box.addView(add, lp);
-        return box;
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(Math.min(Ui.dp(this.c, 420.0f), this.act.getResources().getDisplayMetrics().widthPixels - Ui.dp(this.c, 40.0f)), Ui.dp(this.c, 52.0f));
+        layoutParams.gravity = 1;
+        col.addView(button, layoutParams);
+        return col;
     }
 
-    private void fill() {
-        if (listCol == null) return;
-        SchemeSnapshot.ensure(c, pkg, Cfg.activeLayout(c, pkg));
-        listCol.removeAllViews();
-        List<MapItem> items = new ArrayList<>();
-        for (MapItem m : Cfg.items(c)) {
-            if (!targets(m)) continue;
-            if (m.kind == MapItem.KIND_WHEEL) continue;
-            if (m.kind != MapItem.KIND_KEY || m.dir > 0) continue;
-            items.add(m);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void fill() {
+        if (this.listCol == null) {
+            return;
         }
-        boolean hasWheel = wheelFor() != null;
-        int shown = items.size() + (hasWheel ? 1 : 0);
-        if (countView != null) {
-            countView.setText(shown + " 个键位 · " + (pkg.length() == 0 ? "所有应用" : "只在这个应用")
-                    + " · " + Cfg.activeLayout(c, pkg));
+        SchemeSnapshot.ensure(this.c, this.pkg, Cfg.activeLayout(this.c, this.pkg));
+        this.listCol.removeAllViews();
+        ArrayList arrayList = new ArrayList();
+        for (MapItem mapItem : Cfg.items(this.c)) {
+            if (targets(mapItem) && mapItem.kind != 2 && mapItem.kind == 0 && mapItem.dir <= 0) {
+                arrayList.add(mapItem);
+            }
         }
-        listCol.addView(layoutBar());
-        // 下面这一组是「功能」区域：键位码 / 方案热键 / 视野滑动
-        listCol.addView(section("功能"));
-        listCol.addView(codeCard());
-        listCol.addView(hotkeyCard());
-        listCol.addView(viewCard());
-
-        listCol.addView(section("键位 " + (shown == 0 ? "" : "· " + shown)));
-        listCol.addView(wheelRow());
-        if (items.isEmpty()) {
-            LinearLayout empty = Ui.card(c);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, Ui.dp(c, 26), 0, Ui.dp(c, 26));
-            empty.addView(new Ico(c, Ico.KEY).color(0xFFC9C5E2),
-                    new LinearLayout.LayoutParams(Ui.dp(c, 34), Ui.dp(c, 34)));
-            TextView t = Ui.text(c, "这个应用还没有键位", 15, Ui.INK, true);
-            t.setGravity(Gravity.CENTER);
-            t.setPadding(0, Ui.dp(c, 10), 0, 0);
-            empty.addView(t);
-            listCol.addView(empty);
-        } else {
-            for (MapItem m : items) listCol.addView(mapCard(m));
+        int size = arrayList.size() + (wheelFor() != null ? 1 : 0);
+        if (this.countView != null) {
+            this.countView.setText(size + " 个键位 · " + (this.pkg.length() == 0 ? "所有应用" : "只在这个应用") + " · " + Cfg.activeLayout(this.c, this.pkg));
+        }
+        this.listCol.addView(layoutBar());
+        this.listCol.addView(section("功能"));
+        this.listCol.addView(codeCard());
+        this.listCol.addView(hotkeyCard());
+        this.listCol.addView(viewCard());
+        this.listCol.addView(section("键位 " + (size == 0 ? "" : "· " + size)));
+        this.listCol.addView(wheelRow());
+        if (arrayList.isEmpty()) {
+            LinearLayout card = Ui.card(this.c);
+            card.setGravity(17);
+            card.setPadding(0, Ui.dp(this.c, 26.0f), 0, Ui.dp(this.c, 26.0f));
+            card.addView(new Ico(this.c, 12).color(-3553822), new LinearLayout.LayoutParams(Ui.dp(this.c, 34.0f), Ui.dp(this.c, 34.0f)));
+            TextView text = Ui.text(this.c, "这个应用还没有键位", 15.0f, Ui.INK, true);
+            text.setGravity(17);
+            text.setPadding(0, Ui.dp(this.c, 10.0f), 0, 0);
+            card.addView(text);
+            this.listCol.addView(card);
+            return;
+        }
+        Iterator it = arrayList.iterator();
+        while (it.hasNext()) {
+            this.listCol.addView(mapCard((MapItem) it.next()));
         }
     }
 
-    private boolean targets(MapItem m) {
-        if (!inPkg(m)) return false;
-        return inLayout(m);
-    }
-
-    private boolean inPkg(MapItem m) {
-        if (m.pkgs == null || m.pkgs.trim().length() == 0) return pkg.length() == 0;
-        if (pkg.length() == 0) return false;
-        for (String s : m.pkgs.split(",")) {
-            if (s.trim().equals(pkg)) return true;
+    private boolean targets(MapItem mapItem) {
+        if (inPkg(mapItem)) {
+            return inLayout(mapItem);
         }
         return false;
     }
 
-    private boolean inLayout(MapItem m) {
-        String act = Cfg.activeLayout(c, pkg);
-        return m.layout == null || m.layout.length() == 0 || m.layout.equals(act);
+    private boolean inPkg(MapItem mapItem) {
+        if (mapItem.pkgs == null || mapItem.pkgs.trim().length() == 0) {
+            return this.pkg.length() == 0;
+        }
+        if (this.pkg.length() == 0) {
+            return false;
+        }
+        for (String str : mapItem.pkgs.split(",")) {
+            if (str.trim().equals(this.pkg)) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    private String label() {
-        if (pkg.length() == 0) return "全部应用";
+    private boolean inLayout(MapItem mapItem) {
+        return mapItem.layout == null || mapItem.layout.length() == 0 || mapItem.layout.equals(Cfg.activeLayout(this.c, this.pkg));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public String label() {
+        if (this.pkg.length() == 0) {
+            return "全部应用";
+        }
         try {
-            android.content.pm.PackageManager pm = act.getPackageManager();
-            return pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString();
-        } catch (Throwable t) {
-            return pkg;
+            PackageManager packageManager = this.act.getPackageManager();
+            return packageManager.getApplicationLabel(packageManager.getApplicationInfo(this.pkg, 0)).toString();
+        } catch (Throwable th) {
+            return this.pkg;
         }
     }
 
     private View appIcon() {
-        if (pkg.length() == 0) {
-            TextView tv = Ui.text(c, "全", 17, Ui.onGlass(Ui.ACCENT), true);
-            tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.accentGlassBg(c, 12));
-            return tv;
+        if (this.pkg.length() == 0) {
+            TextView text = Ui.text(this.c, "全", 17.0f, Ui.onGlass(Ui.ACCENT), true);
+            text.setGravity(17);
+            text.setBackground(Ui.accentGlassBg(this.c, 12.0f));
+            return text;
         }
         try {
-            ImageView iv = new ImageView(c);
-            iv.setImageDrawable(act.getPackageManager().getApplicationIcon(pkg));
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            return iv;
-        } catch (Throwable t) {
-            String s = label();
-            TextView tv = Ui.text(c, s.length() > 0 ? s.substring(0, 1) : "?", 17, Ui.onGlass(Ui.ACCENT), true);
-            tv.setGravity(Gravity.CENTER);
-            tv.setBackground(Ui.accentGlassBg(c, 12));
-            return tv;
+            ImageView imageView = new ImageView(this.c);
+            imageView.setImageDrawable(this.act.getPackageManager().getApplicationIcon(this.pkg));
+            imageView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            return imageView;
+        } catch (Throwable th) {
+            String label = label();
+            TextView text2 = Ui.text(this.c, label.length() > 0 ? label.substring(0, 1) : "?", 17.0f, Ui.onGlass(Ui.ACCENT), true);
+            text2.setGravity(17);
+            text2.setBackground(Ui.accentGlassBg(this.c, 12.0f));
+            return text2;
         }
     }
 
-    private int modeColor(int mode) {
-        if (mode == MapItem.MODE_TAP) return 0xFF15803D;
-        if (mode == MapItem.MODE_REPEAT) return 0xFFA16207;
+    private int modeColor(int i) {
+        if (i == 0) {
+            return -15368131;
+        }
+        if (i == 2) {
+            return -6200825;
+        }
         return Ui.ACCENT;
     }
 
-    private String dirName(int d) {
-        switch (d) {
-            case 1: return "上";
-            case 2: return "下";
-            case 3: return "左";
-            case 4: return "右";
-            default: return "";
+    private String dirName(int i) {
+        switch (i) {
+            case 1:
+                return "上";
+            case 2:
+                return "下";
+            case 3:
+                return "左";
+            case 4:
+                return "右";
+            default:
+                return "";
         }
     }
 
-    // ---------------- 多套方案 ----------------
-
-    /** 分组标题：比默认 section 收一点上下留白，让「功能」「键位」和卡片贴得更近。 */
-    private TextView section(String s) {
-        TextView t = Ui.section(c, s);
-        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) t.getLayoutParams();
-        lp.topMargin = Ui.dp(c, 12);
-        lp.bottomMargin = Ui.dp(c, 6);
-        t.setLayoutParams(lp);
-        return t;
+    private TextView section(String str) {
+        TextView section = Ui.section(this.c, str);
+        LinearLayout.LayoutParams layoutParams = (LinearLayout.LayoutParams) section.getLayoutParams();
+        layoutParams.topMargin = Ui.dp(this.c, 12.0f);
+        layoutParams.bottomMargin = Ui.dp(this.c, 6.0f);
+        section.setLayoutParams(layoutParams);
+        return section;
     }
 
     private View layoutBar() {
-        LinearLayout card = Ui.card(c);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(c, 4);
-        card.setLayoutParams(lp);
-        layoutCard = card;
-
-        LinearLayout head = Ui.row(c);
-        head.addView(Ui.text(c, "键位方案", 15, Ui.INK, true));
-        TextView hint = Ui.text(c, "长按方案可复制 / 重命名 / 删除", 9.5f, Ui.FAINT, false);
-        hint.setSingleLine(true);
-        hint.setEllipsize(TextUtils.TruncateAt.END);
-        hint.setGravity(Gravity.END);
-        head.addView(hint, new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(head);
-
-        WrapRow chips = new WrapRow(c);
-        chips.setPadding(0, Ui.dp(c, 8), 0, 0);
-        final String cur = Cfg.activeLayout(c, pkg);
-        for (final String name : Cfg.layouts(c, pkg)) {
-            boolean on = name.equals(cur);
-            TextView chip = Ui.pill(c, name, on ? Ui.onGlass(Ui.ACCENT) : Ui.softInk(),
-                    on ? Ui.ACCENT : Ui.dark ? 0x00000000 : 0x00000000);
-            chip.setBackground(on ? Ui.accentGlassBg(c, 9) : Ui.softSurface(c, 9));
-            chip.setTextSize(12);
-            chip.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 12), Ui.dp(c, 6));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-            clp.rightMargin = Ui.dp(c, 6);
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (name.equals(cur)) return;
-                    Cfg.switchLayout(c, pkg, name);
-                    fill();
+        int i;
+        LinearLayout card = Ui.card(this.c);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams.bottomMargin = Ui.dp(this.c, 4.0f);
+        card.setLayoutParams(layoutParams);
+        this.layoutCard = card;
+        LinearLayout row = Ui.row(this.c);
+        row.addView(Ui.text(this.c, "键位方案", 15.0f, Ui.INK, true));
+        TextView text = Ui.text(this.c, "长按方案可复制 / 重命名 / 删除", 9.5f, Ui.FAINT, false);
+        text.setSingleLine(true);
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        text.setGravity(8388613);
+        row.addView(text, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        card.addView(row);
+        WrapRow wrapRow = new WrapRow(this.c);
+        wrapRow.setPadding(0, Ui.dp(this.c, 8.0f), 0, 0);
+        final String activeLayout = Cfg.activeLayout(this.c, this.pkg);
+        for (final String str : Cfg.layouts(this.c, this.pkg)) {
+            boolean equals = str.equals(activeLayout);
+            Context context = this.c;
+            int onGlass = equals ? Ui.onGlass(Ui.ACCENT) : Ui.softInk();
+            if (equals) {
+                i = Ui.ACCENT;
+            } else {
+                boolean z = Ui.dark;
+                i = 0;
+            }
+            TextView pill = Ui.pill(context, str, onGlass, i);
+            pill.setBackground(equals ? Ui.accentGlassBg(this.c, 9.0f) : Ui.softSurface(this.c, 9.0f));
+            pill.setTextSize(12.0f);
+            pill.setPadding(Ui.dp(this.c, 12.0f), Ui.dp(this.c, 6.0f), Ui.dp(this.c, 12.0f), Ui.dp(this.c, 6.0f));
+            LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(-2, -2);
+            layoutParams2.rightMargin = Ui.dp(this.c, 6.0f);
+            pill.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.4
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    if (str.equals(activeLayout)) {
+                        return;
+                    }
+                    Cfg.switchLayout(AppKeysPane.this.c, AppKeysPane.this.pkg, str);
+                    AppKeysPane.this.fill();
                 }
             });
-            chip.setOnLongClickListener(new View.OnLongClickListener() {
-                @Override public boolean onLongClick(View v) { layoutMenu(name); return true; }
+            pill.setOnLongClickListener(new View.OnLongClickListener() { // from class: com.keyflow.AppKeysPane.5
+                @Override // android.view.View.OnLongClickListener
+                public boolean onLongClick(View view) {
+                    AppKeysPane.this.layoutMenu(str);
+                    return true;
+                }
             });
-            chips.addView(chip, clp);
+            wrapRow.addView(pill, layoutParams2);
         }
-        TextView add = Ui.pill(c, "＋ 新方案", Ui.dark ? 0xFF9FB6FF : 0xFF3F6FE0, 0x00000000);
-        add.setBackground(Ui.softSurface(c, 9));
-        add.setTextSize(12);
-        add.setPadding(Ui.dp(c, 12), Ui.dp(c, 6), Ui.dp(c, 12), Ui.dp(c, 6));
-        add.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { newLayout(); }
+        TextView pill2 = Ui.pill(this.c, "＋ 新方案", Ui.dark ? -6310145 : -12619808, 0);
+        pill2.setBackground(Ui.softSurface(this.c, 9.0f));
+        pill2.setTextSize(12.0f);
+        pill2.setPadding(Ui.dp(this.c, 12.0f), Ui.dp(this.c, 6.0f), Ui.dp(this.c, 12.0f), Ui.dp(this.c, 6.0f));
+        pill2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.6
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                AppKeysPane.this.newLayout();
+            }
         });
-        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(-2, -2);
-        addLp.leftMargin = Ui.dp(c, 6);
-        chips.addView(add, addLp);
-        card.addView(chips);
+        LinearLayout.LayoutParams layoutParams3 = new LinearLayout.LayoutParams(-2, -2);
+        layoutParams3.leftMargin = Ui.dp(this.c, 6.0f);
+        wrapRow.addView(pill2, layoutParams3);
+        card.addView(wrapRow);
         return card;
     }
 
-    private void newLayout() {
-        String name = Cfg.nextLayoutName(c, pkg);
-        Cfg.addLayout(c, pkg, name);
-        Cfg.switchLayout(c, pkg, name);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void newLayout() {
+        String nextLayoutName = Cfg.nextLayoutName(this.c, this.pkg);
+        Cfg.addLayout(this.c, this.pkg, nextLayoutName);
+        Cfg.switchLayout(this.c, this.pkg, nextLayoutName);
         fill();
-        Notif.toast(c, "已新建「" + name + "」，往里面加键位就行");
+        Notif.toast(this.c, "已新建「" + nextLayoutName + "」，往里面加键位就行");
     }
 
-    private void copyLayout(String from) {
-        String to = Cfg.nextLayoutName(c, pkg);
-        int n = Cfg.copyLayout(c, pkg, from, to);
-        Cfg.switchLayout(c, pkg, to);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void copyLayout(String str) {
+        String nextLayoutName = Cfg.nextLayoutName(this.c, this.pkg);
+        int copyLayout = Cfg.copyLayout(this.c, this.pkg, str, nextLayoutName);
+        Cfg.switchLayout(this.c, this.pkg, nextLayoutName);
         fill();
-        Notif.toast(c, "已复制 " + n + " 个键位到「" + to + "」");
+        Notif.toast(this.c, "已复制 " + copyLayout + " 个键位到「" + nextLayoutName + "」");
     }
 
-    private void layoutMenu(final String name) {
-        schemeForMenu = name;
-        ArrayList<Accordion.Item> its = new ArrayList<>();
-        its.add(new Accordion.Item("复制到新方案", "把「" + name + "」整份复制成一个新方案"));
-        its.add(new Accordion.Item("重命名", "只改名字，不动里面的键位"));
-        if (!Cfg.DEFAULT_LAYOUT.equals(name)) {
-            its.add(new Accordion.Item("删除方案", "这个方案下的键位会一起删掉"));
+    /* JADX INFO: Access modifiers changed from: private */
+    public void layoutMenu(String str) {
+        this.schemeForMenu = str;
+        ArrayList arrayList = new ArrayList();
+        arrayList.add(new Accordion.Item("复制到新方案", "把「" + str + "」整份复制成一个新方案"));
+        arrayList.add(new Accordion.Item("重命名", "只改名字，不动里面的键位"));
+        if (!Cfg.DEFAULT_LAYOUT.equals(str)) {
+            arrayList.add(new Accordion.Item("删除方案", "这个方案下的键位会一起删掉"));
         }
-        if (schemeAcc == null) {
-            schemeAcc = new Accordion(act, pageSc, "「" + name + "」", "点一项执行", its, -1,
-                    new Accordion.OnPick() {
-                        @Override public String onPick(int i) {
-                            String n = schemeForMenu;
-                            if (i == 0) copyLayout(n);
-                            else if (i == 1) renameLayout(n);
-                            else if (i == 2) deleteLayout(n);
-                            return null;
-                        }
-                    });
-            if (layoutCard != null) layoutCard.addView(schemeAcc.view());
-            else listCol.addView(schemeAcc.view());
+        if (this.schemeAcc == null) {
+            this.schemeAcc = new Accordion(this.act, this.pageSc, "「" + str + "」", "点一项执行", arrayList, -1, new Accordion.OnPick() { // from class: com.keyflow.AppKeysPane.7
+                @Override // com.keyflow.Accordion.OnPick
+                public String onPick(int i) {
+                    String str2 = AppKeysPane.this.schemeForMenu;
+                    if (i == 0) {
+                        AppKeysPane.this.copyLayout(str2);
+                        return null;
+                    }
+                    if (i == 1) {
+                        AppKeysPane.this.renameLayout(str2);
+                        return null;
+                    }
+                    if (i == 2) {
+                        AppKeysPane.this.deleteLayout(str2);
+                        return null;
+                    }
+                    return null;
+                }
+            });
+            if (this.layoutCard != null) {
+                this.layoutCard.addView(this.schemeAcc.view());
+            } else {
+                this.listCol.addView(this.schemeAcc.view());
+            }
         } else {
-            schemeAcc.setItems(its);
-            schemeAcc.setTitle("「" + name + "」");
+            this.schemeAcc.setItems(arrayList);
+            this.schemeAcc.setTitle("「" + str + "」");
         }
-        schemeAcc.expand();
+        this.schemeAcc.expand();
     }
-
-    /** 方案长按菜单：改成在方案条下面原地展开（一次只开一组）。 */
-    private Accordion schemeAcc;
-    private LinearLayout layoutCard;
-    private String schemeForMenu = "";
 
     private View codeCard() {
-        LinearLayout card = Ui.card(c);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(c, 7);
-        card.setLayoutParams(lp);
-        LinearLayout row = Ui.row(c);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(icoBadge(Ico.CODE, badgeBg(), badgeFg(), 38));
-        LinearLayout col = Ui.col(c);
-        col.setPadding(Ui.dp(c, 12), 0, 0, 0);
-        col.addView(Ui.text(c, "键位码", 15, Ui.INK, true));
-        TextView sub = Ui.text(c, "备份 / 跨设备迁移当前方案", 10, Ui.FAINT, false);
-        sub.setPadding(0, Ui.dp(c, 2), 0, 0);
-        col.addView(sub);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        // 重置：红色圆形箭头，不再用文字
-        FrameLayout reset = new FrameLayout(c);
-        reset.setBackground(Ui.round(Ui.dark ? 0xFF2E1719 : 0xFFFDECEC, 15, c, 0, 0));
-        int rs = Ui.dp(c, 16);
-        reset.addView(new Ico(c, Ico.RESET).color(Ui.dark ? 0xFFE0878A : 0xFFE5484D),
-                new FrameLayout.LayoutParams(rs, rs, Gravity.CENTER));
-        reset.setClickable(true);
-        reset.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { confirmResetLayout(); }
-        });
-        row.addView(reset, new LinearLayout.LayoutParams(Ui.dp(c, 30), Ui.dp(c, 30)));
-        card.addView(row);
-        LinearLayout opts = Ui.row(c);
-        opts.setPadding(0, Ui.dp(c, 10), 0, 0);
-        TextView gen = greyButton("生成键位码");
-        gen.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                showLayoutCode(Cfg.activeLayout(act, pkg));
+        LinearLayout card = Ui.card(this.c);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams.bottomMargin = Ui.dp(this.c, 7.0f);
+        card.setLayoutParams(layoutParams);
+        LinearLayout row = Ui.row(this.c);
+        row.setGravity(16);
+        row.addView(icoBadge(19, badgeBg(), badgeFg(), 38));
+        LinearLayout col = Ui.col(this.c);
+        col.setPadding(Ui.dp(this.c, 12.0f), 0, 0, 0);
+        col.addView(Ui.text(this.c, "键位码", 15.0f, Ui.INK, true));
+        TextView text = Ui.text(this.c, "备份 / 跨设备迁移当前方案", 10.0f, Ui.FAINT, false);
+        text.setPadding(0, Ui.dp(this.c, 2.0f), 0, 0);
+        col.addView(text);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        FrameLayout frameLayout = new FrameLayout(this.c);
+        frameLayout.setBackground(Ui.round(Ui.dark ? -13756647 : -135956, 15.0f, this.c, 0, 0.0f));
+        int dp = Ui.dp(this.c, 16.0f);
+        frameLayout.addView(new Ico(this.c, 23).color(Ui.dark ? -2062454 : -1750963), new FrameLayout.LayoutParams(dp, dp, 17));
+        frameLayout.setClickable(true);
+        frameLayout.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.8
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                AppKeysPane.this.confirmResetLayout();
             }
         });
-        TextView imp = greyButton("导入键位码");
-        imp.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { importLayoutCode(); }
+        row.addView(frameLayout, new LinearLayout.LayoutParams(Ui.dp(this.c, 30.0f), Ui.dp(this.c, 30.0f)));
+        card.addView(row);
+        LinearLayout row2 = Ui.row(this.c);
+        row2.setPadding(0, Ui.dp(this.c, 10.0f), 0, 0);
+        TextView greyButton = greyButton("生成键位码");
+        greyButton.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.9
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                AppKeysPane.this.showLayoutCode(Cfg.activeLayout(AppKeysPane.this.act, AppKeysPane.this.pkg));
+            }
         });
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(0, Ui.dp(c, 42), 1);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, Ui.dp(c, 42), 1);
-        ilp.leftMargin = Ui.dp(c, 8);
-        opts.addView(gen, glp);
-        opts.addView(imp, ilp);
-        card.addView(opts);
+        TextView greyButton2 = greyButton("导入键位码");
+        greyButton2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.10
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                AppKeysPane.this.importLayoutCode();
+            }
+        });
+        LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(0, Ui.dp(this.c, 42.0f), 1.0f);
+        LinearLayout.LayoutParams layoutParams3 = new LinearLayout.LayoutParams(0, Ui.dp(this.c, 42.0f), 1.0f);
+        layoutParams3.leftMargin = Ui.dp(this.c, 8.0f);
+        row2.addView(greyButton, layoutParams2);
+        row2.addView(greyButton2, layoutParams3);
+        card.addView(row2);
         return card;
     }
 
-    /** 方案热键：每个方案一条，按下就切过去。 */
     private View hotkeyCard() {
-        LinearLayout card = Ui.card(c);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(c, 7);
-        card.setLayoutParams(lp);
-        final String lay = Cfg.activeLayout(c, pkg);
-        LinearLayout row = Ui.row(c);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(icoBadge(Ico.HOTKEY, badgeBg(), badgeFg(), 38));
-        LinearLayout col = Ui.col(c);
-        col.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 4), 0);
-        // 标题和热键状态放同一行：状态贴右上；没设置=红底，设置了=绿底
-        Hotkeys.Hk hk = Hotkeys.get(c, pkg, lay);
-        LinearLayout titleRow = Ui.row(c);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        titleRow.addView(Ui.text(c, "方案热键", 15, Ui.INK, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        TextView cur = Ui.text(c, hk.valid() ? hk.label() : "未设置", 11.5f,
-                hk.valid() ? (Ui.dark ? 0xFF7BE0A8 : 0xFF1F7A47) : (Ui.dark ? 0xFFFF9A9C : 0xFFD93C40), true);
-        cur.setGravity(Gravity.CENTER);
-        cur.setBackground(Ui.round(hk.valid()
-                        ? (Ui.dark ? 0xFF17381F : 0xFFE4F6EB)
-                        : (Ui.dark ? 0xFF3A1A1C : 0xFFFDE7E8),
-                10, c, 0, 0));
-        cur.setPadding(Ui.dp(c, 9), Ui.dp(c, 4), Ui.dp(c, 9), Ui.dp(c, 4));
-        titleRow.addView(cur, new LinearLayout.LayoutParams(-2, -2));
-        col.addView(titleRow);
-        TextView sub = Ui.text(c, "按下就切到「" + lay + "」，游戏中不用开面板", 10, Ui.FAINT, false);
-        sub.setPadding(0, Ui.dp(c, 3), 0, 0);
-        col.addView(sub);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        int i;
+        LinearLayout card = Ui.card(this.c);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams.bottomMargin = Ui.dp(this.c, 7.0f);
+        card.setLayoutParams(layoutParams);
+        final String activeLayout = Cfg.activeLayout(this.c, this.pkg);
+        LinearLayout row = Ui.row(this.c);
+        row.setGravity(16);
+        row.addView(icoBadge(20, badgeBg(), badgeFg(), 38));
+        LinearLayout col = Ui.col(this.c);
+        col.setPadding(Ui.dp(this.c, 12.0f), 0, Ui.dp(this.c, 4.0f), 0);
+        Hotkeys.Hk hk = Hotkeys.get(this.c, this.pkg, activeLayout);
+        LinearLayout row2 = Ui.row(this.c);
+        row2.setGravity(16);
+        row2.addView(Ui.text(this.c, "方案热键", 15.0f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView text = Ui.text(this.c, hk.valid() ? hk.label() : "未设置", 11.5f, hk.valid() ? Ui.dark ? -8658776 : -14714297 : Ui.dark ? -25956 : -2540480, true);
+        text.setGravity(17);
+        if (hk.valid()) {
+            i = Ui.dark ? -15255521 : -1771797;
+        } else {
+            i = Ui.dark ? -12969444 : -137240;
+        }
+        text.setBackground(Ui.round(i, 10.0f, this.c, 0, 0.0f));
+        text.setPadding(Ui.dp(this.c, 9.0f), Ui.dp(this.c, 4.0f), Ui.dp(this.c, 9.0f), Ui.dp(this.c, 4.0f));
+        row2.addView(text, new LinearLayout.LayoutParams(-2, -2));
+        col.addView(row2);
+        TextView text2 = Ui.text(this.c, "按下就切到「" + activeLayout + "」，游戏中不用开面板", 10.0f, Ui.FAINT, false);
+        text2.setPadding(0, Ui.dp(this.c, 3.0f), 0, 0);
+        col.addView(text2);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
         card.addView(row);
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                HotkeySheet.show(act, false, pkg, lay, new Runnable() {
-                    @Override public void run() { fill(); }
+        card.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.11
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                HotkeySheet.show(AppKeysPane.this.act, false, AppKeysPane.this.pkg, activeLayout, new Runnable() { // from class: com.keyflow.AppKeysPane.11.1
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        AppKeysPane.this.fill();
+                    }
                 });
             }
         });
         return card;
     }
 
-    /** 功能图标：圆角底 + 线条图案，一眼看得出是什么功能，不用文字首字代替。 */
-    private View icoBadge(int type, int bg, int fg, int sizeDp) {
-        FrameLayout box = new FrameLayout(c);
-        box.setBackground(Ui.round(bg, 12, c, 0, 0));
-        int inner = Ui.dp(c, sizeDp - 18);
-        Ico ico = new Ico(c, type).color(fg);
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(inner, inner, Gravity.CENTER);
-        box.addView(ico, p);
-        box.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, sizeDp), Ui.dp(c, sizeDp)));
-        return box;
+    private View icoBadge(int i, int i2, int i3, int i4) {
+        FrameLayout frameLayout = new FrameLayout(this.c);
+        frameLayout.setBackground(Ui.round(i2, 12.0f, this.c, 0, 0.0f));
+        int dp = Ui.dp(this.c, i4 - 18);
+        frameLayout.addView(new Ico(this.c, i).color(i3), new FrameLayout.LayoutParams(dp, dp, 17));
+        float f = i4;
+        frameLayout.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this.c, f), Ui.dp(this.c, f)));
+        return frameLayout;
     }
 
-    private int badgeBg() { return Ui.dark ? 0x2A8AB4F8 : 0x1F3F6FE0; }   // 统一 accent 软底（10~16% 透明）
-
-    private int badgeFg() { return Ui.dark ? 0xFF9FB8FF : 0xFF3F6FE0; }
-
-    private TextView greyButton(String label) {
-        TextView b = Ui.text(c, label, 14.5f, Ui.softInk(), true);
-        b.setGravity(Gravity.CENTER);
-        b.setBackground(Ui.ripple(c, Ui.softSurface(c, 15)));   // 跟卡片同族的软表面，不再用不透明灰块
-        b.setLayoutParams(new LinearLayout.LayoutParams(-1, Ui.dp(c, 42)));
-        b.setClickable(true);
-        return b;
+    private int badgeBg() {
+        return Ui.dark ? 713733368 : 524251104;
     }
 
-    private void confirmResetLayout() {
-        final String lay = Cfg.activeLayout(c, pkg);
-        if (!SchemeSnapshot.has(c, pkg, lay)) {
-            Notif.toast(c, "这个方案还没有可重置的初始键位");
-            return;
-        }
-        KfDialog.message(act, false, "重置方案「" + lay + "」？",
-                "将把该方案键位恢复为第一次的键位，当前键位会被覆盖。",
-                "重置", new KfDialog.Action() {
-                    @Override public void run() {
-                        int n = SchemeSnapshot.reset(act, pkg, lay);
-                        if (n < 0) { Notif.toast(act, "没有可用的初始键位"); return; }
-                        fill();
-                        Notif.toast(act, "已重置为第一次键位，共 " + n + " 个");
+    private int badgeFg() {
+        return Ui.dark ? -6309633 : -12619808;
+    }
+
+    private TextView greyButton(String str) {
+        TextView text = Ui.text(this.c, str, 14.5f, Ui.softInk(), true);
+        text.setGravity(17);
+        text.setBackground(Ui.ripple(this.c, Ui.softSurface(this.c, 15.0f)));
+        text.setLayoutParams(new LinearLayout.LayoutParams(-1, Ui.dp(this.c, 42.0f)));
+        text.setClickable(true);
+        return text;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void confirmResetLayout() {
+        final String activeLayout = Cfg.activeLayout(this.c, this.pkg);
+        if (!SchemeSnapshot.has(this.c, this.pkg, activeLayout)) {
+            Notif.toast(this.c, "这个方案还没有可重置的初始键位");
+        } else {
+            KfDialog.message(this.act, false, "重置方案「" + activeLayout + "」？", "将把该方案键位恢复为第一次的键位，当前键位会被覆盖。", "重置", new KfDialog.Action() { // from class: com.keyflow.AppKeysPane.12
+                @Override // com.keyflow.KfDialog.Action
+                public void run() {
+                    int reset = SchemeSnapshot.reset(AppKeysPane.this.act, AppKeysPane.this.pkg, activeLayout);
+                    if (reset < 0) {
+                        Notif.toast(AppKeysPane.this.act, "没有可用的初始键位");
+                    } else {
+                        AppKeysPane.this.fill();
+                        Notif.toast(AppKeysPane.this.act, "已重置为第一次键位，共 " + reset + " 个");
                     }
-                }, "取消", null);
-    }
-
-    private void showLayoutCode(final String name) {
-        try {
-            final String code = LayoutCode.encode(c, pkg, name);
-            LayoutCode.copyToClipboard(c, code);
-            Notif.toast(c, "键位码已复制");
-            KfDialog.message(act, false, "键位码 · " + name, code,
-                    "再复制一次", new KfDialog.Action() {
-                        @Override public void run() {
-                            LayoutCode.copyToClipboard(act, code);
-                            Notif.toast(act, "键位码已复制");
-                        }
-                    }, "关闭", null, 0.5f);
-        } catch (LayoutCode.CodeException e) {
-            KfDialog.message(act, false, "生成失败", e.getMessage(), "知道了", null, null, null);
-        } catch (Throwable t) {
-            KfDialog.message(act, false, "生成失败", "生成键位码失败，请重试", "知道了", null, null, null);
-        }
-    }
-
-    private void importLayoutCode() {
-        KfDialog.codeInput(act, false, "导入键位码",
-                "粘贴 KF1- 开头的键位码", "导入", new KfDialog.InputAction() {
-                    @Override public void onText(String text) {
-                        try {
-                            final LayoutCode.Layout decoded = LayoutCode.decode(text);
-                            applyImportedCode(decoded);
-                        } catch (LayoutCode.CodeException e) {
-                            KfDialog.message(act, false, "导入失败",
-                                    e.getMessage(), "知道了", null, null, null);
-                        } catch (Throwable t) {
-                            KfDialog.message(act, false, "导入失败",
-                                    "导入键位码失败，请重试", "知道了", null, null, null);
-                        }
-                    }
-                });
-    }
-
-    private void applyImportedCode(final LayoutCode.Layout decoded) {
-        try {
-            String target = Cfg.activeLayout(c, pkg);
-            SchemeSnapshot.ensure(c, pkg, target);
-            LayoutCode.ImportResult r = LayoutCode.apply(c, pkg, decoded);
-            fill();
-            Notif.toast(c, "已导入到方案「" + r.layout + "」，共 " + r.count + " 个键位");
-        } catch (LayoutCode.CodeException e) {
-            KfDialog.message(act, false, "导入失败", e.getMessage(), "知道了", null, null, null);
-        } catch (Throwable t) {
-            KfDialog.message(act, false, "导入失败", "导入键位码失败，请重试", "知道了", null, null, null);
-        }
-    }
-
-    private void renameLayout(final String from) {
-        KfDialog.input(act, false, "重命名方案", from, "", "保存", new KfDialog.InputAction() {
-            @Override public void onText(String to) {
-                if (to.length() == 0 || to.equals(from)) return;
-                if (Cfg.layouts(act, pkg).contains(to)) {
-                    Notif.toast(act, "已经有同名方案");
-                    return;
                 }
-                Cfg.renameLayout(act, pkg, from, to);
-                fill();
+            }, "取消", null);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showLayoutCode(String str) {
+        try {
+            final String encode = LayoutCode.encode(this.c, this.pkg, str);
+            LayoutCode.copyToClipboard(this.c, encode);
+            Notif.toast(this.c, "键位码已复制");
+            KfDialog.message(this.act, false, "键位码 · " + str, encode, "再复制一次", new KfDialog.Action() { // from class: com.keyflow.AppKeysPane.13
+                @Override // com.keyflow.KfDialog.Action
+                public void run() {
+                    LayoutCode.copyToClipboard(AppKeysPane.this.act, encode);
+                    Notif.toast(AppKeysPane.this.act, "键位码已复制");
+                }
+            }, "关闭", null, 0.5f);
+        } catch (LayoutCode.CodeException e) {
+            KfDialog.message(this.act, false, "生成失败", e.getMessage(), "知道了", null, null, null);
+        } catch (Throwable th) {
+            KfDialog.message(this.act, false, "生成失败", "生成键位码失败，请重试", "知道了", null, null, null);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void importLayoutCode() {
+        KfDialog.codeInput(this.act, false, "导入键位码", "粘贴 KF1- 开头的键位码", "导入", new KfDialog.InputAction() { // from class: com.keyflow.AppKeysPane.14
+            @Override // com.keyflow.KfDialog.InputAction
+            public void onText(String str) {
+                try {
+                    AppKeysPane.this.applyImportedCode(LayoutCode.decode(str));
+                } catch (LayoutCode.CodeException e) {
+                    KfDialog.message(AppKeysPane.this.act, false, "导入失败", e.getMessage(), "知道了", null, null, null);
+                } catch (Throwable th) {
+                    KfDialog.message(AppKeysPane.this.act, false, "导入失败", "导入键位码失败，请重试", "知道了", null, null, null);
+                }
             }
         });
     }
 
-    private void deleteLayout(final String name) {
-        if (Cfg.layouts(c, pkg).size() <= 1) {
-            Notif.toast(c, "只剩这一套方案了，先新建一套再删");
-            return;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyImportedCode(LayoutCode.Layout layout) {
+        try {
+            SchemeSnapshot.ensure(this.c, this.pkg, Cfg.activeLayout(this.c, this.pkg));
+            LayoutCode.ImportResult apply = LayoutCode.apply(this.c, this.pkg, layout);
+            fill();
+            Notif.toast(this.c, "已导入到方案「" + apply.layout + "」，共 " + apply.count + " 个键位");
+        } catch (LayoutCode.CodeException e) {
+            KfDialog.message(this.act, false, "导入失败", e.getMessage(), "知道了", null, null, null);
+        } catch (Throwable th) {
+            KfDialog.message(this.act, false, "导入失败", "导入键位码失败，请重试", "知道了", null, null, null);
         }
-        KfDialog.message(act, false, "删除方案「" + name + "」？",
-                "这一套里的键位会一起删掉，其他方案不受影响。",
-                "删除", new KfDialog.Action() {
-                    @Override public void run() {
-                        int n = Cfg.deleteLayout(act, pkg, name);
-                        if (n < 0) {
-                            Notif.toast(act, "只剩这一套方案了");
-                            return;
-                        }
-                        Cfg.switchLayout(act, pkg, Cfg.activeLayout(act, pkg));
-                        fill();
-                        Notif.toast(act, "已删除 " + n + " 个键位");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void renameLayout(final String str) {
+        KfDialog.input(this.act, false, "重命名方案", str, "", "保存", new KfDialog.InputAction() { // from class: com.keyflow.AppKeysPane.15
+            @Override // com.keyflow.KfDialog.InputAction
+            public void onText(String str2) {
+                if (str2.length() != 0 && !str2.equals(str)) {
+                    if (Cfg.layouts(AppKeysPane.this.act, AppKeysPane.this.pkg).contains(str2)) {
+                        Notif.toast(AppKeysPane.this.act, "已经有同名方案");
+                    } else {
+                        Cfg.renameLayout(AppKeysPane.this.act, AppKeysPane.this.pkg, str, str2);
+                        AppKeysPane.this.fill();
                     }
-                }, "取消", null);
+                }
+            }
+        });
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void deleteLayout(final String str) {
+        if (Cfg.layouts(this.c, this.pkg).size() <= 1) {
+            Notif.toast(this.c, "只剩这一套方案了，先新建一套再删");
+        } else {
+            KfDialog.message(this.act, false, "删除方案「" + str + "」？", "这一套里的键位会一起删掉，其他方案不受影响。", "删除", new KfDialog.Action() { // from class: com.keyflow.AppKeysPane.16
+                @Override // com.keyflow.KfDialog.Action
+                public void run() {
+                    int deleteLayout = Cfg.deleteLayout(AppKeysPane.this.act, AppKeysPane.this.pkg, str);
+                    if (deleteLayout < 0) {
+                        Notif.toast(AppKeysPane.this.act, "只剩这一套方案了");
+                        return;
+                    }
+                    Cfg.switchLayout(AppKeysPane.this.act, AppKeysPane.this.pkg, Cfg.activeLayout(AppKeysPane.this.act, AppKeysPane.this.pkg));
+                    AppKeysPane.this.fill();
+                    Notif.toast(AppKeysPane.this.act, "已删除 " + deleteLayout + " 个键位");
+                }
+            }, "取消", null);
+        }
     }
 
     private View wheelRow() {
-        final MapItem w = wheelFor();
-        LinearLayout card = Ui.card(c);
-        card.setPadding(Ui.dp(c, 14), Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(c, 8);
-        card.setLayoutParams(lp);
-        LinearLayout row = Ui.row(c);
-        row.addView(Ui.keyBadge(c, "🕹", 0xFFE5484D, 42, 18));
-        LinearLayout col = Ui.col(c);
-        col.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 6), 0);
-        LinearLayout titleRow = Ui.row(c);
-        titleRow.addView(Ui.text(c, "摇杆", 15, Ui.INK, true));
-        addDeviceTag(titleRow, w);
-        col.addView(titleRow);
-        LinearLayout subRow = Ui.row(c);
-        subRow.setPadding(0, Ui.dp(c, 3), 0, 0);
-        if (w == null) {
-            subRow.addView(Ui.pill(c, "未设置", Ui.AMBER, Ui.AMBER_BG));
-            subRow.addView(Ui.text(c, "  点这里添加摇杆", 10, Ui.AMBER, false));
+        final MapItem wheelFor = wheelFor();
+        LinearLayout card = Ui.card(this.c);
+        card.setPadding(Ui.dp(this.c, 14.0f), Ui.dp(this.c, 12.0f), Ui.dp(this.c, 10.0f), Ui.dp(this.c, 12.0f));
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams.bottomMargin = Ui.dp(this.c, 8.0f);
+        card.setLayoutParams(layoutParams);
+        LinearLayout row = Ui.row(this.c);
+        row.addView(Ui.keyBadge(this.c, "🕹", -1750963, 42, 18.0f));
+        LinearLayout col = Ui.col(this.c);
+        col.setPadding(Ui.dp(this.c, 12.0f), 0, Ui.dp(this.c, 6.0f), 0);
+        LinearLayout row2 = Ui.row(this.c);
+        row2.addView(Ui.text(this.c, "摇杆", 15.0f, Ui.INK, true));
+        addDeviceTag(row2, wheelFor);
+        col.addView(row2);
+        LinearLayout row3 = Ui.row(this.c);
+        row3.setPadding(0, Ui.dp(this.c, 3.0f), 0, 0);
+        if (wheelFor == null) {
+            row3.addView(Ui.pill(this.c, "未设置", Ui.AMBER, Ui.AMBER_BG));
+            row3.addView(Ui.text(this.c, "  点这里添加摇杆", 10.0f, Ui.AMBER, false));
         } else {
-            subRow.addView(Ui.pill(c, "摇杆", 0xFF3F6FE0, 0xFFEAEDFF));
-            String where = w.positioned() ? w.x + ", " + w.y : "未定位";
-            subRow.addView(Ui.text(c, "  " + where, 10, w.positioned() ? Ui.SUB : Ui.AMBER, false));
+            row3.addView(Ui.pill(this.c, "摇杆", -12619808, -1380865));
+            row3.addView(Ui.text(this.c, "  " + (wheelFor.positioned() ? wheelFor.x + ", " + wheelFor.y : "未定位"), 10.0f, wheelFor.positioned() ? Ui.SUB : Ui.AMBER, false));
         }
-        col.addView(subRow);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        Ico arrow = new Ico(c, Ico.CHEVRON).color(0xFFC3C0D6);
-        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(c, 15), Ui.dp(c, 15)));
+        col.addView(row3);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        row.addView(new Ico(this.c, 4).color(-3948330), new LinearLayout.LayoutParams(Ui.dp(this.c, 15.0f), Ui.dp(this.c, 15.0f)));
         card.addView(row);
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openWheel(); }
+        card.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.17
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                AppKeysPane.this.openWheel();
+            }
         });
-        card.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                if (w != null) askDelete(w);
+        card.setOnLongClickListener(new View.OnLongClickListener() { // from class: com.keyflow.AppKeysPane.18
+            @Override // android.view.View.OnLongClickListener
+            public boolean onLongClick(View view) {
+                if (wheelFor != null) {
+                    AppKeysPane.this.askDelete(wheelFor);
+                    return true;
+                }
                 return true;
             }
         });
@@ -730,23 +821,24 @@ public class AppKeysPane {
     }
 
     private View antiCard() {
-        LinearLayout card = Ui.card(c);
-        LinearLayout row = Ui.row(c);
-        LinearLayout col = Ui.col(c);
-        col.addView(Ui.text(c, "防干扰", 15, Ui.INK, true));
-        TextView s = Ui.text(c, "只对两边已识别的方向键生效：后按的那套接管，直到它全部松开，先按的才恢复响应", 10, Ui.SUB, false);
-        s.setPadding(0, Ui.dp(c, 2), 0, 0);
-        col.addView(s);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        final android.widget.Switch sw = new android.widget.Switch(c);
-        sw.setChecked(Cfg.antiOn(c));
-        Ui.tintSwitch(sw);
-        row.addView(sw);
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                boolean on = !sw.isChecked();
-                sw.setChecked(on);
-                Cfg.setBool(act, "anti_dir", on);
+        LinearLayout card = Ui.card(this.c);
+        LinearLayout row = Ui.row(this.c);
+        LinearLayout col = Ui.col(this.c);
+        col.addView(Ui.text(this.c, "防干扰", 15.0f, Ui.INK, true));
+        TextView text = Ui.text(this.c, "只对两边已识别的方向键生效：后按的那套接管，直到它全部松开，先按的才恢复响应", 10.0f, Ui.SUB, false);
+        text.setPadding(0, Ui.dp(this.c, 2.0f), 0, 0);
+        col.addView(text);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        final Switch r2 = new Switch(this.c);
+        r2.setChecked(Cfg.antiOn(this.c));
+        Ui.tintSwitch(r2);
+        row.addView(r2);
+        row.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.19
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                boolean z = !r2.isChecked();
+                r2.setChecked(z);
+                Cfg.setBool(AppKeysPane.this.act, "anti_dir", z);
             }
         });
         card.addView(row);
@@ -754,221 +846,251 @@ public class AppKeysPane {
     }
 
     private View viewCard() {
-        final MapItem v = viewFor();
-        LinearLayout card = Ui.card(c);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(c, 4);
-        card.setLayoutParams(lp);
-        LinearLayout row = Ui.row(c);
-        row.addView(icoBadge(Ico.EYE, badgeBg(), badgeFg(), 42));
-        LinearLayout col = Ui.col(c);
-        col.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 6), 0);
-        col.addView(Ui.text(c, "视野滑动", 15, Ui.INK, true));
-        int ccx = Cfg.viewCx(c), ccy = Cfg.viewCy(c);
-        String where = v == null ? "未设置"
-                : (v.vinput == 1 ? "鼠标滑动"
-                : (ccx >= 0 && ccy >= 0 ? ("圆心 " + ccx + ", " + ccy) : "圆心默认屏幕中心"));
-        TextView s = Ui.text(c, where, 10,
-                v != null && (v.vinput == 1 || (ccx >= 0 && ccy >= 0)) ? Ui.SUB : Ui.FAINT, false);
-        s.setPadding(0, Ui.dp(c, 2), 0, 0);
-        col.addView(s);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        Ico arrow = new Ico(c, Ico.CHEVRON).color(0xFFC3C0D6);
-        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(c, 15), Ui.dp(c, 15)));
+        String str;
+        String str2;
+        MapItem viewFor = viewFor();
+        LinearLayout card = Ui.card(this.c);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams.bottomMargin = Ui.dp(this.c, 4.0f);
+        card.setLayoutParams(layoutParams);
+        LinearLayout row = Ui.row(this.c);
+        row.addView(icoBadge(21, badgeBg(), badgeFg(), 42));
+        LinearLayout col = Ui.col(this.c);
+        col.setPadding(Ui.dp(this.c, 12.0f), 0, Ui.dp(this.c, 6.0f), 0);
+        col.addView(Ui.text(this.c, "视野滑动", 15.0f, Ui.INK, true));
+        int viewCx = Cfg.viewCx(this.c);
+        int viewCy = Cfg.viewCy(this.c);
+        if (viewFor == null) {
+            str = "未设置";
+        } else if (viewFor.vinput == 1) {
+            str = "鼠标滑动";
+        } else {
+            str = (viewCx < 0 || viewCy < 0) ? "圆心默认屏幕中心" : "圆心 " + viewCx + ", " + viewCy;
+        }
+        TextView text = Ui.text(this.c, str, 10.0f, (viewFor == null || (viewFor.vinput != 1 && (viewCx < 0 || viewCy < 0))) ? Ui.FAINT : Ui.SUB, false);
+        text.setPadding(0, Ui.dp(this.c, 2.0f), 0, 0);
+        col.addView(text);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        row.addView(new Ico(this.c, 4).color(-3948330), new LinearLayout.LayoutParams(Ui.dp(this.c, 15.0f), Ui.dp(this.c, 15.0f)));
         card.addView(row);
-
-        String mode = v == null ? "点进来设置：先选方向键，再在悬浮球面板定圆心"
-                : (v.vinput == 1 ? "鼠标滑动 · 按鼠标移动方向转视角"
-                : "键盘滑动 · 按住方向键，越久滑得越远");
-        TextView mt = Ui.text(c, mode, 10, Ui.FAINT, false);
-        mt.setPadding(0, Ui.dp(c, 6), 0, 0);
-        card.addView(mt);
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v2) { openView(); }
+        if (viewFor == null) {
+            str2 = "点进来设置：先选方向键，再在悬浮球面板定圆心";
+        } else {
+            str2 = viewFor.vinput == 1 ? "鼠标滑动 · 按鼠标移动方向转视角" : "键盘滑动 · 按住方向键，越久滑得越远";
+        }
+        TextView text2 = Ui.text(this.c, str2, 10.0f, Ui.FAINT, false);
+        text2.setPadding(0, Ui.dp(this.c, 6.0f), 0, 0);
+        card.addView(text2);
+        card.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.20
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                AppKeysPane.this.openView();
+            }
         });
         return card;
     }
 
     private MapItem viewFor() {
-        for (MapItem m : Cfg.items(c)) {
-            if (m.kind == MapItem.KIND_VIEW && targets(m)) return m;
-        }
-        return null;
-    }
-
-    private void openView() {
-        MapItem v = viewFor();
-        Intent i = new Intent(act, EditActivity.class);
-        if (v != null) {
-            i.putExtra("id", v.id);
-        } else {
-            i.putExtra("id", -1);
-            i.putExtra("kind", MapItem.KIND_VIEW);
-            i.putExtra("pkgs", pkg);
-        }
-        act.startActivityForResult(i, REQ_EDIT);
-    }
-
-    private void openWheel() {
-        MapItem w = wheelFor();
-        Intent i = new Intent(act, EditActivity.class);
-        if (w != null) {
-            i.putExtra("id", w.id);
-        } else {
-            i.putExtra("id", -1);
-            i.putExtra("kind", MapItem.KIND_WHEEL);
-            i.putExtra("pkgs", pkg);
-        }
-        act.startActivityForResult(i, REQ_EDIT);
-    }
-
-    private MapItem wheelFor() {
-        for (MapItem m : Cfg.items(c)) {
-            if (m.kind == MapItem.KIND_WHEEL && targets(m) && inLayout(m)) return m;
-        }
-        return null;
-    }
-
-    private MapItem dirKey(int d) {
-        MapItem w = wheelFor();
-        if (w != null && w.dirKey(d) >= 0) {
-            MapItem stub = new MapItem();
-            stub.keyCode = w.dirKey(d);
-            return stub;
-        }
-        for (MapItem m : Cfg.items(c)) {
-            if (m.kind != MapItem.KIND_KEY || m.dir != d) continue;
-            if (!inLayout(m)) continue;
-            if (pkg.length() == 0) {
-                if (m.pkgs == null || m.pkgs.trim().length() == 0) return m;
-            } else if (m.matches(pkg)) {
-                return m;
+        for (MapItem mapItem : Cfg.items(this.c)) {
+            if (mapItem.kind == 3 && targets(mapItem)) {
+                return mapItem;
             }
         }
         return null;
     }
 
-    private int dirForKey(int code) {
-        if (code == android.view.KeyEvent.KEYCODE_W || code == android.view.KeyEvent.KEYCODE_DPAD_UP) return 1;
-        if (code == android.view.KeyEvent.KEYCODE_S || code == android.view.KeyEvent.KEYCODE_DPAD_DOWN) return 2;
-        if (code == android.view.KeyEvent.KEYCODE_A || code == android.view.KeyEvent.KEYCODE_DPAD_LEFT) return 3;
-        if (code == android.view.KeyEvent.KEYCODE_D || code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return 4;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openView() {
+        MapItem viewFor = viewFor();
+        Intent intent = new Intent(this.act, (Class<?>) EditActivity.class);
+        if (viewFor != null) {
+            intent.putExtra("id", viewFor.id);
+        } else {
+            intent.putExtra("id", -1);
+            intent.putExtra("kind", 3);
+            intent.putExtra(AppPickerActivity.EXTRA_PKGS, this.pkg);
+        }
+        this.act.startActivityForResult(intent, REQ_EDIT);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openWheel() {
+        MapItem wheelFor = wheelFor();
+        Intent intent = new Intent(this.act, (Class<?>) EditActivity.class);
+        if (wheelFor != null) {
+            intent.putExtra("id", wheelFor.id);
+        } else {
+            intent.putExtra("id", -1);
+            intent.putExtra("kind", 2);
+            intent.putExtra(AppPickerActivity.EXTRA_PKGS, this.pkg);
+        }
+        this.act.startActivityForResult(intent, REQ_EDIT);
+    }
+
+    private MapItem wheelFor() {
+        for (MapItem mapItem : Cfg.items(this.c)) {
+            if (mapItem.kind == 2 && targets(mapItem) && inLayout(mapItem)) {
+                return mapItem;
+            }
+        }
+        return null;
+    }
+
+    private MapItem dirKey(int i) {
+        MapItem wheelFor = wheelFor();
+        if (wheelFor != null && wheelFor.dirKey(i) >= 0) {
+            MapItem mapItem = new MapItem();
+            mapItem.keyCode = wheelFor.dirKey(i);
+            return mapItem;
+        }
+        for (MapItem mapItem2 : Cfg.items(this.c)) {
+            if (mapItem2.kind == 0 && mapItem2.dir == i && inLayout(mapItem2)) {
+                if (this.pkg.length() == 0) {
+                    if (mapItem2.pkgs == null || mapItem2.pkgs.trim().length() == 0) {
+                        return mapItem2;
+                    }
+                } else if (mapItem2.matches(this.pkg)) {
+                    return mapItem2;
+                }
+            }
+        }
+        return null;
+    }
+
+    private int dirForKey(int i) {
+        if (i == 51 || i == 19) {
+            return 1;
+        }
+        if (i == 47 || i == 20) {
+            return 2;
+        }
+        if (i == 29 || i == 21) {
+            return 3;
+        }
+        if (i == 32 || i == 22) {
+            return 4;
+        }
         return 0;
     }
 
     private void autoTagDirs() {
-        MapItem w = wheelFor();
-        if (w == null) {
-            Notif.toast(c, "先设置摇杆位置");
+        MapItem wheelFor = wheelFor();
+        if (wheelFor == null) {
+            Notif.toast(this.c, "先设置摇杆位置");
             return;
         }
-        w.ku = KeyEvent.KEYCODE_W;
-        w.kd = KeyEvent.KEYCODE_S;
-        w.kl = KeyEvent.KEYCODE_A;
-        w.kr = KeyEvent.KEYCODE_D;
-        Cfg.upsert(c, w);
-        // 方向和摇杆页保持一致：键位里没有的 W/A/S/D 自动补上，列表里立刻能看到
-        String lay = (w.layout == null || w.layout.length() == 0) ? Cfg.activeLayout(c, pkg) : w.layout;
-        int added = Cfg.ensureDirKeys(c, w, w.pkgs, lay);
-        if (MapService.I != null) MapService.I.reload();
-        Notif.toast(c, added > 0 ? "已识别 W/A/S/D，已补 " + added + " 个键位" : "已识别 W/A/S/D");
+        wheelFor.ku = 51;
+        wheelFor.kd = 47;
+        wheelFor.kl = 29;
+        wheelFor.kr = 32;
+        Cfg.upsert(this.c, wheelFor);
+        int ensureDirKeys = Cfg.ensureDirKeys(this.c, wheelFor, wheelFor.pkgs, (wheelFor.layout == null || wheelFor.layout.length() == 0) ? Cfg.activeLayout(this.c, this.pkg) : wheelFor.layout);
+        if (MapService.I != null) {
+            MapService.I.reload();
+        }
+        Notif.toast(this.c, ensureDirKeys > 0 ? "已识别 W/A/S/D，已补 " + ensureDirKeys + " 个键位" : "已识别 W/A/S/D");
         fill();
     }
 
-    private View mapCard(final MapItem m) {
-        LinearLayout card = Ui.card(c);
-        card.setPadding(Ui.dp(c, 14), Ui.dp(c, 12), Ui.dp(c, 10), Ui.dp(c, 12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = Ui.dp(c, 8);
-        card.setLayoutParams(lp);
-        LinearLayout row = Ui.row(c);
-        TextView key = Ui.keyBadge(c, m.title(), m.isSwipe() ? 0xFF8B5CF6 : modeColor(m.mode), 44, m.title().length() > 3 ? 12 : 16);
-        row.addView(key);
-        LinearLayout col = Ui.col(c);
-        col.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 6), 0);
-        TextView t = Ui.text(c, m.title(), 15, Ui.INK, true);
-        LinearLayout titleRow = Ui.row(c);
-        titleRow.addView(t);
-        addDeviceTag(titleRow, m);
-        col.addView(titleRow);
-        LinearLayout subRow = Ui.row(c);
-        subRow.setPadding(0, Ui.dp(c, 3), 0, 0);
-        if (m.isSwipe()) {
-            subRow.addView(Ui.pill(c, "滑动", 0xFF8B5CF6, 0xFFF1EBFE));
+    private View mapCard(final MapItem mapItem) {
+        LinearLayout card = Ui.card(this.c);
+        card.setPadding(Ui.dp(this.c, 14.0f), Ui.dp(this.c, 12.0f), Ui.dp(this.c, 10.0f), Ui.dp(this.c, 12.0f));
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+        layoutParams.bottomMargin = Ui.dp(this.c, 8.0f);
+        card.setLayoutParams(layoutParams);
+        LinearLayout row = Ui.row(this.c);
+        row.addView(Ui.keyBadge(this.c, mapItem.title(), mapItem.isSwipe() ? -7643914 : modeColor(mapItem.mode), 44, mapItem.title().length() > 3 ? 12.0f : 16.0f));
+        LinearLayout col = Ui.col(this.c);
+        col.setPadding(Ui.dp(this.c, 12.0f), 0, Ui.dp(this.c, 6.0f), 0);
+        TextView text = Ui.text(this.c, mapItem.title(), 15.0f, Ui.INK, true);
+        LinearLayout row2 = Ui.row(this.c);
+        row2.addView(text);
+        addDeviceTag(row2, mapItem);
+        col.addView(row2);
+        LinearLayout row3 = Ui.row(this.c);
+        row3.setPadding(0, Ui.dp(this.c, 3.0f), 0, 0);
+        if (mapItem.isSwipe()) {
+            row3.addView(Ui.pill(this.c, "滑动", -7643914, -922626));
         } else {
-            subRow.addView(Ui.pill(c, Keys.modeName(m.mode),
-                    m.mode == MapItem.MODE_HOLD ? 0xFF3F6FE0 : (m.mode == MapItem.MODE_TAP ? 0xFF15803D : 0xFFA16207),
-                    m.mode == MapItem.MODE_HOLD ? 0xFFEAEDFF : (m.mode == MapItem.MODE_TAP ? Ui.GREEN_BG : Ui.AMBER_BG)));
+            row3.addView(Ui.pill(this.c, Keys.modeName(mapItem.mode), mapItem.mode == 1 ? -12619808 : mapItem.mode == 0 ? -15368131 : -6200825, mapItem.mode == 1 ? -1380865 : mapItem.mode == 0 ? Ui.GREEN_BG : Ui.AMBER_BG));
         }
-        String where = m.positioned() ? m.x + ", " + m.y : "未定位";
-        String dirTag = m.dir > 0 ? "方向·" + dirName(m.dir) + " · " : "";
-        TextView s = Ui.text(c, "  " + dirTag + where, 10, m.positioned() ? Ui.SUB : Ui.AMBER, false);
-        s.setSingleLine(true);
-        subRow.addView(s);
-        col.addView(subRow);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        Ico arrow = new Ico(c, Ico.CHEVRON).color(0xFFC3C0D6);
-        row.addView(arrow, new LinearLayout.LayoutParams(Ui.dp(c, 15), Ui.dp(c, 15)));
+        TextView text2 = Ui.text(this.c, "  " + (mapItem.dir > 0 ? "方向·" + dirName(mapItem.dir) + " · " : "") + (mapItem.positioned() ? mapItem.x + ", " + mapItem.y : "未定位"), 10.0f, mapItem.positioned() ? Ui.SUB : Ui.AMBER, false);
+        text2.setSingleLine(true);
+        row3.addView(text2);
+        col.addView(row3);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        row.addView(new Ico(this.c, 4).color(-3948330), new LinearLayout.LayoutParams(Ui.dp(this.c, 15.0f), Ui.dp(this.c, 15.0f)));
         card.addView(row);
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Zoom.startForResult(act, v, new Intent(act, EditActivity.class)
-                        .putExtra("id", m.id), REQ_EDIT);
+        card.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.AppKeysPane.21
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                Zoom.startForResult(AppKeysPane.this.act, view, new Intent(AppKeysPane.this.act, (Class<?>) EditActivity.class).putExtra("id", mapItem.id), AppKeysPane.REQ_EDIT);
             }
         });
-        card.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) {
-                askDelete(m);
+        card.setOnLongClickListener(new View.OnLongClickListener() { // from class: com.keyflow.AppKeysPane.22
+            @Override // android.view.View.OnLongClickListener
+            public boolean onLongClick(View view) {
+                AppKeysPane.this.askDelete(mapItem);
                 return true;
             }
         });
         return card;
     }
 
-    private void addDeviceTag(LinearLayout row, MapItem m) {
-        if (m == null) return;
-        if (m.kind == MapItem.KIND_KEY || m.kind == MapItem.KIND_WHEEL
-                || m.kind == MapItem.KIND_JOY) {
-            DeviceLabel.add(row, c, m);
+    private void addDeviceTag(LinearLayout linearLayout, MapItem mapItem) {
+        if (mapItem == null) {
+            return;
+        }
+        if (mapItem.kind == 0 || mapItem.kind == 2 || mapItem.kind == 1) {
+            DeviceLabel.add(linearLayout, this.c, mapItem);
         }
     }
 
-    private void askActions(final MapItem m) {
-        final String[] ops = m.isSwipe()
-                ? new String[]{"改回普通按键", "删除"}
-                : new String[]{"设为滑动按键", "删除"};
-        KfDialog.items(act, false, "「" + m.title() + "」", ops, new KfDialog.OnItem() {
-            @Override public void onItem(int i) {
-                if (i == 0) toggleSwipe(m);
-                else askDelete(m);
+    private void askActions(final MapItem mapItem) {
+        String[] strArr;
+        if (mapItem.isSwipe()) {
+            strArr = new String[]{"改回普通按键", "删除"};
+        } else {
+            strArr = new String[]{"设为滑动按键", "删除"};
+        }
+        KfDialog.items(this.act, false, "「" + mapItem.title() + "」", strArr, new KfDialog.OnItem() { // from class: com.keyflow.AppKeysPane.23
+            @Override // com.keyflow.KfDialog.OnItem
+            public void onItem(int i) {
+                if (i == 0) {
+                    AppKeysPane.this.toggleSwipe(mapItem);
+                } else {
+                    AppKeysPane.this.askDelete(mapItem);
+                }
             }
         }, "取消");
     }
 
-    private void toggleSwipe(MapItem m) {
-        if (m.isSwipe()) {
-            m.sx = -1;
-            m.sy = -1;
-            Notif.toast(c, "已改回普通按键");
+    /* JADX INFO: Access modifiers changed from: private */
+    public void toggleSwipe(MapItem mapItem) {
+        if (mapItem.isSwipe()) {
+            mapItem.sx = -1;
+            mapItem.sy = -1;
+            Notif.toast(this.c, "已改回普通按键");
         } else {
-            m.sx = -2;
-            m.sy = -2;
-            Notif.toast(c, "已设为滑动，去游戏里长按这个键设置起点和终点");
+            mapItem.sx = -2;
+            mapItem.sy = -2;
+            Notif.toast(this.c, "已设为滑动，去游戏里长按这个键设置起点和终点");
         }
-        Cfg.upsert(c, m);
-        if (MapService.I != null) MapService.I.reload();
+        Cfg.upsert(this.c, mapItem);
+        if (MapService.I != null) {
+            MapService.I.reload();
+        }
         fill();
     }
 
-    private void askDelete(final MapItem m) {
-        KfDialog.message(act, false, "删除「" + m.title() + "」？",
-                "只删除这个键位，不影响其他应用。",
-                "删除", new KfDialog.Action() {
-                    @Override public void run() {
-                        Cfg.remove(act, m.id);
-                        fill();
-                    }
-                }, "取消", null);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void askDelete(final MapItem mapItem) {
+        KfDialog.message(this.act, false, "删除「" + mapItem.title() + "」？", "只删除这个键位，不影响其他应用。", "删除", new KfDialog.Action() { // from class: com.keyflow.AppKeysPane.24
+            @Override // com.keyflow.KfDialog.Action
+            public void run() {
+                Cfg.remove(AppKeysPane.this.act, mapItem.id);
+                AppKeysPane.this.fill();
+            }
+        }, "取消", null);
     }
-
 }

@@ -1,133 +1,134 @@
 package com.keyflow;
 
 import android.accessibilityservice.AccessibilityService;
+import android.app.ActivityManager;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ResolveInfo;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.os.UserManager;
+import android.util.DisplayMetrics;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
-
+import com.keyflow.Hotkeys;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import rikka.shizuku.Shizuku;
 import rikka.shizuku.ShizukuBinderWrapper;
 import rikka.shizuku.SystemServiceHelper;
 
-/** 无障碍服务：拦截物理按键 → 注入屏幕触摸。 */
+/* loaded from: classes.dex */
 public class MapService extends AccessibilityService {
-    public interface KeyCapture { void onCaptured(int code); }
-
-    public static volatile MapService I;
+    private static final long FG_DEBOUNCE_MS = 150;
+    private static final int FG_KNOWN_WINDOWS_MAX = 64;
+    private static final long FG_UNKNOWN_AFTER_MS = 1500;
+    private static final long FG_UNKNOWN_LOG_MS = 8000;
+    private static final String FG_UNKNOWN_MAP = "\u0000unknown";
+    private static final long FG_USAGE_HOME_MAX_AGE_MS = 3000;
+    private static final long FG_USAGE_LOOKBACK_MS = 300000;
+    private static final long FG_USAGE_MAX_AGE_MS = 60000;
+    public static volatile MapService I = null;
+    private static final int JOY_TOUCH_ID = -3;
+    private static final int MOUSE_ID = -2;
+    private static final int MOUSE_IDLE_MS = 250;
+    private static final int VIEW_ID = -4;
+    private static final int VIEW_TICK_MS = 20;
     public static volatile KeyCapture capture;
-    /** 连续捕获：悬浮窗「连续配置」时，每按一个键都会回调，直到置空。 */
     public static volatile KeyCapture liveCapture;
-    /** 最近一次物理按键来自哪个输入设备（蓝牙键盘/手柄）；用于给键位标注设备。 */
-    public static volatile int lastKeyDeviceId = -1;
+    private Handler fgHandler;
+    private HandlerThread fgThread;
+    private volatile UserManager fgUserManager;
+    private Runnable hkHoldRun;
+    private TouchInjector inj;
+    private int mouseX;
+    private int mouseY;
+    private Object shFgAm;
+    private Method shFgGetTasks;
+    private static final int JOY_ID = -1;
+    public static volatile int lastKeyDeviceId = JOY_ID;
     public static volatile String lastKeyDeviceName = "";
     public static volatile boolean lastKeyDeviceIsMouse = false;
-
-    public static void noteKeyDevice(KeyEvent e) {
-        if (e == null) return;
-        int id = e.getDeviceId();
-        if (id <= 0) return;
-        lastKeyDeviceId = id;
-        String name = "";
-        try {
-            android.view.InputDevice d = android.view.InputDevice.getDevice(id);
-            if (d != null) name = d.getName();
-        } catch (Throwable ignored) {}
-        if (name == null) name = "";
-        lastKeyDeviceName = name;
-        lastKeyDeviceIsMouse = false;
-    }
-
-    /** 鼠标按键事件是合成 KeyEvent，没有设备号；单独记下真实鼠标设备。 */
-    public static void noteMouseDevice(int id, String name) {
-        lastKeyDeviceId = id > 0 ? id : -1;
-        String n = name == null ? "" : name.trim();
-        if (n.length() == 0) n = "鼠标";
-        lastKeyDeviceName = n;
-        lastKeyDeviceIsMouse = true;
-    }
-
-    private final Handler h = new Handler(Looper.getMainLooper());
-    private final LinkedHashMap<Integer, MapItem> down = new LinkedHashMap<>();
-    /** 组合键触发的条目：itemId -> item（屏幕上正按着）。 */
-    private final LinkedHashMap<Integer, MapItem> comboHeld = new LinkedHashMap<>();
-    /** 组合条目是靠哪个键触发的（顺序按时要等这个键松开）。 */
-    private final LinkedHashMap<Integer, Integer> comboTrigger = new LinkedHashMap<>();
-    /** 顺序按：itemId -> 已经按到第几个键。 */
-    private final LinkedHashMap<Integer, Integer> seqStep = new LinkedHashMap<>();
-    /** 顺序按：itemId -> 上一步的时间，隔太久就重新开始。 */
-    private final LinkedHashMap<Integer, Long> seqAt = new LinkedHashMap<>();
-    /** 鼠标左键是否按着（「必须按住左键才转视角」用）。 */
     public static volatile boolean mouseLeftDown = false;
-    /** 诊断用：最近收到的鼠标按键 / 时间 / 次数。 */
     public static volatile int lastMouseCode = 0;
     public static volatile long lastMouseAt = 0;
     public static volatile int mousePressCount = 0;
+    private static final String[] DIR_NAME = {"", "上", "下", "左", "右"};
+    private static final long FG_SHIZUKU_CACHE_MS = 500;
+    private static final long FG_STALE_MS = 5000;
+    private static final long[] FG_RETRY_DELAYS = {FG_SHIZUKU_CACHE_MS, 1000, 2000, 4000, FG_STALE_MS};
+    private static final Pattern SHIZUKU_PKG_ACT = Pattern.compile("\\b([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final LinkedHashMap<Integer, MapItem> down = new LinkedHashMap<>();
+    private final LinkedHashMap<Integer, MapItem> comboHeld = new LinkedHashMap<>();
+    private final LinkedHashMap<Integer, Integer> comboTrigger = new LinkedHashMap<>();
+    private final LinkedHashMap<Integer, Integer> seqStep = new LinkedHashMap<>();
+    private final LinkedHashMap<Integer, Long> seqAt = new LinkedHashMap<>();
     private boolean mouseHeld = false;
-    private int mouseX, mouseY;
-    private static final int JOY_ID = -1;
-    /** 鼠标转视角专用的触点：和摇杆分开，才能一边走一边转视角。 */
-    private static final int MOUSE_ID = -2;
-
-    /** 本轮摇杆的圆心，松开时滑回这里。 */
-    private int joyCx = Integer.MIN_VALUE, joyCy = Integer.MIN_VALUE;
-    /** 方向短暂为零（滚键）时先挂起松开，等一小会儿再执行。 */
-    /** 模式切换后的重新按下：方向键已经松开就不按。 */
-    private final Runnable modeReapply = new Runnable() {
-        @Override public void run() {
-            if (!anyDirKeyDown()) return;
-            applyDirs();
+    private int joyCx = Integer.MIN_VALUE;
+    private int joyCy = Integer.MIN_VALUE;
+    private final Runnable modeReapply = new Runnable() { // from class: com.keyflow.MapService.1
+        @Override // java.lang.Runnable
+        public void run() {
+            if (MapService.this.anyDirKeyDown()) {
+                MapService.this.applyDirs();
+            }
         }
     };
-    private int joyMode = -1;   // 0=摇杆 1=视野：切换时先松开触点，避免瞬移
+    private int joyMode = JOY_ID;
     private boolean zeroPending = false;
     private String lastDirSig = "";
-    /** 方向键“物理按下”状态与代号，和手势代际解耦。 */
     private final boolean[] dirPhys = new boolean[5];
-    /** 每个方向按下时记下的真实键码，抬起时用它打日志/登记，0 表示没按。 */
     private final int[] pressedKeys = new int[5];
     private int dirGen = 0;
     private long joyStuckAt = 0;
-    private static final String[] DIR_NAME = {"", "上", "下", "左", "右"};
-
-    private final Runnable zeroRelease = new Runnable() {
-        @Override public void run() {
-            if (inj == null || !joyDown) { zeroPending = false; return; }
-            MapItem[] arr = dirItems;
-            int zdx = (arr[4] != null ? 1 : 0) - (arr[3] != null ? 1 : 0);
-            int zdy = (arr[2] != null ? 1 : 0) - (arr[1] != null ? 1 : 0);
-            boolean yield = Cfg.antiOn(MapService.this) && activeSrc == 1;   // 防干扰：让给视野滑动
-            if (!yield && (zdx != 0 || zdy != 0)) { zeroPending = false; return; }   // 又按上了
-            zeroPending = false;
-            joyDown = false;
-            int[] zero = wheelCenter();
-            int zx = zero != null ? zero[0] : joyCx;
-            int zy = zero != null ? zero[1] : joyCy;
-            if (zx != Integer.MIN_VALUE) inj.releaseAt(JOY_ID, zx, zy, 30);
-            else inj.release(JOY_ID);
-            inj.clearPivot();
-            lastJoyX = Integer.MIN_VALUE;
+    private final Runnable zeroRelease = new Runnable() { // from class: com.keyflow.MapService.2
+        @Override // java.lang.Runnable
+        public void run() {
+            if (MapService.this.inj == null || !MapService.this.joyDown) {
+                MapService.this.zeroPending = false;
+                return;
+            }
+            MapItem[] mapItemArr = MapService.this.dirItems;
+            int i = (mapItemArr[4] != null ? 1 : 0) - (mapItemArr[3] != null ? 1 : 0);
+            int i2 = (mapItemArr[2] != null ? 1 : 0) - (mapItemArr[1] != null ? 1 : 0);
+            if ((Cfg.antiOn(MapService.this) && MapService.this.activeSrc == 1) || (i == 0 && i2 == 0)) {
+                MapService.this.zeroPending = false;
+                MapService.this.joyDown = false;
+                int[] wheelCenter = MapService.this.wheelCenter();
+                int i3 = wheelCenter != null ? wheelCenter[0] : MapService.this.joyCx;
+                int i4 = wheelCenter != null ? wheelCenter[1] : MapService.this.joyCy;
+                if (i3 != Integer.MIN_VALUE) {
+                    MapService.this.inj.releaseAt(MapService.JOY_ID, i3, i4, 30);
+                } else {
+                    MapService.this.inj.release(MapService.JOY_ID);
+                }
+                MapService.this.inj.clearPivot();
+                MapService.this.lastJoyX = Integer.MIN_VALUE;
+                return;
+            }
+            MapService.this.zeroPending = false;
         }
     };
-    private static final int JOY_TOUCH_ID = -3;   // 触摸摇杆触点，必须和 MOUSE_ID(-2) 分开
     public volatile boolean joyTouching = false;
     private final MapItem[] dirItems = new MapItem[5];
     private final MapItem[] vDirItems = new MapItem[5];
@@ -139,458 +140,77 @@ public class MapService extends AccessibilityService {
     private String curFg = "";
     private final LinkedHashMap<Integer, Runnable> repeaters = new LinkedHashMap<>();
     private final LinkedHashMap<Integer, Long> keyDown = new LinkedHashMap<>();
-    /** 长按触发的待触发任务：keyCode -> 任务。 */
     private final LinkedHashMap<Integer, Runnable> trigs = new LinkedHashMap<>();
-    private TouchInjector inj;
     private boolean injShizuku = false;
-    private volatile List<MapItem> items = new ArrayList<>();
+    private volatile List<MapItem> items = new ArrayList();
     private long lastKeyAt = 0;
     private volatile String lastPkg = "";
     private long lastToastAt = 0;
     private boolean registered = false;
-
-    private final BroadcastReceiver powerReceiver = new BroadcastReceiver() {
-        @Override public void onReceive(Context context, Intent intent) {
-            String a = intent == null ? null : intent.getAction();
-            if (Intent.ACTION_SCREEN_OFF.equals(a)) {
+    private final BroadcastReceiver powerReceiver = new BroadcastReceiver() { // from class: com.keyflow.MapService.3
+        @Override // android.content.BroadcastReceiver
+        public void onReceive(Context context, Intent intent) {
+            String action = intent == null ? null : intent.getAction();
+            if ("android.intent.action.SCREEN_OFF".equals(action)) {
                 Diag.add("屏幕关闭，松开全部");
-                resetFgRetry();
-                applyForegroundUnknown("screen-off", 0);
-                releaseAll();
-            } else if (Intent.ACTION_SCREEN_ON.equals(a) || Intent.ACTION_USER_PRESENT.equals(a)) {
-                startForegroundTracking();
+                MapService.this.resetFgRetry();
+                MapService.this.applyForegroundUnknown("screen-off", 0L);
+                MapService.this.releaseAll();
+                return;
+            }
+            if ("android.intent.action.SCREEN_ON".equals(action) || "android.intent.action.USER_PRESENT".equals(action)) {
+                MapService.this.startForegroundTracking();
             }
         }
     };
-
     private int lastGhostId = Integer.MIN_VALUE;
     private long lastGhostAt = 0;
     private long lastGhostLogAt = 0;
-
-    /** 守卫：屏幕上还按着、但按键早就抬起的触点，每 250ms 补一次松开。 */
-    /** 旧代手势被取消时调用：方向真值和 pressedKeys 对账，该松的立刻登记。 */
-    public void onGestureCancelled() {
-        boolean released = false;
-        for (int d = 1; d <= 4; d++) {
-            int k = pressedKeys[d];
-            if (!dirPhys[d]) continue;
-            if (k != 0 && keyDown.containsKey(k)) continue;   // 真的还按着
-            dirPhys[d] = false;
-            pressedKeys[d] = 0;
-            dirGen++;
-            Diag.add("释放 " + DIR_NAME[d] + "(键" + k + ") refcount 1→0 gen=" + dirGen);
-            released = true;
-        }
-        if (released && joyDown && !anyDirKeyPressed() && !anyDirKeyDown()) {
-            joyDown = false;
-            zeroPending = false;
-            h.removeCallbacks(zeroRelease);
-            Diag.add("取消后方向已空，补松摇杆 gen=" + dirGen);
-            if (inj != null) { inj.release(JOY_ID); inj.forceRelease(JOY_ID); }
-            inj.clearPivot();
-            lastJoyX = Integer.MIN_VALUE;
-        }
-    }
-
-    /** 看门狗：方向键全抬起，但摇杆还记着按下超过 200ms → 强制回中松开。 */
-    /** 是否还有方向键物理按着（左右/上下同时按也算按着，绝不能被看门狗误杀）。 */
-    private boolean anyDirKeyPressed() {
-        for (int d = 1; d <= 4; d++) if (pressedKeys[d] != 0) return true;
-        return false;
-    }
-
-    private void checkJoyStuck() {
-        if (!joyDown || anyDirKeyPressed() || anyDirKeyDown()) { joyStuckAt = 0; return; }
-        long now = SystemClock.uptimeMillis();
-        if (joyStuckAt == 0) { joyStuckAt = now; return; }
-        if (now - joyStuckAt < 200) return;
-        joyStuckAt = 0;
-        zeroPending = false;
-        h.removeCallbacks(zeroRelease);
-        Diag.add("看门狗：方向已全松但摇杆仍按着，强制松 gen=" + dirGen);
-        joyDown = false;
-        int[] c = wheelCenter();
-        int cx = c != null ? c[0] : joyCx;
-        int cy = c != null ? c[1] : joyCy;
-        if (cx != Integer.MIN_VALUE) inj.releaseAt(JOY_ID, cx, cy, 30);
-        else inj.release(JOY_ID);
-        inj.forceRelease(JOY_ID);
-        inj.clearPivot();
-        lastJoyX = Integer.MIN_VALUE;
-    }
-
-    private final Runnable sweeper = new Runnable() {
-        @Override public void run() {
-            checkJoyStuck();
-            if (Cfg.timeoutOn(MapService.this)) timeoutScan();
-            if (Cfg.scanOn(MapService.this)) reconcile();
-            h.postDelayed(this, Cfg.scanMs(MapService.this));
+    private final Runnable sweeper = new Runnable() { // from class: com.keyflow.MapService.4
+        @Override // java.lang.Runnable
+        public void run() {
+            MapService.this.checkJoyStuck();
+            if (Cfg.timeoutOn(MapService.this)) {
+                MapService.this.timeoutScan();
+            }
+            if (Cfg.scanOn(MapService.this)) {
+                MapService.this.reconcile();
+            }
+            MapService.this.h.postDelayed(this, Cfg.scanMs(MapService.this));
         }
     };
-
-    /** 策略二：按下超过设定时间还没收到抬手，兜底释放。 */
-    private void timeoutScan() {
-        long now = SystemClock.uptimeMillis();
-        long limit = Cfg.timeoutMs(this);
-        List<Integer> dead = new ArrayList<>();
-        for (Map.Entry<Integer, Long> e : keyDown.entrySet()) {
-            Long t = e.getValue();
-            if (t != null && now - t > limit) dead.add(e.getKey());
-        }
-        for (int code : dead) {
-            MapItem it = down.remove(code);
-            keyDown.remove(code);
-            comboUp(code);
-            Diag.add("兜底释放 " + Keys.name(code) + "（" + (limit / 1000) + " 秒没等到抬手）");
-            if (it == null) continue;
-            if (it.dir > 0) {
-                for (int i = 1; i < dirItems.length; i++) if (dirItems[i] == it) dirItems[i] = null;
-                applyDirs();
-            } else if (it.mode == MapItem.MODE_HOLD && inj != null) {
-                inj.release(it.id);
-            }
-        }
-    }
-
-    private void reconcile() {
-        TouchInjector in = inj;
-        if (in == null) return;
-        boolean anyDir = false;
-        for (MapItem m : down.values()) {
-            if (m.dir > 0) { anyDir = true; break; }
-        }
-        if (!anyDir && joyDown && !zeroPending && !anyDirKeyDown()) {
-            in.release(JOY_ID);
-            joyDown = false;
-            lastJoyX = Integer.MIN_VALUE;
-            Diag.add("守卫：方向键都已抬起，收回摇杆");
-        }
-        // 组合键：物理键已经松开却还记着按着 → 先松开
-        List<Integer> comboDead = new ArrayList<>();
-        for (Map.Entry<Integer, MapItem> e : comboHeld.entrySet()) {
-            MapItem it = e.getValue();
-            boolean dead;
-            if (it.combo == 0) {
-                dead = !allDown(it.comboKeys);
-            } else {
-                Integer t = comboTrigger.get(it.id);
-                dead = t == null || !keyDown.containsKey(t);
-            }
-            if (dead) comboDead.add(e.getKey());
-        }
-        for (int id : comboDead) {
-            MapItem it = comboHeld.remove(id);
-            comboTrigger.remove(id);
-            stopRepeat(id);
-            if (it != null && it.mode == MapItem.MODE_HOLD) in.release(id);
-            Diag.add("守卫：组合键已松开，补松 " + (it == null ? id : it.title()));
-        }
-        List<Integer> ids = in.heldIds();
-        // 按着但触点没了 → 补按。方向键共用摇杆触点，不在这里处理。
-        for (MapItem m : down.values()) {
-            if (m.mode != MapItem.MODE_HOLD || m.dir > 0 || !m.positioned()) continue;
-            if (ids.contains(m.id)) continue;
-            in.hold(m.id, px(m), py(m));
-            Diag.add("守卫：补按 " + m.title());
-        }
-        for (MapItem m : comboHeld.values()) {
-            if (m.mode != MapItem.MODE_HOLD || !m.positioned()) continue;
-            if (ids.contains(m.id)) continue;
-            in.hold(m.id, px(m), py(m));
-            Diag.add("守卫：补按组合 " + m.title());
-        }
-        if (ids.isEmpty()) return;
-        for (int id : ids) {
-            if (id == JOY_ID) {
-                // 鼠标滑动转视角时这根手指是故意按着的，别被守卫收回
-                if (!joyDown && !mouseHeld && !zeroPending) {
-                    Diag.add("守卫：补松残留摇杆 · 期望=" + in.heldDump()
-                            + " joyDown=" + joyDown + " 鼠标=" + mouseHeld);
-                    in.release(id);
-                }
-                continue;
-            }
-            if (id == MOUSE_ID) {
-                if (!mouseHeld) in.release(id);   // 鼠标视角手指，只有不转视角时才收
-                continue;
-            }
-            if (id == JOY_TOUCH_ID) {
-                if (!joyTouching) in.release(id);
-                continue;
-            }
-            if (id < -2) continue;   // 诊断用的临时手指
-            boolean alive = false;
-            for (MapItem m : down.values()) {
-                if (m.id == id && m.mode == MapItem.MODE_HOLD && m.dir == 0) { alive = true; break; }
-            }
-            if (!alive) {
-                for (MapItem m : comboHeld.values()) {
-                    if (m.id == id && m.mode == MapItem.MODE_HOLD) { alive = true; break; }
-                }
-            }
-            if (alive) continue;
-            long now = SystemClock.uptimeMillis();
-            boolean stubborn = id == lastGhostId && now - lastGhostAt < 500;
-            if (stubborn) in.forceRelease(id);
-            else in.release(id);
-            if (id != lastGhostId || now - lastGhostLogAt > 3000) {
-                Diag.add("守卫：" + (stubborn ? "强制重建松手 " : "补松残留按键 ") + id);
-                lastGhostLogAt = now;
-            }
-            lastGhostId = id;
-            lastGhostAt = now;
-        }
-    }
-
-    private final Runnable watchdog = new Runnable() {
-        @Override public void run() {
-            if (!down.isEmpty()) {
-                long limit = Cfg.watchdogSec(MapService.this) * 1000L;
-                if (SystemClock.uptimeMillis() - lastKeyAt > limit) {
+    private final Runnable watchdog = new Runnable() { // from class: com.keyflow.MapService.5
+        @Override // java.lang.Runnable
+        public void run() {
+            if (!MapService.this.down.isEmpty()) {
+                if (SystemClock.uptimeMillis() - MapService.this.lastKeyAt > Cfg.watchdogSec(MapService.this) * 1000) {
                     Diag.add("看门狗：" + Cfg.watchdogSec(MapService.this) + " 秒无按键，自动全部松开");
                     Diag.lastError = "丢键看门狗触发";
-                    releaseAll();
+                    MapService.this.releaseAll();
                 }
             }
-            try { dropOrphanCapture(); } catch (Throwable ignored) {}
-            h.postDelayed(this, 5000);
+            try {
+                MapService.this.dropOrphanCapture();
+            } catch (Throwable th) {
+            }
+            MapService.this.h.postDelayed(this, MapService.FG_STALE_MS);
         }
     };
-
-    /** 版本变了就重置注入状态，避免沿用旧版本的触点（不依赖系统重启服务）。 */
-    private void checkUpgrade() {
-        try {
-            int cur = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
-            int old = Cfg.sp(this).getInt("last_version_code", 0);
-            if (old != cur) {
-                Cfg.setInt(this, "last_version_code", cur);
-                if (inj != null) inj.hardReset();
-                flushQueued = false;
-                mouseFlushPending = false;
-                mouseHeld = false;
-                idleRetry = 0;
-                h.removeCallbacks(mouseFlush);
-                h.removeCallbacks(mouseIdle);
-                Diag.add("版本变化 " + old + "->" + cur + "，已重置注入状态");
-            }
-        } catch (Throwable t) {
-            Diag.add("版本检查失败 " + t);
-        }
-    }
-
-    @Override protected void onServiceConnected() {
-        super.onServiceConnected();
-        I = this;
-        resetForegroundForReconnect();
-        Diag.service = "已连接";
-        Diag.add("触点分配 PIVOT_ID=-1 JOY_ID=-1 MOUSE_ID=-2 JOY_TOUCH_ID=-3 已生效");
-        Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this)
-                + " 重建=" + Cfg.rebuildMs(this) + "ms");
-        capture = null;          // 上次进程残留的捕获态一并清掉
-        liveCapture = null;
-        inj = null;
-        syncInjectorMode();
-        checkUpgrade();   // 必须在 inj 创建之后
-        reload();
-        try {
-            IntentFilter fi = new IntentFilter(Intent.ACTION_SCREEN_OFF);
-            fi.addAction(Intent.ACTION_SCREEN_ON);
-            fi.addAction(Intent.ACTION_USER_PRESENT);
-            registerReceiver(powerReceiver, fi);
-            registered = true;
-        } catch (Throwable ignored) {}
-        h.removeCallbacks(watchdog);
-        h.postDelayed(watchdog, 5000);
-        h.removeCallbacks(sweeper);
-        h.postDelayed(sweeper, 800);
-        try { Notif.ensureChannels(this); } catch (Throwable t) { Diag.add("通知渠道初始化失败 " + t); }
-        try { startForegroundTracking(); } catch (Throwable t) { Diag.add("前台识别启动失败 " + t); }
-    }
-
-    // ---------------- 方案热键 ----------------
-
-    private Runnable hkHoldRun;
-    private int hkHoldCode = -1;
+    private int hkHoldCode = JOY_ID;
     private String hkSeqId = "";
     private int hkSeqAt = 0;
     private long hkSeqAtMs = 0;
-
-    /** 按下的键是不是某个方案的热键；命中就切方案，并吃掉这个键。 */
-    private boolean hotkeyDown(int code, String fg, long now) {
-        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return false;
-        java.util.Map<String, Hotkeys.Hk> all = Hotkeys.all(this, fg);
-        if (all.isEmpty()) return false;
-        for (java.util.Map.Entry<String, Hotkeys.Hk> e : all.entrySet()) {
-            final String layout = e.getKey();
-            final Hotkeys.Hk hk = e.getValue();
-            if (!hk.valid()) continue;
-            boolean hit = false;
-            if (hk.keys.length == 1) {
-                hit = hk.keys[0] == code;
-            } else if (hk.combo == Hotkeys.COMBO_SIM) {
-                // 同时按：这个键属于组合，且其余键此刻都按着
-                if (MapItem.has(hk.keys, code)) {
-                    hit = true;
-                    for (int k : hk.keys) {
-                        if (k != code && !keyDown.containsKey(k)) { hit = false; break; }
-                    }
-                }
-            } else {
-                // 顺序按：按录制顺序逐个命中，超时重来
-                String id = fg + "|" + layout;
-                if (!id.equals(hkSeqId) || now - hkSeqAtMs > 1200) hkSeqAt = 0;
-                hkSeqId = id;
-                hkSeqAtMs = now;
-                if (code == hk.keys[hkSeqAt]) {
-                    hkSeqAt++;
-                    hit = hkSeqAt >= hk.keys.length;
-                    if (hit) hkSeqAt = 0;
-                } else {
-                    hkSeqAt = code == hk.keys[0] ? 1 : 0;
-                }
-            }
-            if (!hit) continue;
-            if (hk.trig == Hotkeys.TRIG_HOLD) {
-                cancelHotkeyHold(code);
-                hkHoldCode = code;
-                hkHoldRun = new Runnable() {
-                    @Override public void run() {
-                        hkHoldRun = null;
-                        switchToLayout(layout);
-                    }
-                };
-                h.postDelayed(hkHoldRun, Math.max(150, hk.holdMs));
-            } else {
-                switchToLayout(layout);
-            }
-            return true;
-        }
-        return false;
-    }
-
-    private void cancelHotkeyHold(int code) {
-        if (hkHoldRun != null && hkHoldCode == code) {
-            h.removeCallbacks(hkHoldRun);
-            hkHoldRun = null;
-            hkHoldCode = -1;
-        }
-    }
-
-    private void switchToLayout(String layout) {
-        String fg = lastPkg;
-        if (fg == null || fg.length() == 0) return;
-        if (layout.equals(Cfg.activeLayout(this, fg))) {
-            Notif.toast(this, "当前就是「" + layout + "」");
-            return;
-        }
-        Cfg.switchLayout(this, fg, layout);
-        Notif.toast(this, "已切到「" + layout + "」");
-        Diag.add("方案热键 → " + layout);
-    }
-
-    /** 借注入器把点击/滑动转给游戏。 */
-    public TouchInjector injector() { return inj; }
-
-    public void reload() {
-        syncInjectorMode();
-        items = Cfg.items(this);
-        if (OverlayService.I != null) OverlayService.I.refreshAll();
-        Diag.add("已载入 " + items.size() + " 个键位");
-    }
-
-    /** 授权成功 / Shizuku 服务回来时调用：解除禁用并立刻切回 Shizuku 注入（手感最好）。 */
-    public static void refreshInjectorBackend() {
-        MapService s = I;
-        if (s == null) return;
-        try { s.syncInjectorMode(); } catch (Throwable t) { Diag.add("切换注入后端失败 " + t); }
-    }
-
-    /** 无障碍 ↔ Shizuku 输入注入切换；旧后端的触点先全部抬起。 */
-    public void onActivationChanged() {
-        syncInjectorMode();
-        requestForegroundRefresh("activation", 0);
-    }
-
-    /** 只有「选了 Shizuku 激活 + 已授权 + 服务在线」才用 Shizuku 后端，否则一律走无障碍注入。 */
-    private void syncInjectorMode() {
-        boolean want = Cfg.injectMode(this) != 1 && Cfg.actShizuku(this);
-        if (inj != null && want == injShizuku) return;
-        if (inj != null) {
-            try { inj.releaseAll(); } catch (Throwable ignored) {}
-            try { inj.shutdown(); } catch (Throwable ignored) {}
-        }
-        injShizuku = want;
-        inj = want ? new ShizukuTouchInjector(this) : new Injector(this);
-        Diag.add("输入注入后端: " + (want ? "Shizuku IInputManager" : "无障碍 dispatchGesture"));
-    }
-
-    /** 诊断/设置里显示当前真正在用的注入后端。 */
-    public static String backendName() {
-        MapService s = I;
-        if (s == null) return "无障碍服务未连接";
-        return s.injShizuku ? "Shizuku 原生注入" : "无障碍注入";
-    }
-
-    @Override public void onDestroy() {
-        Diag.service = "未连接";
-        Diag.add("无障碍服务断开");
-        capture = null;          // 服务死了绝不能再挂着「捕获键」，否则整机按键都被吞
-        liveCapture = null;
-        stopForegroundTracking();
-        releaseAll();
-        if (inj != null) inj.shutdown();
-        h.removeCallbacks(watchdog);
-        h.removeCallbacks(sweeper);
-        if (registered) {
-            try { unregisterReceiver(powerReceiver); } catch (Throwable ignored) {}
-            registered = false;
-        }
-        I = null;
-        // 无障碍被系统（或用户）关掉：发一条系统通知，应用在后台/被杀时也能提醒到
-        try {
-            if (Cfg.sp(this).getBoolean("svc_warn", true)) {
-                Cfg.setBool(this, "svc_last_ok", false);   // 让主界面那侧的检测不再重复提醒
-                Notif.svcLost(getApplicationContext());
-            }
-        } catch (Throwable ignored) {}
-        super.onDestroy();
-    }
-
-    @Override public void onInterrupt() {
-        releaseAll();
-    }
-
-    // ============ 前台识别：后台异步刷新，按键路径只读缓存 ============
-    // 查询无障碍节点可能阻塞到目标应用响应（目标忙/冻结时可达数秒），
-    // 所以只在 kf-foreground 线程做，onKeyEvent 里绝不调用 getWindows/getRoot。
-    private static final long FG_DEBOUNCE_MS = 150L;
-    private static final long FG_STALE_MS = 5000L;
-    private static final long FG_USAGE_LOOKBACK_MS = 5L * 60L * 1000L;
-    private static final long FG_USAGE_MAX_AGE_MS = 60L * 1000L;
-    /** Android 14 常把 launcher 上报成最新 ACTIVITY_RESUMED：launcher 事件只认 3 秒内。 */
-    private static final long FG_USAGE_HOME_MAX_AGE_MS = 3L * 1000L;
-    private static final long FG_UNKNOWN_LOG_MS = 8000L;
-    /** dumpsys window 较贵：事件驱动时缓存 0.5 秒，避免高频轮询。 */
-    private static final long FG_SHIZUKU_CACHE_MS = 500L;
-    /** 连续拿不到前台超过这个时长才转 UNKNOWN，短于它就是普通切换抖动、保留旧值。 */
-    private static final long FG_UNKNOWN_AFTER_MS = 1500L;
-    private static final long[] FG_RETRY_DELAYS = {500L, 1000L, 2000L, 4000L, 5000L};
-    private static final int FG_KNOWN_WINDOWS_MAX = 64;
-    /** 只用于映射判定的哨兵：让 UNKNOWN 时仍能匹配「全部应用」的默认键位。 */
-    private static final String FG_UNKNOWN_MAP = "\u0000unknown";
-
     private volatile String fgEventPkg = "";
     private volatile String fgEventClass = "";
     private volatile long fgEventAt = 0;
-    private volatile int fgEventKind = 0;   // 0 无、1 应用、2 桌面、3 键流 Activity
-    private volatile int fgEventWinId = -1;
-    /** 窗口 ID -> 包名（LRU）。窗口 ID 在系统运行期间不会复用；根节点暂时拿不到时靠它。 */
-    private final LinkedHashMap<Integer, String> fgKnownWindows =
-            new LinkedHashMap<Integer, String>(16, 0.75f, true) {
-                @Override protected boolean removeEldestEntry(Map.Entry<Integer, String> eldest) {
-                    return size() > FG_KNOWN_WINDOWS_MAX;
-                }
-            };
+    private volatile int fgEventKind = 0;
+    private volatile int fgEventWinId = JOY_ID;
+    private final LinkedHashMap<Integer, String> fgKnownWindows = new LinkedHashMap<Integer, String>(16, 0.75f, true) { // from class: com.keyflow.MapService.7
+        @Override // java.util.LinkedHashMap
+        protected boolean removeEldestEntry(Map.Entry<Integer, String> entry) {
+            return size() > MapService.FG_KNOWN_WINDOWS_MAX;
+        }
+    };
     private volatile long fgProbeAt = 0;
     private volatile long fgScheduledAt = 0;
     private volatile long fgProbeMs = 0;
@@ -607,374 +227,1155 @@ public class MapService extends AccessibilityService {
     private volatile String shizukuDumpsysPkg = "";
     private long fgUnknownLogAt = 0;
     private int fgRetryAttempt = 0;
-
-    private HandlerThread fgThread;
-    private Handler fgHandler;
     private volatile boolean destroyed = false;
     private volatile boolean fgRunning = false;
-    private volatile UserManager fgUserManager;
-
-    private Object shFgAm;
-    private Method shFgGetTasks;
     private long shFgErrAt = 0;
     private boolean loggedShFgErr = false;
-
-    private final Runnable fgRefresh = new Runnable() {
-        @Override public void run() {
+    private final Runnable fgRefresh = new Runnable() { // from class: com.keyflow.MapService.8
+        @Override // java.lang.Runnable
+        public void run() {
             synchronized (MapService.this) {
-                fgRefreshPending = false;
-                if (fgRunning) { fgPending = true; return; }
-                fgRunning = true;
-                fgPending = false;
-            }
-            try {
-                probeForeground();
-            } catch (Throwable t) {
-                Diag.add("[ForegroundResolve] 刷新异常 " + t);
-            } finally {
-                boolean again;
-                synchronized (MapService.this) {
-                    fgRunning = false;
-                    again = fgPending && !destroyed;
-                    fgPending = false;
+                MapService.this.fgRefreshPending = false;
+                boolean z = true;
+                if (MapService.this.fgRunning) {
+                    MapService.this.fgPending = true;
+                    return;
                 }
-                // 查询期间来了新的事件：本轮结果照常应用，随后再按最新窗口状态核对一次。
-                if (again) requestForegroundRefresh("pending", 0);
+                MapService.this.fgRunning = true;
+                MapService.this.fgPending = false;
+                try {
+                    MapService.this.probeForeground();
+                    synchronized (MapService.this) {
+                        MapService.this.fgRunning = false;
+                        if (!MapService.this.fgPending || MapService.this.destroyed) {
+                            z = false;
+                        }
+                        MapService.this.fgPending = false;
+                    }
+                    if (!z) {
+                        return;
+                    }
+                } catch (Throwable th) {
+                    try {
+                        Diag.add("[ForegroundResolve] 刷新异常 " + th);
+                        synchronized (MapService.this) {
+                            MapService.this.fgRunning = false;
+                            if (!MapService.this.fgPending || MapService.this.destroyed) {
+                                z = false;
+                            }
+                            MapService.this.fgPending = false;
+                            if (!z) {
+                                return;
+                            }
+                        }
+                    } catch (Throwable th2) {
+                        synchronized (MapService.this) {
+                            MapService.this.fgRunning = false;
+                            if (!MapService.this.fgPending || MapService.this.destroyed) {
+                                z = false;
+                            }
+                            MapService.this.fgPending = false;
+                            if (z) {
+                                MapService.this.requestForegroundRefresh("pending", 0L);
+                            }
+                            throw th2;
+                        }
+                    }
+                }
+                MapService.this.requestForegroundRefresh("pending", 0L);
             }
         }
     };
-
-    private final Runnable fgRetryTask = new Runnable() {
-        @Override public void run() {
-            if (destroyed) return;
-            requestForegroundRefresh("retry", 0);
-        }
-    };
-
-    private Handler ensureFgHandler() {
-        if (fgHandler != null) return fgHandler;
-        synchronized (this) {
-            if (fgHandler == null && !destroyed) {
-                fgThread = new HandlerThread("kf-foreground");
-                fgThread.start();
-                fgHandler = new Handler(fgThread.getLooper());
-            }
-            return fgHandler;
-        }
-    }
-
-    /** 请求一次后台前台核对；delay > 0 用于窗口事件防抖。多次请求合并，不取消进行中的查询。 */
-    private void requestForegroundRefresh(String why, long delay) {
-        Handler fh = ensureFgHandler();
-        if (fh == null) return;
-        boolean post = false;
-        synchronized (this) {
-            fgScheduledAt = SystemClock.uptimeMillis();
-            if (fgRunning) {
-                fgPending = true;
+    private final Runnable fgRetryTask = new Runnable() { // from class: com.keyflow.MapService.9
+        @Override // java.lang.Runnable
+        public void run() {
+            if (MapService.this.destroyed) {
                 return;
             }
-            if (!fgRefreshPending) {
-                fgRefreshPending = true;
-                post = true;
-            } else if (delay <= 0L) {
-                // 已经排队的防抖刷新，遇到立即刷新就提前执行
-                fh.removeCallbacks(fgRefresh);
-                post = true;
+            MapService.this.requestForegroundRefresh("retry", 0L);
+        }
+    };
+    private String fgLoggedPkg = "";
+    private volatile String homePkg = null;
+    private volatile long homeResolvedAt = 0;
+    private double viewUx = 0.0d;
+    private double viewUy = 0.0d;
+    private int viewCx = 0;
+    private int viewCy = 0;
+    private boolean viewDown = false;
+    private int lastViewX = Integer.MIN_VALUE;
+    private int lastViewY = Integer.MIN_VALUE;
+    private final Runnable viewTick = new Runnable() { // from class: com.keyflow.MapService.12
+        @Override // java.lang.Runnable
+        public void run() {
+            if (MapService.this.inj == null) {
+                return;
+            }
+            MapItem viewItem = MapService.this.viewItem();
+            int[] dir = (viewItem == null || viewItem.vinput == 1) ? null : MapService.this.viewKeysDir(viewItem);
+            if (dir == null || (Cfg.antiOn(MapService.this) && MapService.this.activeSrc != 1)) {
+                MapService.this.stopView();
+                return;
+            }
+            int[] viewCenter = MapService.this.viewCenter(viewItem);
+            MapService.this.viewCx = viewCenter[0];
+            MapService.this.viewCy = viewCenter[1];
+            double hypot = Math.hypot(dir[0], dir[1]);
+            MapService.this.viewUx = dir[0] / hypot;
+            MapService.this.viewUy = dir[1] / hypot;
+            if (MapService.this.viewDown && !MapService.this.inj.heldIds().contains(Integer.valueOf(MapService.VIEW_ID))) {
+                MapService.this.viewDown = false;
+            }
+            int viewStepPx = MapService.this.viewStepPx(viewItem);
+            if (!MapService.this.viewDown) {
+                double d = viewStepPx;
+                int round = MapService.this.viewCx + ((int) Math.round(MapService.this.viewUx * d));
+                int round2 = MapService.this.viewCy + ((int) Math.round(MapService.this.viewUy * d));
+                if (MapService.this.inj.holdPath(MapService.VIEW_ID, MapService.this.viewCx, MapService.this.viewCy, round, round2, 18)) {
+                    MapService.this.viewDown = true;
+                    MapService.this.lastViewX = round;
+                    MapService.this.lastViewY = round2;
+                }
+            } else {
+                double d2 = viewStepPx;
+                MapService.this.viewAdvance(MapService.this.lastViewX + ((int) Math.round(MapService.this.viewUx * d2)), MapService.this.lastViewY + ((int) Math.round(MapService.this.viewUy * d2)));
+            }
+            MapService.this.h.removeCallbacks(this);
+            MapService.this.h.postDelayed(this, 20L);
+        }
+    };
+    private float accX = 0.0f;
+    private float accY = 0.0f;
+    private boolean flushQueued = false;
+    private boolean mouseFlushPending = false;
+    private int idleRetry = 0;
+    private long lastMouseEventAt = 0;
+    private long lastWrapLog = 0;
+    private final Runnable mouseIdle = new Runnable() { // from class: com.keyflow.MapService.13
+        @Override // java.lang.Runnable
+        public void run() {
+            if (MapService.this.mouseHeld) {
+                long uptimeMillis = SystemClock.uptimeMillis();
+                if (MapService.this.mouseFlushPending) {
+                    return;
+                }
+                long j = uptimeMillis - MapService.this.lastMouseEventAt;
+                if (j >= 250) {
+                    MapService.this.accX = 0.0f;
+                    MapService.this.accY = 0.0f;
+                    Diag.add("视角静止 " + (uptimeMillis - MapService.this.lastMouseEventAt) + "ms，松开 -2");
+                    if (MapService.this.inj != null) {
+                        MapService.this.inj.release(MapService.MOUSE_ID);
+                        if (MapService.this.inj.heldIds().contains(Integer.valueOf(MapService.MOUSE_ID))) {
+                            if (MapService.this.idleRetry < 2) {
+                                MapService.access$5408(MapService.this);
+                                Diag.add("松开 -2 未生效，250ms 后重试 " + MapService.this.idleRetry);
+                                MapService.this.h.postDelayed(this, 250L);
+                                return;
+                            }
+                            Diag.add("松开 -2 连续失败，放弃（下次移动会重新按下）");
+                        }
+                    }
+                    MapService.this.mouseHeld = false;
+                    MapService.this.idleRetry = 0;
+                    return;
+                }
+                MapService.this.h.postDelayed(this, (250 - j) + 5);
             }
         }
-        if (post) {
-            if (delay <= 0L) fh.post(fgRefresh);
-            else fh.postDelayed(fgRefresh, delay);
+    };
+    private final Runnable mouseFlush = new Runnable() { // from class: com.keyflow.MapService.14
+        @Override // java.lang.Runnable
+        public void run() {
+            int i;
+            int i2;
+            MapService.this.flushQueued = false;
+            MapService.this.mouseFlushPending = false;
+            if (MapService.this.inj == null) {
+                return;
+            }
+            MapItem mouseView = MapService.this.mouseView();
+            if (mouseView == null) {
+                MapService.this.accX = 0.0f;
+                MapService.this.accY = 0.0f;
+                if (MapService.this.mouseHeld) {
+                    MapService.this.mouseHeld = false;
+                    MapService.this.inj.release(MapService.MOUSE_ID);
+                    return;
+                }
+                return;
+            }
+            int mouseCx = Cfg.mouseCx(MapService.this);
+            int mouseCy = Cfg.mouseCy(MapService.this);
+            if (mouseCx < 0) {
+                mouseCx = mouseView.positioned() ? mouseView.x + Cfg.offsetX(MapService.this) + mouseView.ox : MapService.this.getResources().getDisplayMetrics().widthPixels / 2;
+            }
+            if (mouseCy < 0) {
+                mouseCy = mouseView.positioned() ? mouseView.y + Cfg.offsetY(MapService.this) + mouseView.oy : MapService.this.getResources().getDisplayMetrics().heightPixels / 2;
+            }
+            float max = Math.max(0.2f, mouseView.vsens / 100.0f);
+            int max2 = (int) Math.max(-260.0f, Math.min(260.0f, MapService.this.accX * max * 2.2f));
+            int max3 = (int) Math.max(-260.0f, Math.min(260.0f, MapService.this.accY * max * 2.2f));
+            MapService.this.accX = 0.0f;
+            MapService.this.accY = 0.0f;
+            if (max2 == 0 && max3 == 0) {
+                return;
+            }
+            int mouseRangePct = Cfg.mouseRangePct(MapService.this);
+            int min = mouseRangePct <= 0 ? 0 : (Math.min(MapService.this.getResources().getDisplayMetrics().widthPixels, MapService.this.getResources().getDisplayMetrics().heightPixels) * mouseRangePct) / 100;
+            if (MapService.this.mouseHeld) {
+                int i3 = MapService.this.mouseX + max2;
+                int i4 = MapService.this.mouseY + max3;
+                boolean otherFingersHeld = MapService.this.otherFingersHeld();
+                if (min > 0 && !otherFingersHeld) {
+                    float f = i3 - mouseCx;
+                    float f2 = i4 - mouseCy;
+                    float hypot = (float) Math.hypot(f, f2);
+                    float f3 = min;
+                    if (hypot > f3) {
+                        int round = Math.round(mouseCx - (((f / hypot) * f3) * 0.92f));
+                        int round2 = Math.round(mouseCy - (((f2 / hypot) * f3) * 0.92f));
+                        MapService.this.inj.rebase(MapService.MOUSE_ID, round, round2);
+                        MapService.this.mouseX = round;
+                        MapService.this.mouseY = round2;
+                        long uptimeMillis = SystemClock.uptimeMillis();
+                        if (uptimeMillis - MapService.this.lastWrapLog > 200) {
+                            MapService.this.lastWrapLog = uptimeMillis;
+                            Diag.add("视角越界，绕到对面 " + round + "," + round2);
+                            return;
+                        }
+                        return;
+                    }
+                } else if (otherFingersHeld) {
+                    int i5 = MapService.this.getResources().getDisplayMetrics().widthPixels;
+                    int i6 = MapService.this.getResources().getDisplayMetrics().heightPixels;
+                    i3 = Cfg.clamp(i3, MapService.FG_KNOWN_WINDOWS_MAX, Math.max(MapService.FG_KNOWN_WINDOWS_MAX, i5 - MapService.FG_KNOWN_WINDOWS_MAX));
+                    i4 = Cfg.clamp(i4, MapService.FG_KNOWN_WINDOWS_MAX, Math.max(MapService.FG_KNOWN_WINDOWS_MAX, i6 - MapService.FG_KNOWN_WINDOWS_MAX));
+                } else {
+                    if (Math.hypot(i3 - mouseCx, i4 - mouseCy) > Math.max(120, (int) (Math.min(MapService.this.getResources().getDisplayMetrics().widthPixels, MapService.this.getResources().getDisplayMetrics().heightPixels) * 0.45f))) {
+                        MapService.this.inj.release(MapService.MOUSE_ID);
+                        MapService.this.mouseHeld = false;
+                        int i7 = mouseCx + max2;
+                        int i8 = max3 + mouseCy;
+                        if (MapService.this.inj.holdPath(MapService.MOUSE_ID, mouseCx, mouseCy, i7, i8, 18)) {
+                            MapService.this.mouseHeld = true;
+                            MapService.this.mouseX = i7;
+                            MapService.this.mouseY = i8;
+                            return;
+                        }
+                        return;
+                    }
+                }
+                MapService.this.inj.move(MapService.MOUSE_ID, i3, i4, 16);
+                MapService.this.mouseX = i3;
+                MapService.this.mouseY = i4;
+                return;
+            }
+            int i9 = mouseCx + max2;
+            int i10 = mouseCy + max3;
+            if (min > 0) {
+                int[] clampInCircle = MapService.this.clampInCircle(mouseCx, mouseCy, i9, i10, min);
+                int i11 = clampInCircle[0];
+                int i12 = clampInCircle[1];
+                i = i11;
+                i2 = i12;
+            } else {
+                i = i9;
+                i2 = i10;
+            }
+            if (MapService.this.inj.holdPath(MapService.MOUSE_ID, mouseCx, mouseCy, i, i2, 18)) {
+                MapService.this.mouseHeld = true;
+                MapService.this.mouseX = i;
+                MapService.this.mouseY = i2;
+            }
+        }
+    };
+    private int dirSrc = 0;
+    private final Random rnd = new Random();
+
+    public interface KeyCapture {
+        void onCaptured(int i);
+    }
+
+    static /* synthetic */ int access$5408(MapService mapService) {
+        int i = mapService.idleRetry;
+        mapService.idleRetry = i + 1;
+        return i;
+    }
+
+    public static void noteKeyDevice(KeyEvent keyEvent) {
+        int deviceId;
+        String str;
+        if (keyEvent != null && (deviceId = keyEvent.getDeviceId()) > 0) {
+            lastKeyDeviceId = deviceId;
+            try {
+                InputDevice device = InputDevice.getDevice(deviceId);
+                str = device != null ? device.getName() : "";
+            } catch (Throwable th) {
+                str = "";
+            }
+            lastKeyDeviceName = str != null ? str : "";
+            lastKeyDeviceIsMouse = false;
         }
     }
 
-    /** 锁屏/解锁期间不猜测前台；解锁或亮屏后由广播重新开始。 */
+    public static void noteMouseDevice(int i, String str) {
+        if (i <= 0) {
+            i = JOY_ID;
+        }
+        lastKeyDeviceId = i;
+        String trim = str == null ? "" : str.trim();
+        if (trim.length() == 0) {
+            trim = "鼠标";
+        }
+        lastKeyDeviceName = trim;
+        lastKeyDeviceIsMouse = true;
+    }
+
+    public void onGestureCancelled() {
+        boolean z = false;
+        for (int i = 1; i <= 4; i++) {
+            int i2 = this.pressedKeys[i];
+            if (this.dirPhys[i] && (i2 == 0 || !this.keyDown.containsKey(Integer.valueOf(i2)))) {
+                this.dirPhys[i] = false;
+                this.pressedKeys[i] = 0;
+                this.dirGen++;
+                Diag.add("释放 " + DIR_NAME[i] + "(键" + i2 + ") refcount 1→0 gen=" + this.dirGen);
+                z = true;
+            }
+        }
+        if (z && this.joyDown && !anyDirKeyPressed() && !anyDirKeyDown()) {
+            this.joyDown = false;
+            this.zeroPending = false;
+            this.h.removeCallbacks(this.zeroRelease);
+            Diag.add("取消后方向已空，补松摇杆 gen=" + this.dirGen);
+            if (this.inj != null) {
+                this.inj.release(JOY_ID);
+                this.inj.forceRelease(JOY_ID);
+            }
+            this.inj.clearPivot();
+            this.lastJoyX = Integer.MIN_VALUE;
+        }
+    }
+
+    private boolean anyDirKeyPressed() {
+        for (int i = 1; i <= 4; i++) {
+            if (this.pressedKeys[i] != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void checkJoyStuck() {
+        if (!this.joyDown || anyDirKeyPressed() || anyDirKeyDown()) {
+            this.joyStuckAt = 0L;
+            return;
+        }
+        long uptimeMillis = SystemClock.uptimeMillis();
+        if (this.joyStuckAt == 0) {
+            this.joyStuckAt = uptimeMillis;
+            return;
+        }
+        if (uptimeMillis - this.joyStuckAt < 200) {
+            return;
+        }
+        this.joyStuckAt = 0L;
+        this.zeroPending = false;
+        this.h.removeCallbacks(this.zeroRelease);
+        Diag.add("看门狗：方向已全松但摇杆仍按着，强制松 gen=" + this.dirGen);
+        this.joyDown = false;
+        int[] wheelCenter = wheelCenter();
+        int i = wheelCenter != null ? wheelCenter[0] : this.joyCx;
+        int i2 = wheelCenter != null ? wheelCenter[1] : this.joyCy;
+        if (i != Integer.MIN_VALUE) {
+            this.inj.releaseAt(JOY_ID, i, i2, 30);
+        } else {
+            this.inj.release(JOY_ID);
+        }
+        this.inj.forceRelease(JOY_ID);
+        this.inj.clearPivot();
+        this.lastJoyX = Integer.MIN_VALUE;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void timeoutScan() {
+        long uptimeMillis = SystemClock.uptimeMillis();
+        long timeoutMs = Cfg.timeoutMs(this);
+        ArrayList arrayList = new ArrayList();
+        for (Map.Entry<Integer, Long> entry : this.keyDown.entrySet()) {
+            Long value = entry.getValue();
+            if (value != null && uptimeMillis - value.longValue() > timeoutMs) {
+                arrayList.add(entry.getKey());
+            }
+        }
+        Iterator it = arrayList.iterator();
+        while (it.hasNext()) {
+            int intValue = ((Integer) it.next()).intValue();
+            MapItem remove = this.down.remove(Integer.valueOf(intValue));
+            this.keyDown.remove(Integer.valueOf(intValue));
+            comboUp(intValue);
+            Diag.add("兜底释放 " + Keys.name(intValue) + "（" + (timeoutMs / 1000) + " 秒没等到抬手）");
+            if (remove != null) {
+                if (remove.dir > 0) {
+                    for (int i = 1; i < this.dirItems.length; i++) {
+                        if (this.dirItems[i] == remove) {
+                            this.dirItems[i] = null;
+                        }
+                    }
+                    applyDirs();
+                } else if (remove.mode == 1 && this.inj != null) {
+                    this.inj.release(remove.id);
+                }
+            }
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void reconcile() {
+        boolean z;
+        boolean z2;
+        boolean z3;
+        TouchInjector touchInjector = this.inj;
+        if (touchInjector == null) {
+            return;
+        }
+        Iterator<MapItem> it = this.down.values().iterator();
+        while (true) {
+            if (!it.hasNext()) {
+                z = false;
+                break;
+            } else if (it.next().dir > 0) {
+                z = true;
+                break;
+            }
+        }
+        if (!z && this.joyDown && !this.zeroPending && !anyDirKeyDown()) {
+            touchInjector.release(JOY_ID);
+            this.joyDown = false;
+            this.lastJoyX = Integer.MIN_VALUE;
+            Diag.add("守卫：方向键都已抬起，收回摇杆");
+        }
+        ArrayList arrayList = new ArrayList();
+        for (Map.Entry<Integer, MapItem> entry : this.comboHeld.entrySet()) {
+            MapItem value = entry.getValue();
+            if (value.combo == 0) {
+                z3 = !allDown(value.comboKeys);
+            } else {
+                Integer num = this.comboTrigger.get(Integer.valueOf(value.id));
+                z3 = num == null || !this.keyDown.containsKey(num);
+            }
+            if (z3) {
+                arrayList.add(entry.getKey());
+            }
+        }
+        Iterator it2 = arrayList.iterator();
+        while (it2.hasNext()) {
+            int intValue = ((Integer) it2.next()).intValue();
+            MapItem remove = this.comboHeld.remove(Integer.valueOf(intValue));
+            this.comboTrigger.remove(Integer.valueOf(intValue));
+            stopRepeat(intValue);
+            if (remove != null && remove.mode == 1) {
+                touchInjector.release(intValue);
+            }
+            Diag.add("守卫：组合键已松开，补松 " + (remove == null ? Integer.valueOf(intValue) : remove.title()));
+        }
+        List<Integer> heldIds = touchInjector.heldIds();
+        for (MapItem mapItem : this.down.values()) {
+            if (mapItem.mode == 1 && mapItem.dir <= 0 && mapItem.positioned() && !heldIds.contains(Integer.valueOf(mapItem.id))) {
+                touchInjector.hold(mapItem.id, px(mapItem), py(mapItem));
+                Diag.add("守卫：补按 " + mapItem.title());
+            }
+        }
+        for (MapItem mapItem2 : this.comboHeld.values()) {
+            if (mapItem2.mode == 1 && mapItem2.positioned() && !heldIds.contains(Integer.valueOf(mapItem2.id))) {
+                touchInjector.hold(mapItem2.id, px(mapItem2), py(mapItem2));
+                Diag.add("守卫：补按组合 " + mapItem2.title());
+            }
+        }
+        if (heldIds.isEmpty()) {
+            return;
+        }
+        Iterator<Integer> it3 = heldIds.iterator();
+        while (it3.hasNext()) {
+            int intValue2 = it3.next().intValue();
+            if (intValue2 == JOY_ID) {
+                if (!this.joyDown && !this.mouseHeld && !this.zeroPending) {
+                    Diag.add("守卫：补松残留摇杆 · 期望=" + touchInjector.heldDump() + " joyDown=" + this.joyDown + " 鼠标=" + this.mouseHeld);
+                    touchInjector.release(intValue2);
+                }
+            } else if (intValue2 == MOUSE_ID) {
+                if (!this.mouseHeld) {
+                    touchInjector.release(intValue2);
+                }
+            } else if (intValue2 == JOY_TOUCH_ID) {
+                if (!this.joyTouching) {
+                    touchInjector.release(intValue2);
+                }
+            } else if (intValue2 >= MOUSE_ID) {
+                Iterator<MapItem> it4 = this.down.values().iterator();
+                while (true) {
+                    if (!it4.hasNext()) {
+                        z2 = false;
+                        break;
+                    }
+                    MapItem next = it4.next();
+                    if (next.id == intValue2 && next.mode == 1 && next.dir == 0) {
+                        z2 = true;
+                        break;
+                    }
+                }
+                if (!z2) {
+                    Iterator<MapItem> it5 = this.comboHeld.values().iterator();
+                    while (true) {
+                        if (!it5.hasNext()) {
+                            break;
+                        }
+                        MapItem next2 = it5.next();
+                        if (next2.id == intValue2 && next2.mode == 1) {
+                            z2 = true;
+                            break;
+                        }
+                    }
+                }
+                if (!z2) {
+                    long uptimeMillis = SystemClock.uptimeMillis();
+                    boolean z4 = intValue2 == this.lastGhostId && uptimeMillis - this.lastGhostAt < FG_SHIZUKU_CACHE_MS;
+                    if (z4) {
+                        touchInjector.forceRelease(intValue2);
+                    } else {
+                        touchInjector.release(intValue2);
+                    }
+                    if (intValue2 != this.lastGhostId || uptimeMillis - this.lastGhostLogAt > FG_USAGE_HOME_MAX_AGE_MS) {
+                        Diag.add("守卫：" + (z4 ? "强制重建松手 " : "补松残留按键 ") + intValue2);
+                        this.lastGhostLogAt = uptimeMillis;
+                    }
+                    this.lastGhostId = intValue2;
+                    this.lastGhostAt = uptimeMillis;
+                }
+            }
+        }
+    }
+
+    private void checkUpgrade() {
+        try {
+            int i = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            int i2 = Cfg.sp(this).getInt("last_version_code", 0);
+            if (i2 != i) {
+                Cfg.setInt(this, "last_version_code", i);
+                if (this.inj != null) {
+                    this.inj.hardReset();
+                }
+                this.flushQueued = false;
+                this.mouseFlushPending = false;
+                this.mouseHeld = false;
+                this.idleRetry = 0;
+                this.h.removeCallbacks(this.mouseFlush);
+                this.h.removeCallbacks(this.mouseIdle);
+                Diag.add("版本变化 " + i2 + "->" + i + "，已重置注入状态");
+            }
+        } catch (Throwable th) {
+            Diag.add("版本检查失败 " + th);
+        }
+    }
+
+    @Override // android.accessibilityservice.AccessibilityService
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        I = this;
+        resetForegroundForReconnect();
+        Diag.service = "已连接";
+        Diag.add("触点分配 PIVOT_ID=-1 JOY_ID=-1 MOUSE_ID=-2 JOY_TOUCH_ID=-3 已生效");
+        Diag.add("无障碍服务已连接 · 保持方式=" + Cfg.holdStyle(this) + " 重建=" + Cfg.rebuildMs(this) + "ms");
+        capture = null;
+        liveCapture = null;
+        this.inj = null;
+        syncInjectorMode();
+        checkUpgrade();
+        reload();
+        try {
+            IntentFilter intentFilter = new IntentFilter("android.intent.action.SCREEN_OFF");
+            intentFilter.addAction("android.intent.action.SCREEN_ON");
+            intentFilter.addAction("android.intent.action.USER_PRESENT");
+            registerReceiver(this.powerReceiver, intentFilter);
+            this.registered = true;
+        } catch (Throwable th) {
+        }
+        this.h.removeCallbacks(this.watchdog);
+        this.h.postDelayed(this.watchdog, FG_STALE_MS);
+        this.h.removeCallbacks(this.sweeper);
+        this.h.postDelayed(this.sweeper, 800L);
+        try {
+            Notif.ensureChannels(this);
+        } catch (Throwable th2) {
+            Diag.add("通知渠道初始化失败 " + th2);
+        }
+        try {
+            startForegroundTracking();
+        } catch (Throwable th3) {
+            Diag.add("前台识别启动失败 " + th3);
+        }
+    }
+
+    private boolean hotkeyDown(int i, String str, long j) {
+        boolean z;
+        if (str == null || str.length() == 0 || str.equals(getPackageName())) {
+            return false;
+        }
+        Map<String, Hotkeys.Hk> all = Hotkeys.all(this, str);
+        if (all.isEmpty()) {
+            return false;
+        }
+        for (Map.Entry<String, Hotkeys.Hk> entry : all.entrySet()) {
+            final String key = entry.getKey();
+            Hotkeys.Hk value = entry.getValue();
+            if (value.valid()) {
+                if (value.keys.length == 1) {
+                    z = value.keys[0] == i;
+                } else if (value.combo == 0) {
+                    if (MapItem.has(value.keys, i)) {
+                        int[] iArr = value.keys;
+                        int length = iArr.length;
+                        int i2 = 0;
+                        while (true) {
+                            if (i2 >= length) {
+                                z = true;
+                                break;
+                            }
+                            int i3 = iArr[i2];
+                            if (i3 != i && !this.keyDown.containsKey(Integer.valueOf(i3))) {
+                                z = false;
+                                break;
+                            }
+                            i2++;
+                        }
+                    }
+                    z = false;
+                } else {
+                    String str2 = str + "|" + key;
+                    if (!str2.equals(this.hkSeqId) || j - this.hkSeqAtMs > 1200) {
+                        this.hkSeqAt = 0;
+                    }
+                    this.hkSeqId = str2;
+                    this.hkSeqAtMs = j;
+                    if (i != value.keys[this.hkSeqAt]) {
+                        this.hkSeqAt = i == value.keys[0] ? 1 : 0;
+                        z = false;
+                    } else {
+                        this.hkSeqAt++;
+                        z = this.hkSeqAt >= value.keys.length;
+                        if (z) {
+                            this.hkSeqAt = 0;
+                        }
+                    }
+                }
+                if (z) {
+                    if (value.trig == 1) {
+                        cancelHotkeyHold(i);
+                        this.hkHoldCode = i;
+                        this.hkHoldRun = new Runnable() { // from class: com.keyflow.MapService.6
+                            @Override // java.lang.Runnable
+                            public void run() {
+                                MapService.this.hkHoldRun = null;
+                                MapService.this.switchToLayout(key);
+                            }
+                        };
+                        this.h.postDelayed(this.hkHoldRun, Math.max(150, value.holdMs));
+                    } else {
+                        switchToLayout(key);
+                    }
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void cancelHotkeyHold(int i) {
+        if (this.hkHoldRun != null && this.hkHoldCode == i) {
+            this.h.removeCallbacks(this.hkHoldRun);
+            this.hkHoldRun = null;
+            this.hkHoldCode = JOY_ID;
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void switchToLayout(String str) {
+        String str2 = this.lastPkg;
+        if (str2 == null || str2.length() == 0) {
+            return;
+        }
+        if (str.equals(Cfg.activeLayout(this, str2))) {
+            Notif.toast(this, "当前就是「" + str + "」");
+            return;
+        }
+        Cfg.switchLayout(this, str2, str);
+        Notif.toast(this, "已切到「" + str + "」");
+        Diag.add("方案热键 → " + str);
+    }
+
+    public TouchInjector injector() {
+        return this.inj;
+    }
+
+    public void reload() {
+        syncInjectorMode();
+        this.items = Cfg.items(this);
+        if (OverlayService.I != null) {
+            OverlayService.I.refreshAll();
+        }
+        Diag.add("已载入 " + this.items.size() + " 个键位");
+    }
+
+    public static void refreshInjectorBackend() {
+        MapService mapService = I;
+        if (mapService == null) {
+            return;
+        }
+        try {
+            mapService.syncInjectorMode();
+        } catch (Throwable th) {
+            Diag.add("切换注入后端失败 " + th);
+        }
+    }
+
+    public void onActivationChanged() {
+        syncInjectorMode();
+        requestForegroundRefresh("activation", 0L);
+    }
+
+    private void syncInjectorMode() {
+        boolean z = Cfg.injectMode(this) != 1 && Cfg.actShizuku(this);
+        if (this.inj == null || z != this.injShizuku) {
+            if (this.inj != null) {
+                try {
+                    this.inj.releaseAll();
+                } catch (Throwable th) {
+                }
+                try {
+                    this.inj.shutdown();
+                } catch (Throwable th2) {
+                }
+            }
+            this.injShizuku = z;
+            this.inj = z ? new ShizukuTouchInjector(this) : new Injector(this);
+            Diag.add("输入注入后端: " + (z ? "Shizuku IInputManager" : "无障碍 dispatchGesture"));
+        }
+    }
+
+    public static String backendName() {
+        MapService mapService = I;
+        return mapService == null ? "无障碍服务未连接" : mapService.injShizuku ? "Shizuku 原生注入" : "无障碍注入";
+    }
+
+    @Override // android.app.Service
+    public void onDestroy() {
+        Diag.service = "未连接";
+        Diag.add("无障碍服务断开");
+        capture = null;
+        liveCapture = null;
+        stopForegroundTracking();
+        releaseAll();
+        if (this.inj != null) {
+            this.inj.shutdown();
+        }
+        this.h.removeCallbacks(this.watchdog);
+        this.h.removeCallbacks(this.sweeper);
+        if (this.registered) {
+            try {
+                unregisterReceiver(this.powerReceiver);
+            } catch (Throwable th) {
+            }
+            this.registered = false;
+        }
+        I = null;
+        try {
+            if (Cfg.sp(this).getBoolean("svc_warn", true)) {
+                Cfg.setBool(this, "svc_last_ok", false);
+                Notif.svcLost(getApplicationContext());
+            }
+        } catch (Throwable th2) {
+        }
+        super.onDestroy();
+    }
+
+    @Override // android.accessibilityservice.AccessibilityService
+    public void onInterrupt() {
+        releaseAll();
+    }
+
+    private Handler ensureFgHandler() {
+        Handler handler;
+        if (this.fgHandler != null) {
+            return this.fgHandler;
+        }
+        synchronized (this) {
+            if (this.fgHandler == null && !this.destroyed) {
+                this.fgThread = new HandlerThread("kf-foreground");
+                this.fgThread.start();
+                this.fgHandler = new Handler(this.fgThread.getLooper());
+            }
+            handler = this.fgHandler;
+        }
+        return handler;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void requestForegroundRefresh(String str, long j) {
+        Handler ensureFgHandler = ensureFgHandler();
+        if (ensureFgHandler == null) {
+            return;
+        }
+        synchronized (this) {
+            this.fgScheduledAt = SystemClock.uptimeMillis();
+            boolean z = true;
+            if (this.fgRunning) {
+                this.fgPending = true;
+                return;
+            }
+            if (!this.fgRefreshPending) {
+                this.fgRefreshPending = true;
+            } else if (j > 0) {
+                z = false;
+            } else {
+                ensureFgHandler.removeCallbacks(this.fgRefresh);
+            }
+            if (z) {
+                if (j > 0) {
+                    ensureFgHandler.postDelayed(this.fgRefresh, j);
+                } else {
+                    ensureFgHandler.post(this.fgRefresh);
+                }
+            }
+        }
+    }
+
     private boolean userUnlocked() {
         try {
-            if (fgUserManager == null) {
-                fgUserManager = (UserManager) getSystemService(Context.USER_SERVICE);
+            if (this.fgUserManager == null) {
+                this.fgUserManager = (UserManager) getSystemService("user");
             }
-            return fgUserManager == null || fgUserManager.isUserUnlocked();
-        } catch (Throwable t) {
+            if (this.fgUserManager != null) {
+                return this.fgUserManager.isUserUnlocked();
+            }
+            return true;
+        } catch (Throwable th) {
             return true;
         }
     }
 
-    private void resetFgRetry() {
-        fgRetryAttempt = 0;
-        try { h.removeCallbacks(fgRetryTask); } catch (Throwable ignored) {}
+    /* JADX INFO: Access modifiers changed from: private */
+    public void resetFgRetry() {
+        this.fgRetryAttempt = 0;
+        try {
+            this.h.removeCallbacks(this.fgRetryTask);
+        } catch (Throwable th) {
+        }
     }
 
-    private void scheduleFgRetry() {
-        if (destroyed || !userUnlocked()) return;
-        int idx = Math.min(fgRetryAttempt, FG_RETRY_DELAYS.length - 1);
-        if (fgRetryAttempt < FG_RETRY_DELAYS.length) fgRetryAttempt++;
-        long delay = FG_RETRY_DELAYS[idx];
-        h.removeCallbacks(fgRetryTask);
-        h.postDelayed(fgRetryTask, delay);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void scheduleFgRetry() {
+        if (this.destroyed || !userUnlocked()) {
+            return;
+        }
+        int min = Math.min(this.fgRetryAttempt, FG_RETRY_DELAYS.length + JOY_ID);
+        if (this.fgRetryAttempt < FG_RETRY_DELAYS.length) {
+            this.fgRetryAttempt++;
+        }
+        long j = FG_RETRY_DELAYS[min];
+        this.h.removeCallbacks(this.fgRetryTask);
+        this.h.postDelayed(this.fgRetryTask, j);
     }
 
-    private void startForegroundTracking() {
-        destroyed = false;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void startForegroundTracking() {
+        this.destroyed = false;
         resetFgRetry();
         checkUsageGrant();
         if (!userUnlocked()) {
             Diag.add("[ForegroundResolve] 等待解锁后开始");
-            return;
+        } else {
+            ensureFgHandler();
+            requestForegroundRefresh("service", 0L);
         }
-        ensureFgHandler();
-        requestForegroundRefresh("service", 0);
     }
 
-    /** 服务重连（包括被系统回收后重新绑定）时清掉旧会话缓存，重新从真实窗口开始识别。 */
     private void resetForegroundForReconnect() {
-        lastPkg = "";
-        lastPkgWall = 0;
-        curFg = "";
-        fgUnknown = true;
-        fgUnknownSince = 0;
-        fgSource = "";
-        fgProbeAt = 0;
-        fgWinCount = 0;
-        fgWinNullRoot = 0;
-        fgEventPkg = "";
-        fgEventClass = "";
-        fgEventAt = 0;
-        fgEventKind = 0;
-        fgEventWinId = -1;
-        shizukuDumpsysAt = 0;
-        shizukuDumpsysPkg = "";
-        synchronized (fgKnownWindows) { fgKnownWindows.clear(); }
+        this.lastPkg = "";
+        this.lastPkgWall = 0L;
+        this.curFg = "";
+        this.fgUnknown = true;
+        this.fgUnknownSince = 0L;
+        this.fgSource = "";
+        this.fgProbeAt = 0L;
+        this.fgWinCount = 0;
+        this.fgWinNullRoot = 0;
+        this.fgEventPkg = "";
+        this.fgEventClass = "";
+        this.fgEventAt = 0L;
+        this.fgEventKind = 0;
+        this.fgEventWinId = JOY_ID;
+        this.shizukuDumpsysAt = 0L;
+        this.shizukuDumpsysPkg = "";
+        synchronized (this.fgKnownWindows) {
+            this.fgKnownWindows.clear();
+        }
     }
 
-    /**
-     * 使用情况访问是可选兜底；MIUI/HyperOS 等会静默回收该权限、用户无感知。
-     * 曾授予过、现在没了 → 限频提示一次，引导重新授权，而不是静默降级。
-     */
     private void checkUsageGrant() {
-        boolean has = FgAccess.usageAccess(this);
-        if (has) {
+        if (FgAccess.usageAccess(this)) {
             if (!Cfg.sp(this).getBoolean("usage_granted", false)) {
                 Cfg.setBool(this, "usage_granted", true);
             }
-            return;
+        } else if (Cfg.sp(this).getBoolean("usage_granted", false)) {
+            long currentTimeMillis = System.currentTimeMillis();
+            if (currentTimeMillis - this.usageRevokedAt < 86400000) {
+                return;
+            }
+            this.usageRevokedAt = currentTimeMillis;
+            Notif.toast(this, "使用情况访问权限被系统回收，前台识别可能不准；去 设置 → 更多 → 后台保活与前台识别 重新授权");
+            Diag.add("[ForegroundResolve] 使用情况访问权限被回收");
         }
-        if (!Cfg.sp(this).getBoolean("usage_granted", false)) return;   // 从未授予，不打扰
-        long now = System.currentTimeMillis();
-        if (now - usageRevokedAt < 24L * 60L * 60L * 1000L) return;      // 24h 限频
-        usageRevokedAt = now;
-        Notif.toast(this, "使用情况访问权限被系统回收，前台识别可能不准；去 设置 → 更多 → 后台保活与前台识别 重新授权");
-        Diag.add("[ForegroundResolve] 使用情况访问权限被回收");
     }
 
     private void stopForegroundTracking() {
-        destroyed = true;
+        this.destroyed = true;
         resetFgRetry();
         synchronized (this) {
-            fgRefreshPending = false;
-            fgPending = false;
-            fgRunning = false;
+            this.fgRefreshPending = false;
+            this.fgPending = false;
+            this.fgRunning = false;
         }
-        Handler fh = fgHandler;
-        fgHandler = null;
-        if (fh != null) {
-            try { fh.removeCallbacksAndMessages(null); } catch (Throwable ignored) {}
+        Handler handler = this.fgHandler;
+        this.fgHandler = null;
+        if (handler != null) {
+            try {
+                handler.removeCallbacksAndMessages(null);
+            } catch (Throwable th) {
+            }
         }
-        HandlerThread th = fgThread;
-        fgThread = null;
-        if (th != null) {
-            try { th.quitSafely(); } catch (Throwable ignored) {}
+        HandlerThread handlerThread = this.fgThread;
+        this.fgThread = null;
+        if (handlerThread != null) {
+            try {
+                handlerThread.quitSafely();
+            } catch (Throwable th2) {
+            }
         }
     }
 
-    /** 系统弹窗 / 输入法 / 桌面 / 自己：都不算「正在玩的游戏」。 */
-    private boolean fgNoise(String s) {
-        if (s == null || s.length() == 0) return true;
-        if (isSelf(s) || isHome(s) || noisePkg(s)) return true;
-        if (s.equals("com.android.systemui") || s.startsWith("com.android.systemui.")) return true;
-        if (s.equals("com.android.permissioncontroller")
-                || s.equals("com.google.android.permissioncontroller")
-                || s.equals("com.android.packageinstaller")
-                || s.equals("com.google.android.packageinstaller")
-                || s.equals("com.android.certinstaller")) return true;
-        String l = s.toLowerCase();
-        return l.contains("inputmethod") || l.contains(".ime") || l.endsWith(".input")
-                || l.startsWith("com.baidu.input") || l.startsWith("com.sohu.input")
-                || l.startsWith("com.google.android.inputmethod");
+    private boolean fgNoise(String str) {
+        if (str == null || str.length() == 0 || isSelf(str) || isHome(str) || noisePkg(str) || str.equals("com.android.systemui") || str.startsWith("com.android.systemui.") || str.equals("com.android.permissioncontroller") || str.equals("com.google.android.permissioncontroller") || str.equals("com.android.packageinstaller") || str.equals("com.google.android.packageinstaller") || str.equals("com.android.certinstaller")) {
+            return true;
+        }
+        String lowerCase = str.toLowerCase();
+        return lowerCase.contains("inputmethod") || lowerCase.contains(".ime") || lowerCase.endsWith(".input") || lowerCase.startsWith("com.baidu.input") || lowerCase.startsWith("com.sohu.input") || lowerCase.startsWith("com.google.android.inputmethod");
     }
 
-    private String winPkg(AccessibilityWindowInfo w) {
+    private String winPkg(AccessibilityWindowInfo accessibilityWindowInfo) {
+        CharSequence packageName;
         try {
-            AccessibilityNodeInfo r = w.getRoot();
-            if (r == null) return null;
-            CharSequence p = r.getPackageName();
-            return p == null ? null : p.toString();
-        } catch (Throwable t) {
+            AccessibilityNodeInfo root = accessibilityWindowInfo.getRoot();
+            if (root != null && (packageName = root.getPackageName()) != null) {
+                return packageName.toString();
+            }
+            return null;
+        } catch (Throwable th) {
             return null;
         }
     }
 
-    private String knownFgWindow(int windowId) {
-        if (windowId < 0) return "";
-        synchronized (fgKnownWindows) {
-            String p = fgKnownWindows.get(windowId);
-            return p == null ? "" : p;
+    private String knownFgWindow(int i) {
+        String str;
+        if (i < 0) {
+            return "";
+        }
+        synchronized (this.fgKnownWindows) {
+            str = this.fgKnownWindows.get(Integer.valueOf(i));
+            if (str == null) {
+                str = "";
+            }
+        }
+        return str;
+    }
+
+    private void rememberFgWindow(int i, String str) {
+        if (i < 0 || str == null || str.length() == 0) {
+            return;
+        }
+        synchronized (this.fgKnownWindows) {
+            this.fgKnownWindows.put(Integer.valueOf(i), str);
         }
     }
 
-    private void rememberFgWindow(int windowId, String pkg) {
-        if (windowId < 0 || pkg == null || pkg.length() == 0) return;
-        synchronized (fgKnownWindows) { fgKnownWindows.put(windowId, pkg); }
+    private static int fgWindowPriority(AccessibilityWindowInfo accessibilityWindowInfo) {
+        try {
+            if (accessibilityWindowInfo.isFocused()) {
+                return 0;
+            }
+        } catch (Throwable th) {
+        }
+        try {
+            return accessibilityWindowInfo.isActive() ? 1 : 2;
+        } catch (Throwable th2) {
+            return 2;
+        }
     }
 
-    private static int fgWindowPriority(AccessibilityWindowInfo w) {
-        try { if (w.isFocused()) return 0; } catch (Throwable ignored) {}
-        try { if (w.isActive()) return 1; } catch (Throwable ignored) {}
-        return 2;
-    }
-
-    private static int fgWindowLayer(AccessibilityWindowInfo w) {
-        try { return w.getLayer(); } catch (Throwable t) { return 0; }
+    /* JADX INFO: Access modifiers changed from: private */
+    public static int fgWindowLayer(AccessibilityWindowInfo accessibilityWindowInfo) {
+        try {
+            return accessibilityWindowInfo.getLayer();
+        } catch (Throwable th) {
+            return 0;
+        }
     }
 
     private static final class FgUsage {
-        int kind = 0;   // 1 应用、2 桌面、3 键流
-        String pkg = "";
-        long ts = -1;
+        int kind;
+        String pkg;
+        long ts;
+
+        private FgUsage() {
+            this.kind = 0;
+            this.pkg = "";
+            this.ts = -1L;
+        }
     }
 
-    /** 后台兜底：UsageStats 最近一小时内最后一条前台事件（需要用户授予使用情况访问权限）。 */
     private FgUsage usageFg() {
-        FgUsage out = new FgUsage();
+        FgUsage fgUsage = new FgUsage();
         if (!FgAccess.usageAccess(this)) {
             checkUsageGrant();
-            return out;
+            return fgUsage;
         }
         try {
-            android.app.usage.UsageStatsManager us = (android.app.usage.UsageStatsManager)
-                    getSystemService(Context.USAGE_STATS_SERVICE);
-            if (us == null) return out;
-            long now = System.currentTimeMillis();
-            android.app.usage.UsageEvents ev = us.queryEvents(now - FG_USAGE_LOOKBACK_MS, now);
-            if (ev == null) return out;
-            android.app.usage.UsageEvents.Event e = new android.app.usage.UsageEvents.Event();
-            String best = "";
-            long bestTs = -1;
-            int homeKind = 0;
-            long homeTs = -1;
-            while (ev.hasNextEvent()) {
-                ev.getNextEvent(e);
-                int t = e.getEventType();
-                if (t != android.app.usage.UsageEvents.Event.ACTIVITY_RESUMED
-                        && t != android.app.usage.UsageEvents.Event.MOVE_TO_FOREGROUND) continue;
-                String p = e.getPackageName();
-                if (p == null || p.length() == 0) continue;
-                long ts = e.getTimeStamp();
-                if (isHome(p)) {
-                    // launcher 常被误报成最新前台：只认 3 秒内的，否则丢弃，避免回退到旧桌面。
-                    if (now - ts <= FG_USAGE_HOME_MAX_AGE_MS && ts > homeTs) { homeTs = ts; homeKind = 2; }
-                } else if (isSelf(p)) {
-                    if (now - ts <= FG_USAGE_HOME_MAX_AGE_MS && ts > homeTs) { homeTs = ts; homeKind = 3; }
-                } else if (!fgNoise(p)) {
-                    if (ts >= bestTs) { bestTs = ts; best = p; }
+            UsageStatsManager usageStatsManager = (UsageStatsManager) getSystemService("usagestats");
+            if (usageStatsManager == null) {
+                return fgUsage;
+            }
+            long currentTimeMillis = System.currentTimeMillis();
+            UsageEvents queryEvents = usageStatsManager.queryEvents(currentTimeMillis - FG_USAGE_LOOKBACK_MS, currentTimeMillis);
+            if (queryEvents == null) {
+                return fgUsage;
+            }
+            UsageEvents.Event event = new UsageEvents.Event();
+            String str = "";
+            long j = -1;
+            int i = 0;
+            long j2 = -1;
+            long j3 = -1;
+            while (queryEvents.hasNextEvent()) {
+                queryEvents.getNextEvent(event);
+                int eventType = event.getEventType();
+                if (eventType == 1 || eventType == 1) {
+                    String packageName = event.getPackageName();
+                    if (packageName != null && packageName.length() != 0) {
+                        long timeStamp = event.getTimeStamp();
+                        if (isHome(packageName)) {
+                            if (currentTimeMillis - timeStamp <= FG_USAGE_HOME_MAX_AGE_MS && timeStamp > j3) {
+                                i = 2;
+                                j3 = timeStamp;
+                            }
+                        } else if (isSelf(packageName)) {
+                            if (currentTimeMillis - timeStamp <= FG_USAGE_HOME_MAX_AGE_MS && timeStamp > j3) {
+                                i = 3;
+                                j3 = timeStamp;
+                            }
+                        } else if (!fgNoise(packageName) && timeStamp >= j2) {
+                            str = packageName;
+                            j2 = timeStamp;
+                        }
+                    }
                 }
             }
-            // 太旧的前台事件不能当成「当前前台」：只认最近 FG_USAGE_MAX_AGE_MS 内的结果，
-            // 否则服务被杀后很久再回来，会把早就退出的应用误判成还在前台。
-            if (bestTs > 0 && now - bestTs > FG_USAGE_MAX_AGE_MS) bestTs = -1;
-            if (homeTs > 0 && now - homeTs > FG_USAGE_MAX_AGE_MS) homeTs = -1;
-            if (homeTs > bestTs && homeTs > 0) {
-                out.kind = homeKind;
-                out.ts = homeTs;
-            } else if (bestTs > 0) {
-                out.kind = 1;
-                out.pkg = best;
-                out.ts = bestTs;
+            if (j2 > 0 && currentTimeMillis - j2 > FG_USAGE_MAX_AGE_MS) {
+                j2 = -1;
             }
-        } catch (Throwable t) {
-            return out;
+            if (j3 <= 0 || currentTimeMillis - j3 <= FG_USAGE_MAX_AGE_MS) {
+                j = j3;
+            }
+            if (j > j2 && j > 0) {
+                fgUsage.kind = i;
+                fgUsage.ts = j;
+            } else if (j2 > 0) {
+                fgUsage.kind = 1;
+                fgUsage.pkg = str;
+                fgUsage.ts = j2;
+            }
+            return fgUsage;
+        } catch (Throwable th) {
+            return fgUsage;
         }
-        return out;
     }
-
-    private static final Pattern SHIZUKU_PKG_ACT = Pattern.compile(
-            "\\b([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/");
-
-    /**
-     * 最高优先级：Shizuku shell 读取 dumpsys window 的 mCurrentFocus / mFocusedApp。
-     * 事件到来时缓存失效；无事件时最多 500ms 查一次，不做高频轮询。
-     */
-    private String fgLoggedPkg = "";
 
     private String shizukuDumpsysFg() {
         try {
-            if (!Shizuku.pingBinder()) return "";
-            if (Shizuku.checkSelfPermission() != android.content.pm.PackageManager.PERMISSION_GRANTED) return "";
-            long now = SystemClock.uptimeMillis();
-            if (now - shizukuDumpsysAt < FG_SHIZUKU_CACHE_MS && shizukuDumpsysAt >= fgEventAt) {
-                return shizukuDumpsysPkg;
+            if (!Shizuku.pingBinder() || Shizuku.checkSelfPermission() != 0) {
+                return "";
             }
-            shizukuDumpsysAt = now;
-            String out = ShizukuActivation.runShell(
-                    "dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp'", 1500L);
-            String pkg = parseDumpsysWindow(out);
-            shizukuDumpsysPkg = pkg;
-            return pkg;
-        } catch (Throwable t) {
-            long now = SystemClock.uptimeMillis();
-            if (!loggedShFgErr || now - shFgErrAt > 30000L) {
-                loggedShFgErr = true;
-                shFgErrAt = now;
-                Diag.add("Shizuku dumpsys 前台查询失败 " + t.getClass().getSimpleName()
-                        + (t.getMessage() == null ? "" : ": " + t.getMessage()));
+            long uptimeMillis = SystemClock.uptimeMillis();
+            if (uptimeMillis - this.shizukuDumpsysAt < FG_SHIZUKU_CACHE_MS && this.shizukuDumpsysAt >= this.fgEventAt) {
+                return this.shizukuDumpsysPkg;
+            }
+            this.shizukuDumpsysAt = uptimeMillis;
+            String parseDumpsysWindow = parseDumpsysWindow(ShizukuActivation.runShell("dumpsys window windows 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp'", FG_UNKNOWN_AFTER_MS));
+            this.shizukuDumpsysPkg = parseDumpsysWindow;
+            return parseDumpsysWindow;
+        } catch (Throwable th) {
+            long uptimeMillis2 = SystemClock.uptimeMillis();
+            if (!this.loggedShFgErr || uptimeMillis2 - this.shFgErrAt > 30000) {
+                this.loggedShFgErr = true;
+                this.shFgErrAt = uptimeMillis2;
+                Diag.add("Shizuku dumpsys 前台查询失败 " + th.getClass().getSimpleName() + (th.getMessage() == null ? "" : ": " + th.getMessage()));
             }
             return "";
         }
     }
 
-    private String parseDumpsysWindow(String out) {
-        if (out == null || out.length() == 0) return "";
-        String focus = "";
-        String app = "";
-        for (String line : out.split("\\r?\\n")) {
-            if (line.contains("mCurrentFocus=")) {
-                String p = pkgInDumpsysLine(line);
-                if (p.length() > 0) focus = p;
-            } else if (line.contains("mFocusedApp=")) {
-                String p = pkgInDumpsysLine(line);
-                if (p.length() > 0) app = p;
+    private String parseDumpsysWindow(String str) {
+        String str2 = "";
+        if (str == null || str.length() == 0) {
+            return "";
+        }
+        String str3 = "";
+        for (String str4 : str.split("\\r?\\n")) {
+            if (str4.contains("mCurrentFocus=")) {
+                String pkgInDumpsysLine = pkgInDumpsysLine(str4);
+                if (pkgInDumpsysLine.length() > 0) {
+                    str2 = pkgInDumpsysLine;
+                }
+            } else if (str4.contains("mFocusedApp=")) {
+                String pkgInDumpsysLine2 = pkgInDumpsysLine(str4);
+                if (pkgInDumpsysLine2.length() > 0) {
+                    str3 = pkgInDumpsysLine2;
+                }
             }
         }
-        if (focus.length() > 0 && !dumpsysNoise(focus)) return focus;
-        if (app.length() > 0 && !dumpsysNoise(app)) return app;
-        if (focus.length() > 0) return focus;
-        return app;
+        return (str2.length() <= 0 || dumpsysNoise(str2)) ? (str3.length() <= 0 || dumpsysNoise(str3)) ? str2.length() > 0 ? str2 : str3 : str3 : str2;
     }
 
-    private static String pkgInDumpsysLine(String line) {
-        if (line == null) return "";
-        Matcher m = SHIZUKU_PKG_ACT.matcher(line);
-        String last = "";
-        while (m.find()) last = m.group(1);
-        return last;
+    private static String pkgInDumpsysLine(String str) {
+        String str2 = "";
+        if (str == null) {
+            return "";
+        }
+        Matcher matcher = SHIZUKU_PKG_ACT.matcher(str);
+        while (matcher.find()) {
+            str2 = matcher.group(1);
+        }
+        return str2;
     }
 
-    private boolean dumpsysNoise(String s) {
-        if (s == null || s.length() == 0) return true;
-        if (s.equals("android") || s.startsWith("com.android.systemui")) return true;
-        if (s.equals("com.android.permissioncontroller")
-                || s.equals("com.google.android.permissioncontroller")
-                || s.equals("com.android.packageinstaller")
-                || s.equals("com.google.android.packageinstaller")
-                || s.equals("com.android.certinstaller")) return true;
-        String l = s.toLowerCase();
-        return l.contains("inputmethod") || l.contains(".ime") || l.endsWith(".input")
-                || l.startsWith("com.baidu.input") || l.startsWith("com.sohu.input")
-                || l.startsWith("com.google.android.inputmethod");
+    private boolean dumpsysNoise(String str) {
+        if (str == null || str.length() == 0 || str.equals("android") || str.startsWith("com.android.systemui") || str.equals("com.android.permissioncontroller") || str.equals("com.google.android.permissioncontroller") || str.equals("com.android.packageinstaller") || str.equals("com.google.android.packageinstaller") || str.equals("com.android.certinstaller")) {
+            return true;
+        }
+        String lowerCase = str.toLowerCase();
+        return lowerCase.contains("inputmethod") || lowerCase.contains(".ime") || lowerCase.endsWith(".input") || lowerCase.startsWith("com.baidu.input") || lowerCase.startsWith("com.sohu.input") || lowerCase.startsWith("com.google.android.inputmethod");
     }
 
-    /** 有 Shizuku 时，后台用 shell 身份读一次任务栈；dumpsys 不可用时的第二 Shizuku 兜底。 */
     private String shizukuFg() {
         try {
             if (!Shizuku.pingBinder()) return "";
@@ -1023,14 +1424,22 @@ public class MapService extends AccessibilityService {
         return "";
     }
 
-    /**
-     * 一次前台采集，优先级：
-     * 1) Shizuku dumpsys window（最高可靠性）→
-     * 2) 无障碍窗口列表焦点/活动/最上层 → rootInActiveWindow →
-     * 3) 无障碍事件线索 → Shizuku 任务栈 → UsageStats（最后兜底）。
-     * 迟到/已关闭窗口的事件（窗口 ID 对不上当前焦点窗口）不采信。
-     */
-    private void probeForeground() {
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Removed duplicated region for block: B:107:0x024b  */
+    /* JADX WARN: Removed duplicated region for block: B:109:0x0254  */
+    /* JADX WARN: Removed duplicated region for block: B:122:0x028d A[ADDED_TO_REGION] */
+    /* JADX WARN: Removed duplicated region for block: B:124:0x0292  */
+    /* JADX WARN: Removed duplicated region for block: B:169:0x0306  */
+    /* JADX WARN: Removed duplicated region for block: B:189:0x031b  */
+    /* JADX WARN: Removed duplicated region for block: B:217:0x0286  */
+    /* JADX WARN: Removed duplicated region for block: B:218:0x01cf A[EXC_TOP_SPLITTER, SYNTHETIC] */
+    /* JADX WARN: Removed duplicated region for block: B:286:0x007e A[EXC_TOP_SPLITTER, SYNTHETIC] */
+    /* JADX WARN: Unreachable blocks removed: 2, instructions: 3 */
+    /* JADX WARN: Unreachable blocks removed: 2, instructions: 4 */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    public void probeForeground() {
         if (destroyed || !userUnlocked()) return;
         refreshHomeIfStale();
         final long started = SystemClock.uptimeMillis();
@@ -1241,224 +1650,250 @@ public class MapService extends AccessibilityService {
         });
     }
 
-    /** 事件入口：只记录线索（带窗口 ID），后台核对窗口焦点后再生效；不在这里查窗口。 */
-    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event == null) return;
-        int type = event.getEventType();
-        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && type != AccessibilityEvent.TYPE_WINDOWS_CHANGED) return;
-        if (!userUnlocked()) return;
-        resetFgRetry();
-        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            shizukuDumpsysAt = 0;
-            requestForegroundRefresh("windows", FG_DEBOUNCE_MS);
+    @Override // android.accessibilityservice.AccessibilityService
+    public void onAccessibilityEvent(AccessibilityEvent accessibilityEvent) {
+        String charSequence;
+        int i;
+        int i2;
+        if (accessibilityEvent == null) {
             return;
         }
-        CharSequence p = event.getPackageName();
-        if (p == null) return;
-        String s = p.toString();
-        if (s == null || s.length() == 0) return;
-        CharSequence cn = event.getClassName();
-        String c = cn == null ? "" : cn.toString();
-        if (!s.equals(fgLoggedPkg)) {
-            fgLoggedPkg = s;
-            Diag.add("[FgEvent] " + s + " · " + (c.length() > 44 ? c.substring(0, 44) : c));
-        }
-        int winId = -1;
-        try { winId = event.getWindowId(); } catch (Throwable ignored) {}
-        long now = SystemClock.uptimeMillis();
-        int kind;
-        String stored;
-        if (isHome(s)) {
-            kind = 2;
-            stored = "";
-        } else if (isSelf(s)) {
-            // 只有键流自己的 Activity 才是真的切到了键流界面；悬浮球/面板等窗口事件不能清空游戏。
-            if (!c.contains("Activity")) {
-                requestForegroundRefresh("event-self", FG_DEBOUNCE_MS);
+        int eventType = accessibilityEvent.getEventType();
+        if ((eventType == 32 || eventType == 4194304) && userUnlocked()) {
+            resetFgRetry();
+            if (eventType == 4194304) {
+                this.shizukuDumpsysAt = 0L;
+                requestForegroundRefresh("windows", FG_DEBOUNCE_MS);
                 return;
             }
-            kind = 3;
-            stored = "";
-        } else if (fgNoise(s)) {
-            requestForegroundRefresh("event-noise", FG_DEBOUNCE_MS);
+            CharSequence packageName = accessibilityEvent.getPackageName();
+            if (packageName == null || (charSequence = packageName.toString()) == null || charSequence.length() == 0) {
+                return;
+            }
+            CharSequence className = accessibilityEvent.getClassName();
+            String str = "";
+            String charSequence2 = className == null ? "" : className.toString();
+            if (!charSequence.equals(this.fgLoggedPkg)) {
+                this.fgLoggedPkg = charSequence;
+                Diag.add("[FgEvent] " + charSequence + " · " + (charSequence2.length() > 44 ? charSequence2.substring(0, 44) : charSequence2));
+            }
+            try {
+                i = accessibilityEvent.getWindowId();
+            } catch (Throwable th) {
+                i = JOY_ID;
+            }
+            long uptimeMillis = SystemClock.uptimeMillis();
+            if (isHome(charSequence)) {
+                i2 = 2;
+            } else if (isSelf(charSequence)) {
+                if (!charSequence2.contains("Activity")) {
+                    requestForegroundRefresh("event-self", FG_DEBOUNCE_MS);
+                    return;
+                }
+                i2 = 3;
+            } else if (fgNoise(charSequence)) {
+                requestForegroundRefresh("event-noise", FG_DEBOUNCE_MS);
+                return;
+            } else {
+                str = charSequence;
+                i2 = 1;
+            }
+            this.fgEventKind = i2;
+            this.fgEventPkg = str;
+            this.fgEventClass = charSequence2;
+            this.fgEventWinId = i;
+            this.fgEventAt = uptimeMillis;
+            requestForegroundRefresh("event", FG_DEBOUNCE_MS);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyForegroundResult(String str, String str2, long j) {
+        if (this.destroyed || I != this) {
             return;
-        } else {
-            kind = 1;
-            stored = s;
         }
-        fgEventKind = kind;
-        fgEventPkg = stored;
-        fgEventClass = c;
-        fgEventWinId = winId;
-        fgEventAt = now;
-        requestForegroundRefresh("event", FG_DEBOUNCE_MS);
-    }
-
-    /** 主线程应用结果；只有真的变了才通知 Life / 悬浮层。 */
-    private void applyForegroundResult(String pkg, String source, long elapsedMs) {
-        if (destroyed || I != MapService.this) return;
-        fgUnknown = false;
-        fgUnknownSince = 0;
-        String next = pkg == null ? "" : pkg;
-        String prev = lastPkg == null ? "" : lastPkg;
-        boolean changed = !next.equals(prev);
-        lastPkg = next;
-        lastPkgWall = System.currentTimeMillis();
-        Diag.lastFg = next.length() == 0 ? "—" : next;
+        this.fgUnknown = false;
+        this.fgUnknownSince = 0L;
+        if (str == null) {
+            str = "";
+        }
+        boolean equals = str.equals(this.lastPkg != null ? this.lastPkg : "");
+        this.lastPkg = str;
+        this.lastPkgWall = System.currentTimeMillis();
+        Diag.lastFg = str.length() == 0 ? "—" : str;
         resetFgRetry();
-        if (!changed) return;
-        Diag.add("[ForegroundResolve] " + source + " → " + (next.length() == 0 ? "空" : next)
-                + "（" + elapsedMs + "ms）");
-        if (next.length() > 0) {
-            try { Life.targetForeground(this, next); } catch (Throwable ignored) {}
+        if (equals) {
+            return;
+        }
+        Diag.add("[ForegroundResolve] " + str2 + " → " + (str.length() == 0 ? "空" : str) + "（" + j + "ms）");
+        if (str.length() > 0) {
+            try {
+                Life.targetForeground(this, str);
+            } catch (Throwable th) {
+            }
         }
         if (OverlayService.I != null) {
-            try { OverlayService.I.onForegroundMaybeChanged(next); } catch (Throwable ignored) {}
+            try {
+                OverlayService.I.onForegroundMaybeChanged(str);
+            } catch (Throwable th2) {
+            }
         }
     }
 
-    /**
-     * 识别失败（权限缺失 / 锁屏 / 窗口空 / 服务异常）时进入 UNKNOWN：
-     * 用哨兵值替换前台，禁用依赖前台的映射，回退到「全部应用」默认键位，
-     * 绝不清空后静默沿用上一次的旧应用。
-     */
-    private void applyForegroundUnknown(String reason, long elapsedMs) {
-        if (destroyed || I != MapService.this) return;
-        fgUnknown = true;
-        String prev = lastPkg == null ? "" : lastPkg;
-        if (prev.equals(FG_UNKNOWN_MAP)) return;   // 已在 UNKNOWN，不重复通知
-        lastPkg = FG_UNKNOWN_MAP;
-        lastPkgWall = System.currentTimeMillis();
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyForegroundUnknown(String str, long j) {
+        if (this.destroyed || I != this) {
+            return;
+        }
+        this.fgUnknown = true;
+        if ((this.lastPkg == null ? "" : this.lastPkg).equals(FG_UNKNOWN_MAP)) {
+            return;
+        }
+        this.lastPkg = FG_UNKNOWN_MAP;
+        this.lastPkgWall = System.currentTimeMillis();
         Diag.lastFg = "?";
-        Diag.add("[ForegroundResolve] UNKNOWN（" + reason + "）→ 禁用前台映射，回退「全部应用」默认"
-                + "（" + elapsedMs + "ms）");
+        Diag.add("[ForegroundResolve] UNKNOWN（" + str + "）→ 禁用前台映射，回退「全部应用」默认（" + j + "ms）");
         if (OverlayService.I != null) {
-            try { OverlayService.I.onForegroundMaybeChanged(""); } catch (Throwable ignored) {}
+            try {
+                OverlayService.I.onForegroundMaybeChanged("");
+            } catch (Throwable th) {
+            }
         }
     }
 
-    /** 自己、系统界面这些不算"正在玩的游戏"。 */
-    boolean noisePkg(String s) {
-        if (s == null || s.length() == 0) return true;
-        if (s.equals(getPackageName())) return true;
-        if (s.equals("android")) return true;
-        if (s.startsWith("com.android.systemui")) return true;
+    boolean noisePkg(String str) {
+        if (str == null || str.length() == 0 || str.equals(getPackageName()) || str.equals("android") || str.startsWith("com.android.systemui")) {
+            return true;
+        }
         return false;
     }
 
-    private boolean hasConfig(String pkg) {
-        if (pkg == null || pkg.length() == 0) return false;
-        for (MapItem m : items) {
-            if (m.matches(pkg)) return true;
+    private boolean hasConfig(String str) {
+        if (str == null || str.length() == 0) {
+            return false;
         }
-        // 刚点「添加键位」跳过去、还没放键位的应用也算已配置，否则前台会一直认成键流
-        return Cfg.knownPkgs(this).contains(pkg);
+        Iterator<MapItem> it = this.items.iterator();
+        while (it.hasNext()) {
+            if (it.next().matches(str)) {
+                return true;
+            }
+        }
+        return Cfg.knownPkgs(this).contains(str);
     }
-
-    /** 桌面 launcher 的包名缓存：在桌面也算「不在任何应用里」。 */
-    private volatile String homePkg = null;
-    private volatile long homeResolvedAt = 0;
 
     private String resolveHomePkg() {
         try {
-            Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-            android.content.pm.ResolveInfo ri = getPackageManager()
-                    .resolveActivity(i, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
-            if (ri != null && ri.activityInfo != null) return ri.activityInfo.packageName;
-        } catch (Throwable ignored) {}
-        return "";
+            ResolveInfo resolveActivity = getPackageManager().resolveActivity(new Intent("android.intent.action.MAIN").addCategory("android.intent.category.HOME"), 65536);
+            return (resolveActivity == null || resolveActivity.activityInfo == null) ? "" : resolveActivity.activityInfo.packageName;
+        } catch (Throwable th) {
+            return "";
+        }
     }
 
     private String homePackage() {
-        if (homePkg != null) return homePkg;
-        homePkg = resolveHomePkg();
-        homeResolvedAt = SystemClock.uptimeMillis();
-        if (homePkg == null) homePkg = "";
-        return homePkg;
-    }
-
-    /** 换桌面后旧缓存会失效：每 60 秒重新解析一次默认 launcher，成本极低。 */
-    private void refreshHomeIfStale() {
-        long now = SystemClock.uptimeMillis();
-        if (now - homeResolvedAt < 60_000L) return;
-        homeResolvedAt = now;
-        String h = resolveHomePkg();
-        if (h.length() > 0) homePkg = h;
-    }
-
-    private boolean isSelf(String pkg) {
-        return pkg != null && pkg.equals(getPackageName());
-    }
-
-    private boolean isHome(String pkg) {
-        if (pkg == null || pkg.length() == 0) return false;
-        String h = homePackage();
-        return h.length() > 0 && h.equals(pkg);
-    }
-
-    /**
-     * 当前前台包名：只读后台缓存，绝不在按键路径 fetch 窗口。
-     * 识别失败时保留上一次已确认结果；桌面/键流自己是空串。
-     */
-    public String foreground() {
-        long now = SystemClock.uptimeMillis();
-        if (!fgRunning && now - fgProbeAt > FG_STALE_MS && now - fgScheduledAt > 1000L) {
-            requestForegroundRefresh("read-stale", 0);
+        if (this.homePkg != null) {
+            return this.homePkg;
         }
-        String s = lastPkg;
-        return s == null ? "" : s;
+        this.homePkg = resolveHomePkg();
+        this.homeResolvedAt = SystemClock.uptimeMillis();
+        if (this.homePkg == null) {
+            this.homePkg = "";
+        }
+        return this.homePkg;
     }
 
-    /** 设置页授权使用情况访问、从系统设置返回时立刻重试一次前台识别。 */
-    public static void refreshForeground(String why) {
-        MapService s = I;
-        if (s == null) return;
-        s.shizukuDumpsysAt = 0;
-        try { s.requestForegroundRefresh(why, 0); } catch (Throwable ignored) {}
+    private void refreshHomeIfStale() {
+        long uptimeMillis = SystemClock.uptimeMillis();
+        if (uptimeMillis - this.homeResolvedAt < FG_USAGE_MAX_AGE_MS) {
+            return;
+        }
+        this.homeResolvedAt = uptimeMillis;
+        String resolveHomePkg = resolveHomePkg();
+        if (resolveHomePkg.length() > 0) {
+            this.homePkg = resolveHomePkg;
+        }
     }
 
-    /** 页面离开键流（回到游戏）后补一次延迟核对，避免漏掉窗口事件时一直显示键流自己。 */
-    public static void refreshForegroundLater(String why, long delayMs) {
-        MapService s = I;
-        if (s == null) return;
-        s.shizukuDumpsysAt = 0;
-        try { s.requestForegroundRefresh(why, Math.max(0L, delayMs)); } catch (Throwable ignored) {}
+    private boolean isSelf(String str) {
+        return str != null && str.equals(getPackageName());
+    }
+
+    private boolean isHome(String str) {
+        if (str == null || str.length() == 0) {
+            return false;
+        }
+        String homePackage = homePackage();
+        return homePackage.length() > 0 && homePackage.equals(str);
+    }
+
+    public String foreground() {
+        long uptimeMillis = SystemClock.uptimeMillis();
+        if (!this.fgRunning && uptimeMillis - this.fgProbeAt > FG_STALE_MS && uptimeMillis - this.fgScheduledAt > 1000) {
+            requestForegroundRefresh("read-stale", 0L);
+        }
+        String str = this.lastPkg;
+        return str == null ? "" : str;
+    }
+
+    public static void refreshForeground(String str) {
+        MapService mapService = I;
+        if (mapService == null) {
+            return;
+        }
+        mapService.shizukuDumpsysAt = 0L;
+        try {
+            mapService.requestForegroundRefresh(str, 0L);
+        } catch (Throwable th) {
+        }
+    }
+
+    public static void refreshForegroundLater(String str, long j) {
+        MapService mapService = I;
+        if (mapService == null) {
+            return;
+        }
+        mapService.shizukuDumpsysAt = 0L;
+        try {
+            mapService.requestForegroundRefresh(str, Math.max(0L, j));
+        } catch (Throwable th) {
+        }
     }
 
     public static String fgStatic() {
-        MapService s = I;
-        if (s == null) return "";
+        MapService mapService = I;
+        if (mapService == null) {
+            return "";
+        }
         try {
-            String r = s.foreground();
-            return FG_UNKNOWN_MAP.equals(r) ? "" : r;
-        } catch (Throwable t) { return ""; }
+            String foreground = mapService.foreground();
+            return FG_UNKNOWN_MAP.equals(foreground) ? "" : foreground;
+        } catch (Throwable th) {
+            return "";
+        }
     }
 
-    private MapItem resolve(int code, String fg) {
-        if (fg == null || fg.length() == 0) return null;
-        if (fg.equals(getPackageName())) return null;
-        for (MapItem it : items) {
-            if (it.hasCombo()) continue;   // 组合键只由组合判定触发
-            if (it.keyCode != code) continue;
-            if (Cfg.active(it, this, fg)) return it;
+    private MapItem resolve(int i, String str) {
+        if (str == null || str.length() == 0 || str.equals(getPackageName())) {
+            return null;
+        }
+        for (MapItem mapItem : this.items) {
+            if (!mapItem.hasCombo() && mapItem.keyCode == i && Cfg.active(mapItem, this, str)) {
+                return mapItem;
+            }
         }
         return null;
     }
 
-    /**
-     * 捕获按键（改键/方案热键/键位码录制）现在是否还该生效。
-     * 这些捕获都是「界面里选一下键」，界面一关就该失效。以前 capture 忘了清就会
-     * 永久吞掉所有按键 —— 连手机里别的键位 App 都跟着按不动，必须兜住。
-     */
     private boolean captureOwnerAlive() {
-        String fg = lastPkg == null ? "" : lastPkg;
-        if (getPackageName().equals(fg)) return true;      // 在键流自己的界面里
-        OverlayService o = OverlayService.I;
-        return o != null && o.uiShowing();                 // 悬浮面板/编辑页开着
+        if (getPackageName().equals(this.lastPkg == null ? "" : this.lastPkg)) {
+            return true;
+        }
+        OverlayService overlayService = OverlayService.I;
+        return overlayService != null && overlayService.uiShowing();
     }
 
-    private void dropOrphanCapture() {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void dropOrphanCapture() {
         if ((capture != null || liveCapture != null) && !captureOwnerAlive()) {
             Diag.add("捕获来源界面已关闭，丢弃捕获状态，恢复正常按键映射");
             capture = null;
@@ -1466,1096 +1901,1140 @@ public class MapService extends AccessibilityService {
         }
     }
 
-    @Override protected boolean onKeyEvent(KeyEvent event) {
-        if (event == null) return false;
-        if (event.getAction() == KeyEvent.ACTION_DOWN) dropOrphanCapture();
-        if (event.getAction() == KeyEvent.ACTION_DOWN) noteKeyDevice(event);
-        int code = event.getKeyCode();
-        int action = event.getAction();
-        long now = SystemClock.uptimeMillis();
-
-        if (action == KeyEvent.ACTION_DOWN) {
-            lastKeyAt = now;
-            Long prevDown = keyDown.get(code);
-            keyDown.put(code, now);
-            KeyCapture cap = capture;
-            if (cap != null && event.getRepeatCount() == 0) {
+    @Override // android.accessibilityservice.AccessibilityService
+    protected boolean onKeyEvent(KeyEvent keyEvent) {
+        MapItem viewItem;
+        int i;
+        int i2;
+        int dirFor;
+        if (keyEvent == null) {
+            return false;
+        }
+        if (keyEvent.getAction() == 0) {
+            dropOrphanCapture();
+        }
+        if (keyEvent.getAction() == 0) {
+            noteKeyDevice(keyEvent);
+        }
+        int keyCode = keyEvent.getKeyCode();
+        int action = keyEvent.getAction();
+        long uptimeMillis = SystemClock.uptimeMillis();
+        MapItem mapItem = null;
+        if (action == 0) {
+            this.lastKeyAt = uptimeMillis;
+            Long l = this.keyDown.get(Integer.valueOf(keyCode));
+            this.keyDown.put(Integer.valueOf(keyCode), Long.valueOf(uptimeMillis));
+            KeyCapture keyCapture = capture;
+            if (keyCapture != null && keyEvent.getRepeatCount() == 0) {
                 capture = null;
-                try { cap.onCaptured(code); } catch (Throwable ignored) {}
+                try {
+                    keyCapture.onCaptured(keyCode);
+                } catch (Throwable th) {
+                }
                 return true;
             }
-            KeyCapture live = liveCapture;
-            if (live != null && event.getRepeatCount() == 0) {
-                try { live.onCaptured(code); } catch (Throwable ignored) {}
+            KeyCapture keyCapture2 = liveCapture;
+            if (keyCapture2 != null && keyEvent.getRepeatCount() == 0) {
+                try {
+                    keyCapture2.onCaptured(keyCode);
+                } catch (Throwable th2) {
+                }
                 return true;
             }
-            Diag.key(code, "");
-            if (code == Cfg.resetKey(this) && event.getRepeatCount() == 0) {
+            Diag.key(keyCode, "");
+            if (keyCode == Cfg.resetKey(this) && keyEvent.getRepeatCount() == 0) {
                 Diag.add("复位热键");
                 releaseAll();
                 Notif.toast(this, "已复位：松开全部");
                 return true;
             }
-            if (event.getRepeatCount() > 0) {
-                // 长按重复事件：只当心跳，绝不重复触发
-                return down.containsKey(code) || resolve(code, foreground()) != null;
+            if (keyEvent.getRepeatCount() > 0) {
+                return this.down.containsKey(Integer.valueOf(keyCode)) || resolve(keyCode, foreground()) != null;
             }
-            String fg = foreground();
-            // 方案热键优先吃掉，不再当普通键位处理
-            if (hotkeyDown(code, fg, now)) return true;
-            curFg = fg;
-            if (comboDown(code, fg)) return true;
-            MapItem it = resolve(code, fg);
-            // 旧版本没有记录设备：第一次实际用这个键位时补上当前输入设备，方便列表按设备区分。
-            boolean needDevice = it != null && lastKeyDeviceName != null
-                    && lastKeyDeviceName.length() > 0
-                    && ((it.deviceName == null || it.deviceName.length() == 0)
-                    || (lastKeyDeviceIsMouse && !lastKeyDeviceName.equals(it.deviceName)));
-            if (needDevice) {
-                it.deviceId = lastKeyDeviceId;
-                it.deviceName = lastKeyDeviceName;
-                it.deviceIsMouse = lastKeyDeviceIsMouse;
-                try { Cfg.upsert(this, it); } catch (Throwable ignored) {}
+            String foreground = foreground();
+            if (hotkeyDown(keyCode, foreground, uptimeMillis)) {
+                return true;
             }
-            MapItem vw = viewItem();
-            MapItem wl = wheelItem();
-            int d = 0, src = 0;
-            if (vw != null) {
-                int k = vw.dirFor(code);
-                if (k > 0) { d = k; src = 1; }
+            this.curFg = foreground;
+            if (comboDown(keyCode, foreground)) {
+                return true;
             }
-            if (d == 0 && wl != null) {
-                int k = wl.dirFor(code);
-                if (k > 0) { d = k; src = 0; }
+            MapItem resolve = resolve(keyCode, foreground);
+            if (resolve != null && lastKeyDeviceName != null && lastKeyDeviceName.length() > 0 && (resolve.deviceName == null || resolve.deviceName.length() == 0 || (lastKeyDeviceIsMouse && !lastKeyDeviceName.equals(resolve.deviceName)))) {
+                resolve.deviceId = lastKeyDeviceId;
+                resolve.deviceName = lastKeyDeviceName;
+                resolve.deviceIsMouse = lastKeyDeviceIsMouse;
+                try {
+                    Cfg.upsert(this, resolve);
+                } catch (Throwable th3) {
+                }
             }
-            if (d == 0 && it != null && it.dir > 0) {
-                d = it.dir;
-                src = 0;
+            MapItem viewItem2 = viewItem();
+            MapItem wheelItem = wheelItem();
+            if (viewItem2 == null || (i = viewItem2.dirFor(keyCode)) <= 0) {
+                i = 0;
+                i2 = 0;
+            } else {
+                i2 = 1;
             }
-            if (d == 0 && it == null) return false;
-            if (down.containsKey(code)) {
-                if (Cfg.debounceOn(this) && prevDown != null && now - prevDown < Cfg.debounceMs(this)) {
-                    Diag.add("防抖：忽略重复按下 " + Keys.name(code));
+            if (i == 0 && wheelItem != null && (dirFor = wheelItem.dirFor(keyCode)) > 0) {
+                i2 = 0;
+                i = dirFor;
+            }
+            if (i == 0 && resolve != null && resolve.dir > 0) {
+                i = resolve.dir;
+                i2 = 0;
+            }
+            if (i == 0 && resolve == null) {
+                return false;
+            }
+            if (this.down.containsKey(Integer.valueOf(keyCode))) {
+                if (Cfg.debounceOn(this) && l != null && uptimeMillis - l.longValue() < Cfg.debounceMs(this)) {
+                    Diag.add("防抖：忽略重复按下 " + Keys.name(keyCode));
                     return true;
                 }
-                Diag.add("重复按下 " + Keys.name(code) + "，上一步的抬手可能丢了");
+                Diag.add("重复按下 " + Keys.name(keyCode) + "，上一步的抬手可能丢了");
             }
-            if (d > 0) {
-                if (it == null) {
-                    it = new MapItem();
-                    it.keyCode = code;
-                    it.dir = d;
-                    it.enabled = true;
+            if (i > 0) {
+                if (resolve == null) {
+                    resolve = new MapItem();
+                    resolve.keyCode = keyCode;
+                    resolve.dir = i;
+                    resolve.enabled = true;
                 }
-                down.put(code, it);
+                this.down.put(Integer.valueOf(keyCode), resolve);
                 Diag.downs++;
-                dirSrc = src;
-                // 两套永远分表：视野的进 vDirItems，走位的进 dirItems，绝不混用
-                MapItem[] arr = src == 1 ? vDirItems : dirItems;
-                arr[d] = it;
-                if (src == 1) {
-                    // 这个键以前可能被当成走位方向用过：清掉残留，别让它同时把摇杆推走
-                    for (int i = 1; i <= 4; i++) {
-                        if (dirItems[i] != null && dirItems[i].keyCode == code) dirItems[i] = null;
+                this.dirSrc = i2;
+                (i2 == 1 ? this.vDirItems : this.dirItems)[i] = resolve;
+                if (i2 == 1) {
+                    for (int i3 = 1; i3 <= 4; i3++) {
+                        if (this.dirItems[i3] != null && this.dirItems[i3].keyCode == keyCode) {
+                            this.dirItems[i3] = null;
+                        }
                     }
                 }
-                dirSrcOf.put(code, src);
-                if (Cfg.antiOn(this)) activeSrc = src;   // 防干扰：后按的那套接管
+                this.dirSrcOf.put(Integer.valueOf(keyCode), Integer.valueOf(i2));
+                if (Cfg.antiOn(this)) {
+                    this.activeSrc = i2;
+                }
                 applyDirs();
                 return true;
             }
-            down.put(code, it);
+            this.down.put(Integer.valueOf(keyCode), resolve);
             Diag.downs++;
-            if (it.trigHold > 0) scheduleTrigger(code, it);   // 长按触发：按住够久才执行
-            else fire(it);
-            return true;
-        }
-
-        if (action == KeyEvent.ACTION_UP) {
-            keyDown.remove(code);
-            cancelTrigger(code);
-            cancelHotkeyHold(code);
-            comboUp(code);
-            MapItem it = down.remove(code);
-            if (it == null) return false;
-            Diag.ups++;
-            stopRepeat(it.id);
-            Integer s = dirSrcOf.remove(code);
-            int dIdx = it.dir;
-            if (dIdx == 0 && s != null) {
-                // 这个键是视野滑动自己的方向键（键位本身没标方向）
-                MapItem vw = viewItem();
-                if (vw != null) dIdx = vw.dirFor(code);
-            }
-            if (dIdx > 0) {
-                MapItem[] arr = (s != null && s == 1) ? vDirItems : dirItems;
-                MapItem[] other = arr == vDirItems ? dirItems : vDirItems;
-                MapItem remain = null;
-                for (MapItem m : down.values()) if (m.dir == dIdx) remain = m;
-                arr[dIdx] = remain;
-                // 防干扰：当前这套松完了、另一套还按着 → 交还给另一套
-                if (Cfg.antiOn(this) && !hasDir(arr) && hasDir(other))
-                    activeSrc = (arr == vDirItems) ? 0 : 1;
-                applyDirs();
-            } else if (it.mode == MapItem.MODE_HOLD && inj != null) {
-                inj.release(it.id);
+            if (resolve.trigHold > 0) {
+                scheduleTrigger(keyCode, resolve);
+            } else {
+                fire(resolve);
             }
             return true;
         }
-        return false;
-    }
-
-    private int px(MapItem m) { return m.x + Cfg.offsetX(this) + m.ox; }
-
-    private int py(MapItem m) { return m.y + Cfg.offsetY(this) + m.oy; }
-
-    private MapItem usable(MapItem m) {
-        return (m != null && m.positioned() && m.enabled) ? m : null;
-    }
-
-    /** 方向键共用一根手指：单方向点按，两个方向滑到两点中间，形成斜向。 */
-    private int[] wheelCenter() {
-        String fg = curFg;
-        if (fg == null || fg.length() == 0) fg = lastPkg;
-        if (fg == null || fg.length() == 0) {
-            try { fg = foreground(); } catch (Throwable ignored) {}
+        if (action != 1) {
+            return false;
         }
-        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
-        for (MapItem m : items) {
-            if (m.kind != MapItem.KIND_WHEEL || !m.positioned()) continue;
-            if (!Cfg.active(m, this, fg)) continue;
-            return new int[]{m.x + Cfg.offsetX(this) + m.ox, m.y + Cfg.offsetY(this) + m.oy};
+        this.keyDown.remove(Integer.valueOf(keyCode));
+        cancelTrigger(keyCode);
+        cancelHotkeyHold(keyCode);
+        comboUp(keyCode);
+        MapItem remove = this.down.remove(Integer.valueOf(keyCode));
+        if (remove == null) {
+            return false;
+        }
+        Diag.ups++;
+        stopRepeat(remove.id);
+        Integer remove2 = this.dirSrcOf.remove(Integer.valueOf(keyCode));
+        int i4 = remove.dir;
+        if (i4 == 0 && remove2 != null && (viewItem = viewItem()) != null) {
+            i4 = viewItem.dirFor(keyCode);
+        }
+        if (i4 > 0) {
+            MapItem[] mapItemArr = (remove2 == null || remove2.intValue() != 1) ? this.dirItems : this.vDirItems;
+            MapItem[] mapItemArr2 = mapItemArr == this.vDirItems ? this.dirItems : this.vDirItems;
+            for (MapItem mapItem2 : this.down.values()) {
+                if (mapItem2.dir == i4) {
+                    mapItem = mapItem2;
+                }
+            }
+            mapItemArr[i4] = mapItem;
+            if (Cfg.antiOn(this) && !hasDir(mapItemArr) && hasDir(mapItemArr2)) {
+                this.activeSrc = mapItemArr != this.vDirItems ? 1 : 0;
+            }
+            applyDirs();
+        } else if (remove.mode == 1 && this.inj != null) {
+            this.inj.release(remove.id);
+        }
+        return true;
+    }
+
+    private int px(MapItem mapItem) {
+        return mapItem.x + Cfg.offsetX(this) + mapItem.ox;
+    }
+
+    private int py(MapItem mapItem) {
+        return mapItem.y + Cfg.offsetY(this) + mapItem.oy;
+    }
+
+    private MapItem usable(MapItem mapItem) {
+        if (mapItem != null && mapItem.positioned() && mapItem.enabled) {
+            return mapItem;
         }
         return null;
     }
 
-    private int dirCenterX(MapItem up, MapItem dn, MapItem left, MapItem right) {
-        if (left != null && right != null) return (px(left) + px(right)) / 2;
-        if (left != null) return px(left);
-        if (right != null) return px(right);
-        int s = 0, n = 0;
-        if (up != null) { s += px(up); n++; }
-        if (dn != null) { s += px(dn); n++; }
-        return n == 0 ? 0 : s / n;
-    }
-
-    private int dirCenterY(MapItem up, MapItem dn, MapItem left, MapItem right) {
-        if (up != null && dn != null) return (py(up) + py(dn)) / 2;
-        if (up != null) return py(up);
-        if (dn != null) return py(dn);
-        int s = 0, n = 0;
-        if (left != null) { s += py(left); n++; }
-        if (right != null) { s += py(right); n++; }
-        return n == 0 ? 0 : s / n;
-    }
-
-    private double viewUx = 0, viewUy = 0;
-    private int viewCx = 0, viewCy = 0;
-    /** 视野滑动的独立触点：和走位的 JOY_ID(-1) 分开，两边才能同时按。 */
-    private static final int VIEW_ID = -4;
-    private boolean viewDown = false;
-    private int lastViewX = Integer.MIN_VALUE, lastViewY = Integer.MIN_VALUE;
-    /** 键盘滑动的推进节奏：和鼠标一样密，转视角才跟手。 */
-    private static final int VIEW_TICK_MS = 20;
-
-    /** 视野方向键现在按着哪些：直接看物理键，返回 {dx,dy}；一个都没按返回 null。 */
-    private int[] viewKeysDir(MapItem v) {
-        if (v == null) return null;
-        int dx = 0, dy = 0;
-        if (v.ku >= 0 && keyDown.containsKey(v.ku)) dy -= 1;
-        if (v.kd >= 0 && keyDown.containsKey(v.kd)) dy += 1;
-        if (v.kl >= 0 && keyDown.containsKey(v.kl)) dx -= 1;
-        if (v.kr >= 0 && keyDown.containsKey(v.kr)) dx += 1;
-        return (dx == 0 && dy == 0) ? null : new int[]{dx, dy};
-    }
-
-    /** 开一轮视野滑动。循环自己每帧读键：松手就停，别指望别处来通知。 */
-    private void startViewLoop() {
-        h.removeCallbacks(viewTick);
-        h.post(viewTick);
-    }
-
-    /**
-     * 每帧自己判断：还按着就往前滑，松开就抬手。
-     * 和 applyDirs 完全解耦 —— 走位键按下/松开都不会再把视角掐断或让它一直滑。
-     */
-    private final Runnable viewTick = new Runnable() {
-        @Override public void run() {
-            if (inj == null) return;
-            MapItem v = viewItem();
-            int[] dir = (v == null || v.vinput == 1) ? null : viewKeysDir(v);
-            if (dir == null || (Cfg.antiOn(MapService.this) && activeSrc != 1)) {
-                stopView();
-                return;
-            }
-            int[] c = viewCenter(v);
-            viewCx = c[0];
-            viewCy = c[1];
-            double len = Math.hypot(dir[0], dir[1]);
-            viewUx = dir[0] / len;
-            viewUy = dir[1] / len;
-            // 手指被系统或别的注入抬走了：重新按上，别让视角卡死
-            if (viewDown && !inj.heldIds().contains(VIEW_ID)) viewDown = false;
-            int step = viewStepPx(v);
-            if (!viewDown) {
-                int tx = viewCx + (int) Math.round(viewUx * step);
-                int ty = viewCy + (int) Math.round(viewUy * step);
-                if (inj.holdPath(VIEW_ID, viewCx, viewCy, tx, ty, 18)) {
-                    viewDown = true;
-                    lastViewX = tx;
-                    lastViewY = ty;
-                }
-            } else {
-                viewAdvance(lastViewX + (int) Math.round(viewUx * step),
-                        lastViewY + (int) Math.round(viewUy * step));
-            }
-            h.removeCallbacks(this);
-            h.postDelayed(this, VIEW_TICK_MS);
+    /* JADX INFO: Access modifiers changed from: private */
+    public int[] wheelCenter() {
+        String str = this.curFg;
+        if (str == null || str.length() == 0) {
+            str = this.lastPkg;
         }
-    };
-
-    /** 键盘滑动每帧走多远：滑动速度就是每秒的像素数。 */
-    private int viewStepPx(MapItem v) {
-        return Math.max(3, Math.round(Math.max(1, v.vspeed) * VIEW_TICK_MS / 1000f));
+        if (str == null || str.length() == 0) {
+            try {
+                str = foreground();
+            } catch (Throwable th) {
+            }
+        }
+        if (str == null || str.length() == 0 || str.equals(getPackageName())) {
+            return null;
+        }
+        for (MapItem mapItem : this.items) {
+            if (mapItem.kind == 2 && mapItem.positioned() && Cfg.active(mapItem, this, str)) {
+                return new int[]{mapItem.x + Cfg.offsetX(this) + mapItem.ox, mapItem.y + Cfg.offsetY(this) + mapItem.oy};
+            }
+        }
+        return null;
     }
 
-    private void stopView() {
-        h.removeCallbacks(viewTick);
-        if (viewDown && inj != null) inj.release(VIEW_ID);
-        viewDown = false;
-        lastViewX = Integer.MIN_VALUE;
-        lastViewY = Integer.MIN_VALUE;
+    private int dirCenterX(MapItem mapItem, MapItem mapItem2, MapItem mapItem3, MapItem mapItem4) {
+        int i;
+        int i2;
+        if (mapItem3 != null && mapItem4 != null) {
+            return (px(mapItem3) + px(mapItem4)) / 2;
+        }
+        if (mapItem3 != null) {
+            return px(mapItem3);
+        }
+        if (mapItem4 != null) {
+            return px(mapItem4);
+        }
+        if (mapItem != null) {
+            i = px(mapItem) + 0;
+            i2 = 1;
+        } else {
+            i = 0;
+            i2 = 0;
+        }
+        if (mapItem2 != null) {
+            i += px(mapItem2);
+            i2++;
+        }
+        if (i2 == 0) {
+            return 0;
+        }
+        return i / i2;
+    }
+
+    private int dirCenterY(MapItem mapItem, MapItem mapItem2, MapItem mapItem3, MapItem mapItem4) {
+        int i;
+        int i2;
+        if (mapItem != null && mapItem2 != null) {
+            return (py(mapItem) + py(mapItem2)) / 2;
+        }
+        if (mapItem != null) {
+            return py(mapItem);
+        }
+        if (mapItem2 != null) {
+            return py(mapItem2);
+        }
+        if (mapItem3 != null) {
+            i = py(mapItem3) + 0;
+            i2 = 1;
+        } else {
+            i = 0;
+            i2 = 0;
+        }
+        if (mapItem4 != null) {
+            i += py(mapItem4);
+            i2++;
+        }
+        if (i2 == 0) {
+            return 0;
+        }
+        return i / i2;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public int[] viewKeysDir(MapItem mapItem) {
+        if (mapItem == null) {
+            return null;
+        }
+        int i = mapItem.ku;
+        int i2 = JOY_ID;
+        int i3 = (i < 0 || !this.keyDown.containsKey(Integer.valueOf(mapItem.ku))) ? 0 : JOY_ID;
+        if (mapItem.kd >= 0 && this.keyDown.containsKey(Integer.valueOf(mapItem.kd))) {
+            i3++;
+        }
+        if (mapItem.kl < 0 || !this.keyDown.containsKey(Integer.valueOf(mapItem.kl))) {
+            i2 = 0;
+        }
+        if (mapItem.kr >= 0 && this.keyDown.containsKey(Integer.valueOf(mapItem.kr))) {
+            i2++;
+        }
+        if (i2 == 0 && i3 == 0) {
+            return null;
+        }
+        return new int[]{i2, i3};
+    }
+
+    private void startViewLoop() {
+        this.h.removeCallbacks(this.viewTick);
+        this.h.post(this.viewTick);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public int viewStepPx(MapItem mapItem) {
+        return Math.max(3, Math.round((Math.max(1, mapItem.vspeed) * 20) / 1000.0f));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void stopView() {
+        this.h.removeCallbacks(this.viewTick);
+        if (this.viewDown && this.inj != null) {
+            this.inj.release(VIEW_ID);
+        }
+        this.viewDown = false;
+        this.lastViewX = Integer.MIN_VALUE;
+        this.lastViewY = Integer.MIN_VALUE;
     }
 
     private MapItem wheelItem() {
-        String fg = curFg;
-        if (fg == null || fg.length() == 0) fg = lastPkg;
-        if (fg == null || fg.length() == 0) {
-            try { fg = foreground(); } catch (Throwable ignored) {}
+        String str = this.curFg;
+        if (str == null || str.length() == 0) {
+            str = this.lastPkg;
         }
-        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
-        for (MapItem m : items) {
-            if (m.kind != MapItem.KIND_WHEEL || !m.enabled || !m.positioned()) continue;
-            if (!Cfg.active(m, this, fg)) continue;
-            return m;
+        if (str == null || str.length() == 0) {
+            try {
+                str = foreground();
+            } catch (Throwable th) {
+            }
         }
-        return null;
-    }
-
-    private MapItem viewItem() {
-        String fg = curFg;
-        if (fg == null || fg.length() == 0) fg = lastPkg;
-        if (fg == null || fg.length() == 0) {
-            try { fg = foreground(); } catch (Throwable ignored) {}
+        if (str == null || str.length() == 0 || str.equals(getPackageName())) {
+            return null;
         }
-        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
-        for (MapItem m : items) {
-            // 视野滑动不用定位：圆心由「键盘滑动范围」/键位位置/屏幕中心兜底
-            if (m.kind != MapItem.KIND_VIEW || !m.enabled) continue;
-            if (!Cfg.active(m, this, fg)) continue;
-            return m;
+        for (MapItem mapItem : this.items) {
+            if (mapItem.kind == 2 && mapItem.enabled && mapItem.positioned() && Cfg.active(mapItem, this, str)) {
+                return mapItem;
+            }
         }
         return null;
     }
 
-    private boolean hasDir(MapItem[] arr) {
-        for (int i = 1; i < arr.length; i++) if (arr[i] != null) return true;
+    /* JADX INFO: Access modifiers changed from: private */
+    public MapItem viewItem() {
+        String str = this.curFg;
+        if (str == null || str.length() == 0) {
+            str = this.lastPkg;
+        }
+        if (str == null || str.length() == 0) {
+            try {
+                str = foreground();
+            } catch (Throwable th) {
+            }
+        }
+        if (str == null || str.length() == 0 || str.equals(getPackageName())) {
+            return null;
+        }
+        for (MapItem mapItem : this.items) {
+            if (mapItem.kind == 3 && mapItem.enabled && Cfg.active(mapItem, this, str)) {
+                return mapItem;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasDir(MapItem[] mapItemArr) {
+        for (int i = 1; i < mapItemArr.length; i++) {
+            if (mapItemArr[i] != null) {
+                return true;
+            }
+        }
         return false;
     }
 
-    /** 这套配置的四个方向键里，有没有正按着的。 */
-    private boolean sourceHeld(MapItem cfg) {
-        if (cfg == null) return false;
+    private boolean sourceHeld(MapItem mapItem) {
+        if (mapItem == null) {
+            return false;
+        }
         for (int i = 1; i <= 4; i++) {
-            int code = cfg.dirKey(i);
-            if (code >= 0 && down.containsKey(code)) return true;
+            int dirKey = mapItem.dirKey(i);
+            if (dirKey >= 0 && this.down.containsKey(Integer.valueOf(dirKey))) {
+                return true;
+            }
         }
         return false;
     }
 
-    private float accX = 0, accY = 0;
-    private boolean flushQueued = false;
-    /** mouseFlush 是否已排队（不依赖 API 29 的 hasCallbacks）。 */
-    private boolean mouseFlushPending = false;
-    private int idleRetry = 0;
-
-    /** 鼠标停手多久后松开手指（游戏按帧采样，太短会漏掉这段拖动）。 */
-    private static final int MOUSE_IDLE_MS = 250;
-    /** 最后一次真实鼠标事件时刻：idle 判定用它，不看 accX/accY（flush 后清零是正常的）。 */
-    private long lastMouseEventAt = 0;
-    /** 越界绕行的日志节流（绕行会连续发生，别把日志刷爆）。 */
-    private long lastWrapLog = 0;
-
-    /** 鼠标停下后松开手指：让游戏收到一次完整的「按下—移动—抬起」。 */
-    private final Runnable mouseIdle = new Runnable() {
-        @Override public void run() {
-            if (!mouseHeld) return;
-            long now = SystemClock.uptimeMillis();
-            if (mouseFlushPending) return;                          // 还有待发位移
-            long idle = now - lastMouseEventAt;
-            if (idle < MOUSE_IDLE_MS) {
-                h.postDelayed(this, MOUSE_IDLE_MS - idle + 5);      // 不够久就补排，别断链
-                return;
-            }
-            accX = 0;
-            accY = 0;
-            Diag.add("视角静止 " + (now - lastMouseEventAt) + "ms，松开 -2");
-            if (inj != null) {
-                inj.release(MOUSE_ID);
-                if (inj.heldIds().contains(MOUSE_ID)) {
-                    if (idleRetry < 2) {
-                        idleRetry++;
-                        Diag.add("松开 -2 未生效，250ms 后重试 " + idleRetry);
-                        h.postDelayed(this, 250);
-                        return;   // mouseHeld 仍为 true，重试才能进来
-                    }
-                    Diag.add("松开 -2 连续失败，放弃（下次移动会重新按下）");
-                }
-            }
-            mouseHeld = false;   // 只有真的松开（或放弃）之后才置 false
-            idleRetry = 0;
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean otherFingersHeld() {
+        if (this.inj == null) {
+            return false;
         }
-    };
-
-    private final Runnable mouseFlush = new Runnable() {
-        @Override public void run() {
-            flushQueued = false;
-            mouseFlushPending = false;
-            if (inj == null) return;
-            MapItem v = mouseView();
-            if (v == null) {
-                accX = 0;
-                accY = 0;
-                if (mouseHeld) {
-                    mouseHeld = false;
-                    inj.release(MOUSE_ID);
-                }
-                return;
+        List<Integer> heldIds = this.inj.heldIds();
+        for (int i = 0; i < heldIds.size(); i++) {
+            Integer num = heldIds.get(i);
+            if (num != null && num.intValue() != MOUSE_ID) {
+                return true;
             }
-            // 圆心：优先用「鼠标移动范围」里定位过的圆心，没定位过就退回视野键位 / 屏幕中心
-            int mcx = Cfg.mouseCx(MapService.this), mcy = Cfg.mouseCy(MapService.this);
-            int cx = mcx >= 0 ? mcx
-                    : (v.positioned() ? v.x + Cfg.offsetX(MapService.this) + v.ox
-                    : getResources().getDisplayMetrics().widthPixels / 2);
-            int cy = mcy >= 0 ? mcy
-                    : (v.positioned() ? v.y + Cfg.offsetY(MapService.this) + v.oy
-                    : getResources().getDisplayMetrics().heightPixels / 2);
-            float k = Math.max(0.2f, v.vsens / 100f);
-            int dx = (int) Math.max(-260, Math.min(260, accX * k * 2.2f));
-            int dy = (int) Math.max(-260, Math.min(260, accY * k * 2.2f));
-            accX = 0;
-            accY = 0;
-            if (dx == 0 && dy == 0) return;
-
-            int pct = Cfg.mouseRangePct(MapService.this);
-            int mrad = pct <= 0 ? 0 : Math.min(
-                    MapService.this.getResources().getDisplayMetrics().widthPixels,
-                    MapService.this.getResources().getDisplayMetrics().heightPixels) * pct / 100;
-
-            // 第一次按下：从视野中心滑出这一帧的位移（一出手就超出圆圈就收回来）
-            if (!mouseHeld) {
-                int tx = cx + dx, ty = cy + dy;
-                if (mrad > 0) {
-                    int[] c = clampInCircle(cx, cy, tx, ty, mrad);
-                    tx = c[0];
-                    ty = c[1];
-                }
-                if (inj.holdPath(MOUSE_ID, cx, cy, tx, ty, 18)) {
-                    mouseHeld = true;
-                    mouseX = tx;
-                    mouseY = ty;
-                }
-                return;
-            }
-
-            // 手指一直保持按住，每帧只往前推这一帧的位移；游戏按帧采样也不会漏
-            int tx = mouseX + dx;
-            int ty = mouseY + dy;
-            boolean solo = !otherFingersHeld();
-            if (mrad > 0 && solo) {
-                // 只有鼠标一根手指：走圆形范围，越界就在对面圆边上重按（不拖过去，所以不甩）
-                float vx = tx - cx, vy = ty - cy;
-                float dist = (float) Math.hypot(vx, vy);
-                if (dist > mrad) {
-                    float ux = vx / dist, uy = vy / dist;
-                    int nx = Math.round(cx - ux * mrad * 0.92f);
-                    int ny = Math.round(cy - uy * mrad * 0.92f);
-                    inj.rebase(MOUSE_ID, nx, ny);
-                    mouseX = nx;
-                    mouseY = ny;
-                    long now = SystemClock.uptimeMillis();
-                    if (now - lastWrapLog > 200) {
-                        lastWrapLog = now;
-                        Diag.add("视角越界，绕到对面 " + nx + "," + ny);
-                    }
-                    return;
-                }
-            } else if (!solo) {
-                // 别的键（移动/摇杆）还按着时绝不绕行：
-                // 绕行只有两种做法，都试过了——新按下手指游戏会判成双指缩放、视角不转；
-                // 续接滑过去那一帧就是一次大转角，画面抽搐。
-                // 所以这段只把手指限制在屏幕内，始终是同一根手指，视角才顺；
-                // 停手 250ms 会自动松开，下一次按下又从圆心重新开始。
-                int w = getResources().getDisplayMetrics().widthPixels;
-                int h = getResources().getDisplayMetrics().heightPixels;
-                tx = Cfg.clamp(tx, 64, Math.max(64, w - 64));
-                ty = Cfg.clamp(ty, 64, Math.max(64, h - 64));
-            } else {
-                int radius = (int) (Math.min(getResources().getDisplayMetrics().widthPixels,
-                        getResources().getDisplayMetrics().heightPixels) * 0.45f);
-                if (Math.hypot(tx - cx, ty - cy) > Math.max(120, radius)) {
-                    // 没设范围又甩得太远：抬起后在中心重新按下，只补这一帧
-                    inj.release(MOUSE_ID);
-                    mouseHeld = false;
-                    int nx = cx + dx, ny = cy + dy;
-                    if (inj.holdPath(MOUSE_ID, cx, cy, nx, ny, 18)) {
-                        mouseHeld = true;
-                        mouseX = nx;
-                        mouseY = ny;
-                    }
-                    return;
-                }
-            }
-            inj.move(MOUSE_ID, tx, ty, 16);
-            mouseX = tx;
-            mouseY = ty;
-        }
-    };
-
-    /** 除鼠标手指外，是否还有别的手指按着（移动/摇杆/技能键）。 */
-    private boolean otherFingersHeld() {
-        if (inj == null) return false;
-        List<Integer> ids = inj.heldIds();
-        for (int i = 0; i < ids.size(); i++) {
-            Integer id = ids.get(i);
-            if (id != null && id != MOUSE_ID) return true;
         }
         return false;
     }
 
-    /** 把 (x,y) 收进以 (cx,cy) 为圆心、r 为半径的圆里（留一点余量，别贴着边）。 */
-    private int[] clampInCircle(int cx, int cy, int x, int y, int r) {
-        float vx = x - cx, vy = y - cy;
-        float d = (float) Math.hypot(vx, vy);
-        if (d <= r || d < 0.001f) return new int[]{x, y};
-        float s = (r * 0.92f) / d;
-        return new int[]{Math.round(cx + vx * s), Math.round(cy + vy * s)};
+    /* JADX INFO: Access modifiers changed from: private */
+    public int[] clampInCircle(int i, int i2, int i3, int i4, int i5) {
+        float f = i3 - i;
+        float f2 = i4 - i2;
+        float hypot = (float) Math.hypot(f, f2);
+        float f3 = i5;
+        if (hypot <= f3 || hypot < 0.001f) {
+            return new int[]{i3, i4};
+        }
+        float f4 = (f3 * 0.92f) / hypot;
+        return new int[]{Math.round(i + (f * f4)), Math.round(i2 + (f2 * f4))};
     }
 
-    /** 鼠标移动 -> 视角转动：按住一根手指连续滑动，停下约 110ms 才松开。 */
-    public void mousePan(float dx, float dy) {
-        lastMouseEventAt = SystemClock.uptimeMillis();
-        accX += dx;
-        accY += dy;
-        idleRetry = 0;                            // 又动了：重试次数清零
-        h.removeCallbacks(mouseIdle);
-        h.postDelayed(mouseIdle, MOUSE_IDLE_MS);   // 每次鼠标事件重置空闲计时
-        if (!flushQueued) {
-            flushQueued = true;
-            mouseFlushPending = true;
-            h.postDelayed(mouseFlush, 16);   // 33ms 合并一次位移，别让视角注入把方向键挤掉
+    public void mousePan(float f, float f2) {
+        this.lastMouseEventAt = SystemClock.uptimeMillis();
+        this.accX += f;
+        this.accY += f2;
+        this.idleRetry = 0;
+        this.h.removeCallbacks(this.mouseIdle);
+        this.h.postDelayed(this.mouseIdle, 250L);
+        if (!this.flushQueued) {
+            this.flushQueued = true;
+            this.mouseFlushPending = true;
+            this.h.postDelayed(this.mouseFlush, 16L);
         }
     }
 
     public MapItem mouseView() {
-        String fg = curFg;
-        if (fg == null || fg.length() == 0) fg = lastPkg;
-        if (fg == null || fg.length() == 0) {
-            try { fg = foreground(); } catch (Throwable ignored) {}
+        String str = this.curFg;
+        if (str == null || str.length() == 0) {
+            str = this.lastPkg;
         }
-        if (fg == null || fg.length() == 0 || fg.equals(getPackageName())) return null;
-        MapItem any = null;
-        for (MapItem m : items) {
-            if (m.kind != MapItem.KIND_VIEW || !m.enabled || m.vinput != 1) continue;
-            if (!m.matches(fg)) continue;
-            if (Cfg.active(m, this, fg)) return m;
-            if (any == null) any = m;
+        if (str == null || str.length() == 0) {
+            try {
+                str = foreground();
+            } catch (Throwable th) {
+            }
         }
-        // 当前方案里没有就用找到的这条：面板上能点「接管鼠标」，注入就得跟着走
-        return any;
+        MapItem mapItem = null;
+        if (str == null || str.length() == 0 || str.equals(getPackageName())) {
+            return null;
+        }
+        for (MapItem mapItem2 : this.items) {
+            if (mapItem2.kind == 3 && mapItem2.enabled && mapItem2.vinput == 1 && mapItem2.matches(str)) {
+                if (Cfg.active(mapItem2, this, str)) {
+                    return mapItem2;
+                }
+                if (mapItem == null) {
+                    mapItem = mapItem2;
+                }
+            }
+        }
+        return mapItem;
     }
 
     private boolean dirOn(int i) {
-        MapItem m = dirItems[i];
-        return m != null && m.enabled;
+        MapItem mapItem = this.dirItems[i];
+        return mapItem != null && mapItem.enabled;
     }
 
-    /** 视野滑动：方向键只用来表示方向，不需要定位；触点从视野中心往外走。 */
-    /** 键盘滑动的圆形范围：越界就返回圆心对面的坐标（没越界返回 null）。 */
-    private int[] viewWrap(int tx, int ty) {
-        if (inj == null) return null;
-        int cx = Cfg.viewCx(this), cy = Cfg.viewCy(this);
-        if (cx < 0 || cy < 0) { cx = viewCx; cy = viewCy; }
-        if (cx <= 0 && cy <= 0) return null;   // 圆心还没定，不做绕行
-        int gap = Math.min(getResources().getDisplayMetrics().widthPixels,
-                getResources().getDisplayMetrics().heightPixels);
-        int pct = Cfg.viewRangePct(this);
-        // 没设范围也要能一直滑：默认用屏幕短边的 45% 当圈
-        int rad = pct > 0 ? (int) (gap * pct / 100f) : (int) (gap * 0.45f);
-        if (rad <= 0) return null;
-        float vx = tx - cx, vy = ty - cy;
-        float dist = (float) Math.hypot(vx, vy);
-        if (dist <= rad) return null;
-        float ux = vx / dist, uy = vy / dist;
-        return new int[]{Math.round(cx - ux * rad * 0.92f), Math.round(cy - uy * rad * 0.92f)};
+    private int[] viewWrap(int i, int i2) {
+        if (this.inj == null) {
+            return null;
+        }
+        int viewCx = Cfg.viewCx(this);
+        int viewCy = Cfg.viewCy(this);
+        if (viewCx < 0 || viewCy < 0) {
+            viewCx = this.viewCx;
+            viewCy = this.viewCy;
+        }
+        if (viewCx <= 0 && viewCy <= 0) {
+            return null;
+        }
+        int min = Math.min(getResources().getDisplayMetrics().widthPixels, getResources().getDisplayMetrics().heightPixels);
+        int vr = Cfg.viewRangePct(this);
+        int i3 = (int) (vr > 0 ? ((float) (min * vr)) / 100.0f : ((float) min) * 0.45f);
+        if (i3 <= 0) {
+            return null;
+        }
+        float f = i - viewCx;
+        float f2 = i2 - viewCy;
+        float hypot = (float) Math.hypot(f, f2);
+        float f3 = i3;
+        if (hypot <= f3) {
+            return null;
+        }
+        return new int[]{Math.round(viewCx - (((f / hypot) * f3) * 0.92f)), Math.round(viewCy - (((f2 / hypot) * f3) * 0.92f))};
     }
 
-    /** 键盘滑动的圆心：优先用「键盘滑动范围」里定的圆心，再退回键位位置，最后屏幕中心。 */
-    private int[] viewCenter(MapItem v) {
-        int x = Cfg.viewCx(this), y = Cfg.viewCy(this);
-        if (x >= 0 && y >= 0) return new int[]{x, y};
-        if (v != null && v.positioned())
-            return new int[]{v.x + Cfg.offsetX(this) + v.ox, v.y + Cfg.offsetY(this) + v.oy};
-        return new int[]{getResources().getDisplayMetrics().widthPixels / 2,
-                getResources().getDisplayMetrics().heightPixels / 2};
+    /* JADX INFO: Access modifiers changed from: private */
+    public int[] viewCenter(MapItem mapItem) {
+        int viewCx = Cfg.viewCx(this);
+        int viewCy = Cfg.viewCy(this);
+        if (viewCx >= 0 && viewCy >= 0) {
+            return new int[]{viewCx, viewCy};
+        }
+        if (mapItem != null && mapItem.positioned()) {
+            return new int[]{mapItem.x + Cfg.offsetX(this) + mapItem.ox, mapItem.y + Cfg.offsetY(this) + mapItem.oy};
+        }
+        return new int[]{getResources().getDisplayMetrics().widthPixels / 2, getResources().getDisplayMetrics().heightPixels / 2};
     }
 
-    /**
-     * 推一帧：到圈边就在圆心对面重新按下接着滑（和鼠标越界绕行同一套，
-     * rebase 会原地续接其它手指，不会抬起走位那根），没到边就继续挪。
-     */
-    private void viewAdvance(int tx, int ty) {
-        if (inj == null || !viewDown) return;
-        int[] wp = viewWrap(tx, ty);
-        if (wp != null) {
-            inj.rebase(VIEW_ID, wp[0], wp[1]);
-            lastViewX = wp[0];
-            lastViewY = wp[1];
-            Diag.add("键盘滑动越界，绕到对面 " + wp[0] + "," + wp[1]);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void viewAdvance(int i, int i2) {
+        if (this.inj == null || !this.viewDown) {
             return;
         }
-        inj.move(VIEW_ID, tx, ty, VIEW_TICK_MS);
-        lastViewX = tx;
-        lastViewY = ty;
+        int[] viewWrap = viewWrap(i, i2);
+        if (viewWrap != null) {
+            this.inj.rebase(VIEW_ID, viewWrap[0], viewWrap[1]);
+            this.lastViewX = viewWrap[0];
+            this.lastViewY = viewWrap[1];
+            Diag.add("键盘滑动越界，绕到对面 " + viewWrap[0] + "," + viewWrap[1]);
+            return;
+        }
+        this.inj.move(VIEW_ID, i, i2, 20);
+        this.lastViewX = i;
+        this.lastViewY = i2;
     }
 
-    private int dirSrc = 0;   // 0 摇杆；1 视野滑动
-
-    /** 是否还有方向键真的按着（不看 dirItems，避免过期条目让判断失真）。 */
-    private boolean anyDirKeyDown() {
-        for (int d = 1; d <= 4; d++) {
-            MapItem m = dirItems[d];
-            if (m != null && keyDown.containsKey(m.keyCode)) return true;
-            MapItem v = vDirItems[d];
-            if (v != null && keyDown.containsKey(v.keyCode)) return true;
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean anyDirKeyDown() {
+        for (int i = 1; i <= 4; i++) {
+            MapItem mapItem = this.dirItems[i];
+            if (mapItem != null && this.keyDown.containsKey(Integer.valueOf(mapItem.keyCode))) {
+                return true;
+            }
+            MapItem mapItem2 = this.vDirItems[i];
+            if (mapItem2 != null && this.keyDown.containsKey(Integer.valueOf(mapItem2.keyCode))) {
+                return true;
+            }
         }
         return false;
     }
 
-    private void applyDirs() {
-        if (inj == null) return;
-        boolean anti = Cfg.antiOn(this);
-        MapItem view = viewItem();
-
-        // ① 视野滑动：自己的触点 VIEW_ID；循环每帧自己读键、自己停，这里只负责把它叫起来
-        if (view != null && view.vinput == 0 && viewKeysDir(view) != null) startViewLoop();
-
-        // ② 走位 / 摇杆：始终只认 dirItems，用 JOY_ID；防干扰开着时让给视野滑动
-        if (anti && activeSrc == 1) {
-            if (joyDown && !zeroPending) {
-                zeroPending = true;
-                h.postDelayed(zeroRelease, 55);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyDirs() {
+        int dirCenterY;
+        int i;
+        int i2;
+        int i3;
+        int i4;
+        int i5;
+        if (this.inj == null) {
+            return;
+        }
+        boolean antiOn = Cfg.antiOn(this);
+        MapItem viewItem = viewItem();
+        if (viewItem != null && viewItem.vinput == 0 && viewKeysDir(viewItem) != null) {
+            startViewLoop();
+        }
+        if (antiOn && this.activeSrc == 1) {
+            if (this.joyDown && !this.zeroPending) {
+                this.zeroPending = true;
+                this.h.postDelayed(this.zeroRelease, 55L);
+                return;
             }
             return;
         }
-        MapItem[] arr = dirItems;
-        // 方向是否真的按着，以物理键为准（keyDown），不信 dirItems 里的残留条目
-        for (int d = 1; d <= 4; d++) {
-            MapItem m = arr[d];
-            boolean on = m != null && keyDown.containsKey(m.keyCode);
-            if (on != dirPhys[d]) {
-                dirPhys[d] = on;
-                dirGen++;
-                if (on) {
-                    pressedKeys[d] = m.keyCode;
-                    Diag.add("keyDown " + DIR_NAME[d] + " gen=" + dirGen + " 键=" + m.keyCode);
+        MapItem[] mapItemArr = this.dirItems;
+        int i6 = 1;
+        while (true) {
+            if (i6 > 4) {
+                break;
+            }
+            MapItem mapItem = mapItemArr[i6];
+            boolean z = mapItem != null && this.keyDown.containsKey(Integer.valueOf(mapItem.keyCode));
+            if (z != this.dirPhys[i6]) {
+                this.dirPhys[i6] = z;
+                this.dirGen++;
+                if (z) {
+                    this.pressedKeys[i6] = mapItem.keyCode;
+                    Diag.add("keyDown " + DIR_NAME[i6] + " gen=" + this.dirGen + " 键=" + mapItem.keyCode);
                 } else {
-                    int k = pressedKeys[d];
-                    pressedKeys[d] = 0;
-                    Diag.add("keyUp " + DIR_NAME[d] + " gen=" + dirGen + " 键=" + k);
+                    int i7 = this.pressedKeys[i6];
+                    this.pressedKeys[i6] = 0;
+                    Diag.add("keyUp " + DIR_NAME[i6] + " gen=" + this.dirGen + " 键=" + i7);
                 }
             }
+            i6++;
         }
-        MapItem up = dirPhys[1] ? usable(arr[1]) : null;
-        MapItem dn = dirPhys[2] ? usable(arr[2]) : null;
-        MapItem left = dirPhys[3] ? usable(arr[3]) : null;
-        MapItem right = dirPhys[4] ? usable(arr[4]) : null;
-        int dx = (dirPhys[4] ? 1 : 0) - (dirPhys[3] ? 1 : 0);
-        int dy = (dirPhys[2] ? 1 : 0) - (dirPhys[1] ? 1 : 0);
-        // 探针：方向状态变化才打，避免刷屏
-        String dirSig = dx + "," + dy + "," + joyDown + "," + zeroPending + "," + dirGen
-                + dirPhys[1] + dirPhys[2] + dirPhys[3] + dirPhys[4];
-        if (!dirSig.equals(lastDirSig)) {
-            lastDirSig = dirSig;
-            Diag.add("方向 dx=" + dx + " dy=" + dy
-                    + " 上下左右=" + dirPhys[1] + dirPhys[2] + dirPhys[3] + dirPhys[4]
-                    + " gen=" + dirGen
-                    + " joyDown=" + joyDown + " 待松=" + zeroPending
-                    + " 按着=" + keyDown.keySet());
+        MapItem usable = this.dirPhys[1] ? usable(mapItemArr[1]) : null;
+        MapItem usable2 = this.dirPhys[2] ? usable(mapItemArr[2]) : null;
+        MapItem usable3 = this.dirPhys[3] ? usable(mapItemArr[3]) : null;
+        MapItem usable4 = this.dirPhys[4] ? usable(mapItemArr[4]) : null;
+        int i8 = (this.dirPhys[4] ? 1 : 0) - (this.dirPhys[3] ? 1 : 0);
+        int i9 = (this.dirPhys[2] ? 1 : 0) - (this.dirPhys[1] ? 1 : 0);
+        String str = i8 + "," + i9 + "," + this.joyDown + "," + this.zeroPending + "," + this.dirGen + this.dirPhys[1] + this.dirPhys[2] + this.dirPhys[3] + this.dirPhys[4];
+        if (!str.equals(this.lastDirSig)) {
+            this.lastDirSig = str;
+            Diag.add("方向 dx=" + i8 + " dy=" + i9 + " 上下左右=" + this.dirPhys[1] + this.dirPhys[2] + this.dirPhys[3] + this.dirPhys[4] + " gen=" + this.dirGen + " joyDown=" + this.joyDown + " 待松=" + this.zeroPending + " 按着=" + this.keyDown.keySet());
         }
-        if (dx == 0 && dy == 0) {
-            if (joyDown && anyDirKeyDown()) {
-                // 相反方向同时按着（互相抵消）：把摇杆滑回圆心，但手指绝不抬起
-                zeroPending = false;
-                h.removeCallbacks(zeroRelease);
-                int[] c0 = wheelCenter();
-                int mx = c0 != null ? c0[0] : joyCx;
-                int my = c0 != null ? c0[1] : joyCy;
-                if (mx != Integer.MIN_VALUE && (lastJoyX != mx || lastJoyY != my)) {
-                    inj.move(JOY_ID, mx, my, 40);
-                    lastJoyX = mx;
-                    lastJoyY = my;
+        if (i8 == 0 && i9 == 0) {
+            if (this.joyDown && anyDirKeyDown()) {
+                this.zeroPending = false;
+                this.h.removeCallbacks(this.zeroRelease);
+                int[] wheelCenter = wheelCenter();
+                int i10 = wheelCenter != null ? wheelCenter[0] : this.joyCx;
+                int i11 = wheelCenter != null ? wheelCenter[1] : this.joyCy;
+                if (i10 != Integer.MIN_VALUE) {
+                    if (this.lastJoyX != i10 || this.lastJoyY != i11) {
+                        this.inj.move(JOY_ID, i10, i11, 40);
+                        this.lastJoyX = i10;
+                        this.lastJoyY = i11;
+                        return;
+                    }
+                    return;
                 }
                 return;
             }
-            // 方向键都抬起了：先等 55ms，滚动换向时不至于松手
-            if (joyDown && !zeroPending) {
-                zeroPending = true;
-                h.postDelayed(zeroRelease, 55);
+            if (this.joyDown && !this.zeroPending) {
+                this.zeroPending = true;
+                this.h.postDelayed(this.zeroRelease, 55L);
+                return;
             }
             return;
         }
-        if (zeroPending) {
-            zeroPending = false;
-            h.removeCallbacks(zeroRelease);
+        if (this.zeroPending) {
+            this.zeroPending = false;
+            this.h.removeCallbacks(this.zeroRelease);
         }
-
-
-        int[] wc = wheelCenter();
-        int cx, cy;
-        if (wc != null) {
-            cx = wc[0];
-            cy = wc[1];
+        int[] wheelCenter2 = wheelCenter();
+        if (wheelCenter2 != null) {
+            int i12 = wheelCenter2[0];
+            dirCenterY = wheelCenter2[1];
+            i = i12;
         } else {
-            cx = dirCenterX(up, dn, left, right);
-            cy = dirCenterY(up, dn, left, right);
+            int dirCenterX = dirCenterX(usable, usable2, usable3, usable4);
+            dirCenterY = dirCenterY(usable, usable2, usable3, usable4);
+            i = dirCenterX;
         }
-
-        // 目标点：有定位的键位就用键位坐标，没有就用圆心 ∓ 默认半径
-        MapItem wl = wheelItem();
-        int R = wl != null ? wl.wheelRadiusPx() : 170;
-        int xL = left != null ? px(left) : cx - R;
-        int xR = right != null ? px(right) : cx + R;
-        int yU = up != null ? py(up) : cy - R;
-        int yD = dn != null ? py(dn) : cy + R;
-        int tx, ty;
-        if (dx != 0 && dy != 0) {
-            // 斜向取两条方向线的交点
-            tx = dx < 0 ? xL : xR;
-            ty = dy < 0 ? yU : yD;
-        } else if (dx != 0) {
-            tx = dx < 0 ? xL : xR;
-            ty = cy;
-        } else {
-            tx = cx;
-            ty = dy < 0 ? yU : yD;
-        }
-
-        if (!joyDown) {
-            // 一律从圆心滑到目标点：游戏把“按下点”当摇杆原点，原地按下不会被识别成移动，
-            // 所以单个方向键会偶发没反应，而两个键以上因为后面还有一次位移就正常。
-            int[] from = startPoint(tx, ty, cx, cy, dx, dy);
-            inj.setPivot(cx, cy);
-            if (inj.holdPath(JOY_ID, from[0], from[1], tx, ty, 24)) {
-                joyDown = true;
-                joyCx = cx; joyCy = cy;
-                lastJoyX = tx;
-                lastJoyY = ty;
-            } else if (inj.hold(JOY_ID, tx, ty)) {
-                inj.setPivot(from[0], from[1]);
-                joyDown = true;
-                lastJoyX = tx;
-                lastJoyY = ty;
-            } else {
-                inj.clearPivot();
+        MapItem wheelItem = wheelItem();
+        int wheelRadiusPx = wheelItem != null ? wheelItem.wheelRadiusPx() : 170;
+        int px = usable3 != null ? px(usable3) : i - wheelRadiusPx;
+        int px2 = usable4 != null ? px(usable4) : i + wheelRadiusPx;
+        int py = usable != null ? py(usable) : dirCenterY - wheelRadiusPx;
+        int py2 = usable2 != null ? py(usable2) : wheelRadiusPx + dirCenterY;
+        if (i8 != 0 && i9 != 0) {
+            if (i8 >= 0) {
+                px = px2;
             }
+            if (i9 >= 0) {
+                py = py2;
+            }
+            i3 = px;
+            i2 = py;
+        } else if (i8 != 0) {
+            if (i8 >= 0) {
+                px = px2;
+            }
+            i3 = px;
+            i2 = dirCenterY;
+        } else {
+            if (i9 >= 0) {
+                py = py2;
+            }
+            i2 = py;
+            i3 = i;
+        }
+        if (!this.joyDown) {
+            int i13 = i;
+            int[] startPoint = startPoint(i3, i2, i, dirCenterY, i8, i9);
+            this.inj.setPivot(i13, dirCenterY);
+            if (this.inj.holdPath(JOY_ID, startPoint[0], startPoint[1], i3, i2, 24)) {
+                this.joyDown = true;
+                this.joyCx = i13;
+                this.joyCy = dirCenterY;
+                this.lastJoyX = i3;
+                this.lastJoyY = i2;
+                return;
+            }
+            if (this.inj.hold(JOY_ID, i3, i2)) {
+                this.inj.setPivot(startPoint[0], startPoint[1]);
+                this.joyDown = true;
+                this.lastJoyX = i3;
+                this.lastJoyY = i2;
+                return;
+            }
+            this.inj.clearPivot();
             return;
         }
-        if (lastJoyX == Integer.MIN_VALUE) {
-            inj.move(JOY_ID, tx, ty, 30);
-            lastJoyX = tx;
-            lastJoyY = ty;
+        int i14 = i;
+        if (this.lastJoyX == Integer.MIN_VALUE) {
+            this.inj.move(JOY_ID, i3, i2, 30);
+            this.lastJoyX = i3;
+            this.lastJoyY = i2;
             return;
         }
-        if (tx == lastJoyX && ty == lastJoyY) return;
-
-        double a0 = Math.atan2(lastJoyY - cy, lastJoyX - cx);
-        double a1 = Math.atan2(ty - cy, tx - cx);
-        double d = a1 - a0;
-        while (d > Math.PI) d -= Math.PI * 2;
-        while (d < -Math.PI) d += Math.PI * 2;
-
-        if (Math.abs(d) < 0.03 || Math.abs(d) > Math.toRadians(140)) {
-            inj.move(JOY_ID, tx, ty, Math.abs(d) > Math.toRadians(140) ? 70 : 30);
-            lastJoyX = tx;
-            lastJoyY = ty;
+        if (i3 == this.lastJoyX && i2 == this.lastJoyY) {
             return;
         }
-
-        int steps = (int) Math.ceil(Math.abs(d) / 0.12);
-        if (steps < 4) steps = 4;
-        if (steps > 18) steps = 18;
-        int dur = (int) Math.max(35, Math.min(100, Math.abs(d) * 60));
-        float r0 = (float) Math.hypot(lastJoyX - cx, lastJoyY - cy);
-        float r1 = (float) Math.hypot(tx - cx, ty - cy);
-        int[] xs = new int[steps];
-        int[] ys = new int[steps];
-        for (int i = 1; i <= steps; i++) {
-            double a = a0 + d * i / steps;
-            float rr = r0 + (r1 - r0) * i / steps;
-            xs[i - 1] = cx + Math.round((float) Math.cos(a) * rr);
-            ys[i - 1] = cy + Math.round((float) Math.sin(a) * rr);
+        double atan2 = Math.atan2(this.lastJoyY - dirCenterY, this.lastJoyX - i14);
+        double d = i2 - dirCenterY;
+        int i15 = i2;
+        double d2 = i3 - i14;
+        double atan22 = Math.atan2(d, d2) - atan2;
+        while (atan22 > 3.141592653589793d) {
+            atan22 -= 6.283185307179586d;
         }
-        xs[steps - 1] = tx;
-        ys[steps - 1] = ty;
-        inj.movePath(JOY_ID, xs, ys, dur);
-        lastJoyX = tx;
-        lastJoyY = ty;
+        while (atan22 < -3.141592653589793d) {
+            atan22 += 6.283185307179586d;
+        }
+        if (Math.abs(atan22) < 0.03d) {
+            i4 = i3;
+            i5 = i15;
+        } else {
+            if (Math.abs(atan22) <= Math.toRadians(140.0d)) {
+                int i16 = i3;
+                int ceil = (int) Math.ceil(Math.abs(atan22) / 0.12d);
+                int i17 = ceil >= 4 ? ceil : 4;
+                if (i17 > 18) {
+                    i17 = 18;
+                }
+                int max = (int) Math.max(35.0d, Math.min(100.0d, Math.abs(atan22) * 60.0d));
+                float hypot = (float) Math.hypot(this.lastJoyX - i14, this.lastJoyY - dirCenterY);
+                float hypot2 = (float) Math.hypot(d2, d);
+                int[] iArr = new int[i17];
+                int[] iArr2 = new int[i17];
+                int i18 = 1;
+                while (i18 <= i17) {
+                    int i19 = i18;
+                    double d3 = atan2 + ((i18 * atan22) / i17);
+                    float f = (((hypot2 - hypot) * i19) / i17) + hypot;
+                    int i20 = i19 + JOY_ID;
+                    iArr[i20] = Math.round(((float) Math.cos(d3)) * f) + i14;
+                    iArr2[i20] = Math.round(((float) Math.sin(d3)) * f) + dirCenterY;
+                    i18 = i19 + 1;
+                    hypot = hypot;
+                    hypot2 = hypot2;
+                }
+                int i21 = i17 - 1;
+                iArr[i21] = i16;
+                iArr2[i21] = i15;
+                this.inj.movePath(JOY_ID, iArr, iArr2, max);
+                this.lastJoyX = i16;
+                this.lastJoyY = i15;
+                return;
+            }
+            i4 = i3;
+            i5 = i15;
+        }
+        this.inj.move(JOY_ID, i4, i5, Math.abs(atan22) > Math.toRadians(140.0d) ? 70 : 30);
+        this.lastJoyX = i4;
+        this.lastJoyY = i5;
     }
 
-    /** 按钮重建后等手势稳定，再补一个 MOVE；避免刚按下时续接失败。 */
-    /** 摇杆起点：正常取圆心；圆心离目标太远或重合时，沿反方向退一段，保证一定产生位移。 */
-    private int[] startPoint(int tx, int ty, int cx, int cy, int dx, int dy) {
-        double dist = Math.hypot(tx - cx, ty - cy);
-        if (dist >= 16 && dist <= 220) return new int[]{cx, cy};
-        if (dist > 220) {
-            double k = 220 / dist;
-            return new int[]{(int) Math.round(tx + (cx - tx) * k),
-                    (int) Math.round(ty + (cy - ty) * k)};
+    private int[] startPoint(int i, int i2, int i3, int i4, int i5, int i6) {
+        double hypot = Math.hypot(i - i3, i2 - i4);
+        if (hypot >= 16.0d && hypot <= 220.0d) {
+            return new int[]{i3, i4};
         }
-        int len = 88;
-        if (dy < 0) return new int[]{tx, ty + len};
-        if (dy > 0) return new int[]{tx, ty - len};
-        if (dx < 0) return new int[]{tx + len, ty};
-        if (dx > 0) return new int[]{tx - len, ty};
-        return new int[]{tx, ty + len};
+        if (hypot <= 220.0d) {
+            return i6 < 0 ? new int[]{i, i2 + 88} : i6 > 0 ? new int[]{i, i2 - 88} : i5 < 0 ? new int[]{i + 88, i2} : i5 > 0 ? new int[]{i - 88, i2} : new int[]{i, i2 + 88};
+        }
+        double d = 220.0d / hypot;
+        return new int[]{(int) Math.round(i + ((i3 - i) * d)), (int) Math.round(i2 + ((i4 - i2) * d))};
     }
 
-    private final java.util.Random rnd = new java.util.Random();
-
-    /** 按钮区域内随机：jitter < 0 时半径跟着按钮大小走，不写死数值。 */
-    private int effJitter(MapItem it) {
-        if (it.jitter > 0) return it.jitter;
-        if (it.jitter < 0) {
-            int rr = it.size > 0 ? it.size : (int) (18 * getResources().getDisplayMetrics().density);
-            return Math.max(6, rr);
+    private int effJitter(MapItem mapItem) {
+        if (mapItem.jitter > 0) {
+            return mapItem.jitter;
+        }
+        if (mapItem.jitter < 0) {
+            return Math.max(6, mapItem.size > 0 ? mapItem.size : (int) (getResources().getDisplayMetrics().density * 18.0f));
         }
         return 0;
     }
 
-    /** 自动偏移：在以 (x,y) 为圆心、半径 r 的圆里随机取一个落点。 */
-    private int[] jittered(int r, int x, int y) {
-        if (r <= 0) return new int[]{x, y};
-        double a = rnd.nextDouble() * Math.PI * 2;
-        double d = Math.sqrt(rnd.nextDouble()) * r;
-        int nx = x + (int) Math.round(Math.cos(a) * d);
-        int ny = y + (int) Math.round(Math.sin(a) * d);
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
-        nx = Cfg.clamp(nx, 2, dm.widthPixels - 2);
-        ny = Cfg.clamp(ny, 2, dm.heightPixels - 2);
-        return new int[]{nx, ny};
+    /* JADX INFO: Access modifiers changed from: private */
+    public int[] jittered(int i, int i2, int i3) {
+        if (i <= 0) {
+            return new int[]{i2, i3};
+        }
+        double nextDouble = this.rnd.nextDouble() * 3.141592653589793d * 2.0d;
+        double sqrt = Math.sqrt(this.rnd.nextDouble()) * i;
+        int round = i2 + ((int) Math.round(Math.cos(nextDouble) * sqrt));
+        int round2 = i3 + ((int) Math.round(Math.sin(nextDouble) * sqrt));
+        DisplayMetrics displayMetrics = getResources().getDisplayMetrics();
+        return new int[]{Cfg.clamp(round, 2, displayMetrics.widthPixels - 2), Cfg.clamp(round2, 2, displayMetrics.heightPixels - 2)};
     }
 
-    private void fire(MapItem it) {
-        if (inj == null) return;
-        // 加按新手指之前，先把“待松”的方向真正松开，别让新手势把它打断
-        if (zeroPending) {
-            zeroPending = false;
-            h.removeCallbacks(zeroRelease);
-            Diag.add("加按前提交待松方向 gen=" + dirGen);
-            zeroRelease.run();
+    /* JADX INFO: Access modifiers changed from: private */
+    public void fire(MapItem mapItem) {
+        if (this.inj == null) {
+            return;
         }
-        if (!it.positioned()) {
-            Diag.add("键位「" + it.title() + "」还没有定位");
+        if (this.zeroPending) {
+            this.zeroPending = false;
+            this.h.removeCallbacks(this.zeroRelease);
+            Diag.add("加按前提交待松方向 gen=" + this.dirGen);
+            this.zeroRelease.run();
+        }
+        if (!mapItem.positioned()) {
+            Diag.add("键位「" + mapItem.title() + "」还没有定位");
             Diag.lastError = "键位未定位";
-            toast("「" + it.title() + "」还没定位，先在悬浮窗里定位");
+            toast("「" + mapItem.title() + "」还没定位，先在悬浮窗里定位");
             return;
         }
-        int x = it.x + Cfg.offsetX(this) + it.ox;
-        int y = it.y + Cfg.offsetY(this) + it.oy;
-        if (!it.isSwipe()) {
-            int[] jp = jittered(effJitter(it), x, y);
-            x = jp[0];
-            y = jp[1];
+        int offsetX = mapItem.x + Cfg.offsetX(this) + mapItem.ox;
+        int offsetY = mapItem.y + Cfg.offsetY(this) + mapItem.oy;
+        if (!mapItem.isSwipe()) {
+            int[] jittered = jittered(effJitter(mapItem), offsetX, offsetY);
+            int i = jittered[0];
+            offsetY = jittered[1];
+            offsetX = i;
         }
-        if (it.isSwipe()) {
-            final int sx = it.sx + Cfg.offsetX(this) + it.ox;
-            final int sy = it.sy + Cfg.offsetY(this) + it.oy;
-            if (it.mode == MapItem.MODE_DRAG) {
-                // 拖动：先等设定好的延迟，再滑到终点
-                final int dur = Math.max(80, it.dragMs);
-                final int tx = x, ty = y;
-                h.postDelayed(new Runnable() {
-                    @Override public void run() {
-                        if (inj != null) inj.swipe(sx, sy, tx, ty, dur);
+        if (mapItem.isSwipe()) {
+            final int offsetX2 = mapItem.sx + Cfg.offsetX(this) + mapItem.ox;
+            final int offsetY2 = mapItem.sy + Cfg.offsetY(this) + mapItem.oy;
+            if (mapItem.mode == 3) {
+                final int max = Math.max(80, mapItem.dragMs);
+                final int i2 = offsetX;
+                final int i3 = offsetY;
+                this.h.postDelayed(new Runnable() { // from class: com.keyflow.MapService.15
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        if (MapService.this.inj != null) {
+                            MapService.this.inj.swipe(offsetX2, offsetY2, i2, i3, max);
+                        }
                     }
-                }, Math.max(0, it.dragDelay));
-            } else {
-                inj.swipe(sx, sy, x, y, 130);
+                }, Math.max(0, mapItem.dragDelay));
+                return;
             }
+            this.inj.swipe(offsetX2, offsetY2, offsetX, offsetY, 130);
             return;
         }
-        if (it.mode == MapItem.MODE_TAP) {
-            inj.tap(x, y, Cfg.tapMs(this));
-        } else if (it.mode == MapItem.MODE_REPEAT) {
-            startRepeat(it, x, y);
+        if (mapItem.mode == 0) {
+            this.inj.tap(offsetX, offsetY, Cfg.tapMs(this));
+        } else if (mapItem.mode == 2) {
+            startRepeat(mapItem, offsetX, offsetY);
         } else {
-            inj.hold(it.id, x, y);
+            this.inj.hold(mapItem.id, offsetX, offsetY);
         }
     }
 
-    /** 长按触发：按住够久才执行；中途松开就取消。 */
-    private void scheduleTrigger(final int code, final MapItem it) {
-        cancelTrigger(code);
-        Runnable r = new Runnable() {
-            @Override public void run() {
-                trigs.remove(code);
-                if (!down.containsKey(code)) return;
-                fire(it);
+    private void scheduleTrigger(final int i, final MapItem mapItem) {
+        cancelTrigger(i);
+        Runnable runnable = new Runnable() { // from class: com.keyflow.MapService.16
+            @Override // java.lang.Runnable
+            public void run() {
+                MapService.this.trigs.remove(Integer.valueOf(i));
+                if (MapService.this.down.containsKey(Integer.valueOf(i))) {
+                    MapService.this.fire(mapItem);
+                }
             }
         };
-        trigs.put(code, r);
-        h.postDelayed(r, Math.max(80, it.trigHold));
+        this.trigs.put(Integer.valueOf(i), runnable);
+        this.h.postDelayed(runnable, Math.max(80, mapItem.trigHold));
     }
 
-    private void cancelTrigger(int code) {
-        Runnable r = trigs.remove(code);
-        if (r != null) h.removeCallbacks(r);
+    private void cancelTrigger(int i) {
+        Runnable remove = this.trigs.remove(Integer.valueOf(i));
+        if (remove != null) {
+            this.h.removeCallbacks(remove);
+        }
     }
 
-    private void startRepeat(final MapItem it, final int x, final int y) {
-        stopRepeat(it.id);
-        final int gap = it.repeatMs > 0 ? it.repeatMs : Cfg.repeatMs(this);
-        final int jr = effJitter(it);
-        Runnable r = new Runnable() {
-            @Override public void run() {
-                if (!activeItem(it) || inj == null) return;
-                int[] p = jittered(jr, x, y);   // 连点每一发都换个落点
-                inj.tap(p[0], p[1], Cfg.tapMs(MapService.this));
-                h.postDelayed(this, gap);
+    private void startRepeat(final MapItem mapItem, final int i, final int i2) {
+        stopRepeat(mapItem.id);
+        final int repeatMs = mapItem.repeatMs > 0 ? mapItem.repeatMs : Cfg.repeatMs(this);
+        final int effJitter = effJitter(mapItem);
+        Runnable runnable = new Runnable() { // from class: com.keyflow.MapService.17
+            @Override // java.lang.Runnable
+            public void run() {
+                if (MapService.this.activeItem(mapItem) && MapService.this.inj != null) {
+                    int[] jittered = MapService.this.jittered(effJitter, i, i2);
+                    MapService.this.inj.tap(jittered[0], jittered[1], Cfg.tapMs(MapService.this));
+                    MapService.this.h.postDelayed(this, repeatMs);
+                }
             }
         };
-        repeaters.put(it.id, r);
-        h.post(r);
+        this.repeaters.put(Integer.valueOf(mapItem.id), runnable);
+        this.h.post(runnable);
     }
 
-    private void stopRepeat(int itemId) {
-        Runnable r = repeaters.remove(itemId);
-        if (r != null) h.removeCallbacks(r);
+    private void stopRepeat(int i) {
+        Runnable remove = this.repeaters.remove(Integer.valueOf(i));
+        if (remove != null) {
+            this.h.removeCallbacks(remove);
+        }
     }
 
-    /** 这条键位现在是否处于「按下」状态（单键看按键表，组合看组合表）。 */
-    private boolean activeItem(MapItem it) {
-        if (it == null) return false;
-        if (it.hasCombo()) return comboHeld.containsKey(it.id);
-        return down.containsKey(it.keyCode);
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean activeItem(MapItem mapItem) {
+        if (mapItem == null) {
+            return false;
+        }
+        return mapItem.hasCombo() ? this.comboHeld.containsKey(Integer.valueOf(mapItem.id)) : this.down.containsKey(Integer.valueOf(mapItem.keyCode));
     }
 
-    private boolean allDown(int[] keys) {
-        if (keys == null) return false;
-        for (int k : keys) if (!keyDown.containsKey(k)) return false;
+    private boolean allDown(int[] iArr) {
+        if (iArr == null) {
+            return false;
+        }
+        for (int i : iArr) {
+            if (!this.keyDown.containsKey(Integer.valueOf(i))) {
+                return false;
+            }
+        }
         return true;
     }
 
-    /** 组合键按下判定；真的触发时返回 true，把这次按键吃掉，避免再触发单键映射。 */
-    private boolean comboDown(int code, String fg) {
-        if (fg == null || fg.length() == 0) return false;
-        boolean fired = false;
-        long now = SystemClock.uptimeMillis();
-        for (MapItem it : items) {
-            if (it.kind != MapItem.KIND_KEY || !it.hasCombo() || !it.enabled) continue;
-            if (!MapItem.has(it.comboKeys, code)) continue;
-            if (!Cfg.active(it, this, fg)) continue;
-            if (it.combo == 0) {
-                if (comboHeld.containsKey(it.id)) continue;
-                if (!allDown(it.comboKeys)) continue;
-                fire(it);
-                comboHeld.put(it.id, it);
-                comboTrigger.put(it.id, code);
-                fired = true;
-            } else {
-                int step = seqStep.containsKey(it.id) ? seqStep.get(it.id) : 0;
-                long last = seqAt.containsKey(it.id) ? seqAt.get(it.id) : 0L;
-                if (now - last > 1500) step = 0;
-                if (code == it.comboKeys[step]) {
-                    step++;
-                    seqAt.put(it.id, now);
-                    if (step >= it.comboKeys.length) {
-                        seqStep.put(it.id, 0);
-                        fire(it);
-                        if (!comboHeld.containsKey(it.id)) comboTrigger.put(it.id, code);
-                        comboHeld.put(it.id, it);
-                        fired = true;
-                    } else {
-                        seqStep.put(it.id, step);
+    private boolean comboDown(int i, String str) {
+        if (str == null || str.length() == 0) {
+            return false;
+        }
+        long uptimeMillis = SystemClock.uptimeMillis();
+        boolean z = false;
+        for (MapItem mapItem : this.items) {
+            if (mapItem.kind == 0 && mapItem.hasCombo() && mapItem.enabled && MapItem.has(mapItem.comboKeys, i) && Cfg.active(mapItem, this, str)) {
+                if (mapItem.combo == 0) {
+                    if (!this.comboHeld.containsKey(Integer.valueOf(mapItem.id)) && allDown(mapItem.comboKeys)) {
+                        fire(mapItem);
+                        this.comboHeld.put(Integer.valueOf(mapItem.id), mapItem);
+                        this.comboTrigger.put(Integer.valueOf(mapItem.id), Integer.valueOf(i));
+                        z = true;
                     }
-                } else if (code == it.comboKeys[0]) {
-                    seqStep.put(it.id, 1);
-                    seqAt.put(it.id, now);
                 } else {
-                    seqStep.put(it.id, 0);
+                    int intValue = this.seqStep.containsKey(Integer.valueOf(mapItem.id)) ? this.seqStep.get(Integer.valueOf(mapItem.id)).intValue() : 0;
+                    if (uptimeMillis - (this.seqAt.containsKey(Integer.valueOf(mapItem.id)) ? this.seqAt.get(Integer.valueOf(mapItem.id)).longValue() : 0L) > FG_UNKNOWN_AFTER_MS) {
+                        intValue = 0;
+                    }
+                    if (i != mapItem.comboKeys[intValue]) {
+                        if (i == mapItem.comboKeys[0]) {
+                            this.seqStep.put(Integer.valueOf(mapItem.id), 1);
+                            this.seqAt.put(Integer.valueOf(mapItem.id), Long.valueOf(uptimeMillis));
+                        } else {
+                            this.seqStep.put(Integer.valueOf(mapItem.id), 0);
+                        }
+                    } else {
+                        int i2 = intValue + 1;
+                        this.seqAt.put(Integer.valueOf(mapItem.id), Long.valueOf(uptimeMillis));
+                        if (i2 < mapItem.comboKeys.length) {
+                            this.seqStep.put(Integer.valueOf(mapItem.id), Integer.valueOf(i2));
+                        } else {
+                            this.seqStep.put(Integer.valueOf(mapItem.id), 0);
+                            fire(mapItem);
+                            if (!this.comboHeld.containsKey(Integer.valueOf(mapItem.id))) {
+                                this.comboTrigger.put(Integer.valueOf(mapItem.id), Integer.valueOf(i));
+                            }
+                            this.comboHeld.put(Integer.valueOf(mapItem.id), mapItem);
+                            z = true;
+                        }
+                    }
                 }
             }
         }
-        return fired;
+        return z;
     }
 
-    /** 组合键松开：同时按——任一个键松开就结束；顺序按——等触发它的那个键松开。 */
-    private void comboUp(int code) {
-        if (comboHeld.isEmpty()) return;
-        List<Integer> done = new ArrayList<>();
-        for (Map.Entry<Integer, MapItem> e : comboHeld.entrySet()) {
-            MapItem it = e.getValue();
-            boolean end;
-            if (it.combo == 0) {
-                end = MapItem.has(it.comboKeys, code);
-            } else {
-                Integer t = comboTrigger.get(it.id);
-                end = t != null && t == code;
-            }
-            if (end) done.add(e.getKey());
+    private void comboUp(int i) {
+        if (this.comboHeld.isEmpty()) {
+            return;
         }
-        for (int id : done) {
-            MapItem it = comboHeld.remove(id);
-            comboTrigger.remove(id);
-            if (it == null) continue;
-            stopRepeat(id);
-            if (it.mode == MapItem.MODE_HOLD && inj != null) inj.release(id);
+        ArrayList arrayList = new ArrayList();
+        Iterator<Map.Entry<Integer, MapItem>> it = this.comboHeld.entrySet().iterator();
+        while (true) {
+            boolean z = true;
+            if (!it.hasNext()) {
+                break;
+            }
+            Map.Entry<Integer, MapItem> next = it.next();
+            MapItem value = next.getValue();
+            if (value.combo == 0) {
+                z = MapItem.has(value.comboKeys, i);
+            } else {
+                Integer num = this.comboTrigger.get(Integer.valueOf(value.id));
+                if (num == null || num.intValue() != i) {
+                    z = false;
+                }
+            }
+            if (z) {
+                arrayList.add(next.getKey());
+            }
+        }
+        Iterator it2 = arrayList.iterator();
+        while (it2.hasNext()) {
+            int intValue = ((Integer) it2.next()).intValue();
+            MapItem remove = this.comboHeld.remove(Integer.valueOf(intValue));
+            this.comboTrigger.remove(Integer.valueOf(intValue));
+            if (remove != null) {
+                stopRepeat(intValue);
+                if (remove.mode == 1 && this.inj != null) {
+                    this.inj.release(intValue);
+                }
+            }
         }
     }
 
     public void releaseAll() {
-        for (Runnable r : repeaters.values()) h.removeCallbacks(r);
-        repeaters.clear();
-        for (Runnable r : trigs.values()) h.removeCallbacks(r);
-        trigs.clear();
-        down.clear();
-        comboHeld.clear();
-        comboTrigger.clear();
-        seqStep.clear();
-        seqAt.clear();
-        keyDown.clear();
-        mouseHeld = false;
-        h.removeCallbacks(mouseIdle);
-        for (int i = 0; i < dirItems.length; i++) { dirItems[i] = null; vDirItems[i] = null; }
-        dirSrcOf.clear();
-        activeSrc = 0;
-        joyDown = false;
-        joyTouching = false;
-        h.removeCallbacks(viewTick);
-        lastJoyX = Integer.MIN_VALUE;
-        viewDown = false;
-        lastViewX = Integer.MIN_VALUE;
-        lastViewY = Integer.MIN_VALUE;
-        if (inj != null) { inj.clearPivot(); inj.releaseAll(); }
-    }
-
-    private void toast(String s) {
-        long now = SystemClock.uptimeMillis();
-        if (now - lastToastAt < 2500) return;
-        lastToastAt = now;
-        Notif.toast(this, s);
-    }
-
-    /** 屏幕上的滑动摇杆按下：先释放方向键摇杆，再用独立触点注入。 */
-    public void joyDown(int x, int y) {
-        if (inj == null) return;
-        if (joyDown) {
-            inj.release(JOY_ID);
-            joyDown = false;
+        Iterator<Runnable> it = this.repeaters.values().iterator();
+        while (it.hasNext()) {
+            this.h.removeCallbacks(it.next());
         }
-        for (int i = 1; i < dirItems.length; i++) dirItems[i] = null;
-        joyTouching = true;
-        inj.hold(JOY_TOUCH_ID, x, y);
+        this.repeaters.clear();
+        Iterator<Runnable> it2 = this.trigs.values().iterator();
+        while (it2.hasNext()) {
+            this.h.removeCallbacks(it2.next());
+        }
+        this.trigs.clear();
+        this.down.clear();
+        this.comboHeld.clear();
+        this.comboTrigger.clear();
+        this.seqStep.clear();
+        this.seqAt.clear();
+        this.keyDown.clear();
+        this.mouseHeld = false;
+        this.h.removeCallbacks(this.mouseIdle);
+        for (int i = 0; i < this.dirItems.length; i++) {
+            this.dirItems[i] = null;
+            this.vDirItems[i] = null;
+        }
+        this.dirSrcOf.clear();
+        this.activeSrc = 0;
+        this.joyDown = false;
+        this.joyTouching = false;
+        this.h.removeCallbacks(this.viewTick);
+        this.lastJoyX = Integer.MIN_VALUE;
+        this.viewDown = false;
+        this.lastViewX = Integer.MIN_VALUE;
+        this.lastViewY = Integer.MIN_VALUE;
+        if (this.inj != null) {
+            this.inj.clearPivot();
+            this.inj.releaseAll();
+        }
     }
 
-    public void joyMove(int x, int y) {
-        if (inj == null || !joyTouching) return;
-        inj.move(JOY_TOUCH_ID, x, y, 20);
+    private void toast(String str) {
+        long uptimeMillis = SystemClock.uptimeMillis();
+        if (uptimeMillis - this.lastToastAt < 2500) {
+            return;
+        }
+        this.lastToastAt = uptimeMillis;
+        Notif.toast(this, str);
+    }
+
+    public void joyDown(int i, int i2) {
+        if (this.inj == null) {
+            return;
+        }
+        if (this.joyDown) {
+            this.inj.release(JOY_ID);
+            this.joyDown = false;
+        }
+        for (int i3 = 1; i3 < this.dirItems.length; i3++) {
+            this.dirItems[i3] = null;
+        }
+        this.joyTouching = true;
+        this.inj.hold(JOY_TOUCH_ID, i, i2);
+    }
+
+    public void joyMove(int i, int i2) {
+        if (this.inj == null || !this.joyTouching) {
+            return;
+        }
+        this.inj.move(JOY_TOUCH_ID, i, i2, 20);
     }
 
     public void joyUp() {
-        joyTouching = false;
-        if (inj != null) inj.release(JOY_TOUCH_ID);
+        this.joyTouching = false;
+        if (this.inj != null) {
+            this.inj.release(JOY_TOUCH_ID);
+        }
     }
 
-    /** 接管鼠标时收到鼠标按键：当成一次普通按键走同一套映射。 */
-    public void mouseButton(int code, boolean down) {
-        mouseButton(code, down, -1, "鼠标");
+    public void mouseButton(int i, boolean z) {
+        mouseButton(i, z, JOY_ID, "鼠标");
     }
 
-    public void mouseButton(int code, boolean down, int deviceId, String deviceName) {
-        if (code == 0) return;
-        if (down) {
-            lastMouseCode = code;
+    public void mouseButton(int i, boolean z, int i2, String str) {
+        if (i == 0) {
+            return;
+        }
+        if (z) {
+            lastMouseCode = i;
             lastMouseAt = SystemClock.uptimeMillis();
             mousePressCount++;
-            noteMouseDevice(deviceId, deviceName);
+            noteMouseDevice(i2, str);
         }
         try {
-            onKeyEvent(new KeyEvent(down ? KeyEvent.ACTION_DOWN : KeyEvent.ACTION_UP, code));
-        } catch (Throwable t) {
-            Diag.add("鼠标按键处理失败 " + t);
+            onKeyEvent(new KeyEvent(z ? 0 : 1, i));
+        } catch (Throwable th) {
+            Diag.add("鼠标按键处理失败 " + th);
         }
     }
 
-    public void testTap(int x, int y) {
-        if (inj == null) { Notif.toast(this, "无障碍未开启"); return; }
-        inj.tap(x, y, Cfg.tapMs(this));
+    public void testTap(int i, int i2) {
+        if (this.inj == null) {
+            Notif.toast(this, "无障碍未开启");
+        } else {
+            this.inj.tap(i, i2, Cfg.tapMs(this));
+        }
     }
 
-    public void testHold(int x, int y, int ms) {
-        if (inj == null) { Notif.toast(this, "无障碍未开启"); return; }
-        inj.hold(-999, x, y);
-        h.postDelayed(new Runnable() {
-            @Override public void run() { if (inj != null) inj.release(-999); }
-        }, Math.max(50, ms));
+    public void testHold(int i, int i2, int i3) {
+        if (this.inj == null) {
+            Notif.toast(this, "无障碍未开启");
+        } else {
+            this.inj.hold(-999, i, i2);
+            this.h.postDelayed(new Runnable() { // from class: com.keyflow.MapService.18
+                @Override // java.lang.Runnable
+                public void run() {
+                    if (MapService.this.inj != null) {
+                        MapService.this.inj.release(-999);
+                    }
+                }
+            }, Math.max(50, i3));
+        }
     }
 
-    /** 当前按着的物理按键，诊断页画键盘用。 */
     public List<Integer> pressedKeys() {
-        return new ArrayList<>(keyDown.keySet());
+        return new ArrayList(this.keyDown.keySet());
     }
 
     public String chain() {
-        if (inj == null) return "—";
-        return inj.activeCount() + "  " + inj.chainInfo();
+        return this.inj == null ? "—" : this.inj.activeCount() + "  " + this.inj.chainInfo();
     }
 
-    /** 策略四：一键转储内部按键状态表。 */
-    /** 策略四：一键转储内部按键状态表。 */
     public String stateDump() {
-        StringBuilder b = new StringBuilder();
-        long now = SystemClock.uptimeMillis();
-        b.append("按键表 ").append(keyDown.size()).append(" 个\n");
-        for (Map.Entry<Integer, Long> e : keyDown.entrySet()) {
-            b.append("  ").append(Keys.name(e.getKey()))
-                    .append("   已按 ").append((now - e.getValue()) / 1000).append(" 秒\n");
+        StringBuilder sb = new StringBuilder();
+        long uptimeMillis = SystemClock.uptimeMillis();
+        sb.append("按键表 ").append(this.keyDown.size()).append(" 个\n");
+        for (Map.Entry<Integer, Long> entry : this.keyDown.entrySet()) {
+            sb.append("  ").append(Keys.name(entry.getKey().intValue())).append("   已按 ").append((uptimeMillis - entry.getValue().longValue()) / 1000).append(" 秒\n");
         }
-        b.append("映射中 ").append(down.size()).append(" 个\n");
-        for (MapItem m : down.values()) {
-            b.append("  ").append(m.title()).append("  id=").append(m.id).append('\n');
+        sb.append("映射中 ").append(this.down.size()).append(" 个\n");
+        for (MapItem mapItem : this.down.values()) {
+            sb.append("  ").append(mapItem.title()).append("  id=").append(mapItem.id).append('\n');
         }
-        b.append("屏幕手指 ").append(inj == null ? "—" : inj.chainInfo()).append('\n');
-        b.append("摇杆     ").append(joyDown ? "按住 " + lastJoyX + "," + lastJoyY : "未按");
-        return b.toString();
+        sb.append("屏幕手指 ").append(this.inj == null ? "—" : this.inj.chainInfo()).append('\n');
+        sb.append("摇杆     ").append(this.joyDown ? "按住 " + this.lastJoyX + "," + this.lastJoyY : "未按");
+        return sb.toString();
     }
 
     public String diagText() {
-        return "服务  " + (I == null ? "未连接" : "已连接")
-                + "\n前台  " + (fgUnknown ? "unknown" : safe(foreground()))
-                + "  [" + safe(fgSource) + " · " + fgProbeMs + "ms · 窗口 "
-                + fgWinCount + "/空根 " + fgWinNullRoot + "]"
-                + "\n活动键  " + down.size()
-                + "\n按住手指  " + (inj == null ? "—" : inj.activeCount())
-                + "\n最近注入  " + Diag.lastInject;
+        return "服务  " + (I == null ? "未连接" : "已连接") + "\n前台  " + (this.fgUnknown ? "unknown" : safe(foreground())) + "  [" + safe(this.fgSource) + " · " + this.fgProbeMs + "ms · 窗口 " + this.fgWinCount + "/空根 " + this.fgWinNullRoot + "]\n活动键  " + this.down.size() + "\n按住手指  " + (this.inj == null ? "—" : Integer.valueOf(this.inj.activeCount())) + "\n最近注入  " + Diag.lastInject;
     }
 
-    private static String safe(String s) { return s == null || s.length() == 0 ? "—" : s; }
-
-    public static String describe(MapItem it) {
-        return it.title() + " · " + Keys.modeName(it.mode);
+    private static String safe(String str) {
+        return (str == null || str.length() == 0) ? "—" : str;
     }
 
-    public static List<MapItem> all(Context c) { return Cfg.items(c); }
+    public static String describe(MapItem mapItem) {
+        return mapItem.title() + " · " + Keys.modeName(mapItem.mode);
+    }
+
+    public static List<MapItem> all(Context context) {
+        return Cfg.items(context);
+    }
 }

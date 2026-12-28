@@ -2,27 +2,47 @@ package com.keyflow;
 
 import java.util.List;
 
-/** 触摸注入后端：无障碍 dispatchGesture 或 Shizuku InputManager。 */
+/* loaded from: classes.dex */
 public interface TouchInjector {
-    void hardReset();
-    void setPivot(int x, int y);
-    void clearPivot();
-    boolean hold(int id, int x, int y);
-    boolean releaseAt(int id, int x, int y, int ms);
-    void release(int id);
-    void move(int id, int x, int y, int ms);
-    void rebase(int id, int x, int y);
-    void movePath(int id, int[] xs, int[] ys, int ms);
-    void forceRelease(int id);
-    void swipe(int x0, int y0, int x1, int y1, int ms);
-    void releaseAll();
-    void tap(int x, int y, int ms);
-    boolean holdPath(int id, int x0, int y0, int x1, int y1, int ms);
     int activeCount();
+
     String chainInfo();
-    void shutdown();
+
+    void clearPivot();
+
     int dispatched();
+
+    void forceRelease(int i);
+
+    void hardReset();
+
     String heldDump();
+
     List<Integer> heldIds();
+
+    boolean hold(int i, int i2, int i3);
+
+    boolean holdPath(int i, int i2, int i3, int i4, int i5, int i6);
+
     List<String> ids();
+
+    void move(int i, int i2, int i3, int i4);
+
+    void movePath(int i, int[] iArr, int[] iArr2, int i2);
+
+    void rebase(int i, int i2, int i3);
+
+    void release(int i);
+
+    void releaseAll();
+
+    boolean releaseAt(int i, int i2, int i3, int i4);
+
+    void setPivot(int i, int i2);
+
+    void shutdown();
+
+    void swipe(int i, int i2, int i3, int i4, int i5);
+
+    void tap(int i, int i2, int i3);
 }

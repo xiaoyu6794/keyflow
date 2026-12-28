@@ -1,131 +1,192 @@
 package com.keyflow;
 
 import android.content.Context;
-
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.List;
-
-/** 每个应用方案的「第一次键位」快照，用于方案重置。 */
+/* loaded from: classes.dex */
 public final class SchemeSnapshot {
     private static final String KEY = "scheme_first";
-    private SchemeSnapshot() {}
 
-    private static String slot(String pkg, String layout) {
-        String p = pkg == null ? "" : pkg;
-        String l = (layout == null || layout.length() == 0) ? Cfg.DEFAULT_LAYOUT : layout;
-        return p + "\n" + l;
+    private SchemeSnapshot() {
     }
 
-    private static JSONObject root(Context c) {
+    private static String slot(String str, String str2) {
+        if (str == null) {
+            str = "";
+        }
+        if (str2 == null || str2.length() == 0) {
+            str2 = Cfg.DEFAULT_LAYOUT;
+        }
+        return str + "\n" + str2;
+    }
+
+    private static JSONObject root(Context context) {
+        String str = "{}";
         try {
-            String s = Cfg.sp(c).getString(KEY, "{}");
-            return new JSONObject(s == null ? "{}" : s);
-        } catch (Throwable t) {
+            String string = Cfg.sp(context).getString(KEY, "{}");
+            if (string != null) {
+                str = string;
+            }
+            return new JSONObject(str);
+        } catch (Throwable th) {
             return new JSONObject();
         }
     }
 
-    /** 第一次打开/修改某方案时，把当前键位记为这个方案的初始键位。 */
-    public static void ensure(Context c, String pkg, String layout) {
+    public static void ensure(Context context, String str, String str2) {
+        String str3;
         try {
-            String k = slot(pkg, layout);
-            JSONObject r = root(c);
-            if (r.has(k)) return;
-            List<MapItem> snap = new ArrayList<>();
-            String lay = (layout == null || layout.length() == 0) ? Cfg.DEFAULT_LAYOUT : layout;
-            for (MapItem m : Cfg.items(c)) {
-                String ml = (m.layout == null || m.layout.length() == 0) ? Cfg.DEFAULT_LAYOUT : m.layout;
-                if (!Cfg.inPkg(m, pkg) || !lay.equals(ml)) continue;
-                snap.add(m);
+            String slot = slot(str, str2);
+            JSONObject root = root(context);
+            if (root.has(slot)) {
+                return;
             }
-            if (snap.isEmpty()) return;
-            JSONArray a = new JSONArray();
-            for (MapItem m : snap) a.put(m.toJson());
-            r.put(k, a);
-            Cfg.sp(c).edit().putString(KEY, r.toString()).apply();
-        } catch (Throwable ignored) {}
+            ArrayList arrayList = new ArrayList();
+            if (str2 == null || str2.length() == 0) {
+                str2 = Cfg.DEFAULT_LAYOUT;
+            }
+            for (MapItem mapItem : Cfg.items(context)) {
+                if (mapItem.layout != null && mapItem.layout.length() != 0) {
+                    str3 = mapItem.layout;
+                    if (Cfg.inPkg(mapItem, str) && str2.equals(str3)) {
+                        arrayList.add(mapItem);
+                    }
+                }
+                str3 = Cfg.DEFAULT_LAYOUT;
+                if (Cfg.inPkg(mapItem, str)) {
+                    arrayList.add(mapItem);
+                }
+            }
+            if (arrayList.isEmpty()) {
+                return;
+            }
+            JSONArray jSONArray = new JSONArray();
+            Iterator it = arrayList.iterator();
+            while (it.hasNext()) {
+                jSONArray.put(((MapItem) it.next()).toJson());
+            }
+            root.put(slot, jSONArray);
+            Cfg.sp(context).edit().putString(KEY, root.toString()).apply();
+        } catch (Throwable th) {
+        }
     }
 
-    public static boolean has(Context c, String pkg, String layout) {
+    public static boolean has(Context context, String str, String str2) {
         try {
-            return root(c).has(slot(pkg, layout));
-        } catch (Throwable t) {
+            return root(context).has(slot(str, str2));
+        } catch (Throwable th) {
             return false;
         }
     }
 
-    public static void forget(Context c, String pkg, String layout) {
+    public static void forget(Context context, String str, String str2) {
         try {
-            JSONObject r = root(c);
-            String k = slot(pkg, layout);
-            if (!r.has(k)) return;
-            r.remove(k);
-            Cfg.sp(c).edit().putString(KEY, r.toString()).apply();
-        } catch (Throwable ignored) {}
+            JSONObject root = root(context);
+            String slot = slot(str, str2);
+            if (root.has(slot)) {
+                root.remove(slot);
+                Cfg.sp(context).edit().putString(KEY, root.toString()).apply();
+            }
+        } catch (Throwable th) {
+        }
     }
 
-    public static void rename(Context c, String pkg, String from, String to) {
+    public static void rename(Context context, String str, String str2, String str3) {
         try {
-            JSONObject r = root(c);
-            String a = slot(pkg, from);
-            String b = slot(pkg, to);
-            if (!r.has(a)) return;
-            if (!r.has(b)) r.put(b, r.opt(a));
-            r.remove(a);
-            Cfg.sp(c).edit().putString(KEY, r.toString()).apply();
-        } catch (Throwable ignored) {}
+            JSONObject root = root(context);
+            String slot = slot(str, str2);
+            String slot2 = slot(str, str3);
+            if (root.has(slot)) {
+                if (!root.has(slot2)) {
+                    root.put(slot2, root.opt(slot));
+                }
+                root.remove(slot);
+                Cfg.sp(context).edit().putString(KEY, root.toString()).apply();
+            }
+        } catch (Throwable th) {
+        }
     }
 
-    /** 把当前方案恢复为第一次键位快照，返回恢复数量；没有快照返回 -1。 */
-    public static int reset(Context c, String pkg, String layout) {
+    /* JADX WARN: Removed duplicated region for block: B:14:0x0032 A[Catch: all -> 0x000c, TryCatch #0 {all -> 0x000c, blocks: (B:67:0x0005, B:4:0x0010, B:8:0x001f, B:11:0x0026, B:12:0x002c, B:14:0x0032, B:16:0x003c, B:18:0x003f, B:21:0x0042, B:23:0x004e, B:25:0x0058, B:28:0x0061, B:29:0x0065, B:31:0x006b, B:36:0x0072, B:38:0x007e, B:40:0x0082, B:35:0x0084, B:45:0x0087, B:46:0x008f, B:49:0x0097, B:53:0x00a7, B:57:0x00ae, B:60:0x00b4), top: B:66:0x0005 }] */
+    /* JADX WARN: Removed duplicated region for block: B:23:0x004e A[Catch: all -> 0x000c, TryCatch #0 {all -> 0x000c, blocks: (B:67:0x0005, B:4:0x0010, B:8:0x001f, B:11:0x0026, B:12:0x002c, B:14:0x0032, B:16:0x003c, B:18:0x003f, B:21:0x0042, B:23:0x004e, B:25:0x0058, B:28:0x0061, B:29:0x0065, B:31:0x006b, B:36:0x0072, B:38:0x007e, B:40:0x0082, B:35:0x0084, B:45:0x0087, B:46:0x008f, B:49:0x0097, B:53:0x00a7, B:57:0x00ae, B:60:0x00b4), top: B:66:0x0005 }] */
+    /* JADX WARN: Removed duplicated region for block: B:38:0x007e A[Catch: all -> 0x000c, TryCatch #0 {all -> 0x000c, blocks: (B:67:0x0005, B:4:0x0010, B:8:0x001f, B:11:0x0026, B:12:0x002c, B:14:0x0032, B:16:0x003c, B:18:0x003f, B:21:0x0042, B:23:0x004e, B:25:0x0058, B:28:0x0061, B:29:0x0065, B:31:0x006b, B:36:0x0072, B:38:0x007e, B:40:0x0082, B:35:0x0084, B:45:0x0087, B:46:0x008f, B:49:0x0097, B:53:0x00a7, B:57:0x00ae, B:60:0x00b4), top: B:66:0x0005 }] */
+    /* JADX WARN: Removed duplicated region for block: B:40:0x0082 A[Catch: all -> 0x000c, TryCatch #0 {all -> 0x000c, blocks: (B:67:0x0005, B:4:0x0010, B:8:0x001f, B:11:0x0026, B:12:0x002c, B:14:0x0032, B:16:0x003c, B:18:0x003f, B:21:0x0042, B:23:0x004e, B:25:0x0058, B:28:0x0061, B:29:0x0065, B:31:0x006b, B:36:0x0072, B:38:0x007e, B:40:0x0082, B:35:0x0084, B:45:0x0087, B:46:0x008f, B:49:0x0097, B:53:0x00a7, B:57:0x00ae, B:60:0x00b4), top: B:66:0x0005 }] */
+    /* JADX WARN: Removed duplicated region for block: B:49:0x0097 A[Catch: all -> 0x000c, TRY_ENTER, TryCatch #0 {all -> 0x000c, blocks: (B:67:0x0005, B:4:0x0010, B:8:0x001f, B:11:0x0026, B:12:0x002c, B:14:0x0032, B:16:0x003c, B:18:0x003f, B:21:0x0042, B:23:0x004e, B:25:0x0058, B:28:0x0061, B:29:0x0065, B:31:0x006b, B:36:0x0072, B:38:0x007e, B:40:0x0082, B:35:0x0084, B:45:0x0087, B:46:0x008f, B:49:0x0097, B:53:0x00a7, B:57:0x00ae, B:60:0x00b4), top: B:66:0x0005 }] */
+    /* JADX WARN: Removed duplicated region for block: B:56:0x00ae A[EDGE_INSN: B:56:0x00ae->B:57:0x00ae BREAK  A[LOOP:2: B:46:0x008f->B:53:0x00a7], SYNTHETIC] */
+    /* JADX WARN: Removed duplicated region for block: B:59:0x00b3  */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    public static int reset(Context context, String str, String str2) {
         try {
-            String lay = (layout == null || layout.length() == 0) ? Cfg.DEFAULT_LAYOUT : layout;
-            JSONObject r = root(c);
-            String k = slot(pkg, lay);
-            if (!r.has(k)) return -1;
-            JSONArray a = r.optJSONArray(k);
-            if (a == null) return -1;
-            List<MapItem> snap = new ArrayList<>();
-            for (int i = 0; i < a.length(); i++) {
-                MapItem m = MapItem.from(a.optJSONObject(i));
-                if (m != null) snap.add(m);
+            if (str2 == null || str2.length() == 0) {
+                str2 = Cfg.DEFAULT_LAYOUT;
             }
-            List<MapItem> all = Cfg.items(c);
-            for (int i = all.size() - 1; i >= 0; i--) {
-                MapItem m = all.get(i);
-                String ml = (m.layout == null || m.layout.length() == 0) ? Cfg.DEFAULT_LAYOUT : m.layout;
-                if (!lay.equals(ml) || !Cfg.inPkg(m, pkg)) continue;
-                String remain = removePkg(m.pkgs, pkg);
-                if (remain.length() == 0) all.remove(i);
-                else m.pkgs = remain;
+            JSONObject root = root(context);
+            String slot = slot(str, str2);
+            if (!root.has(slot)) {
+                return -1;
             }
-            int next = Cfg.nextId(c);
-            for (MapItem m : snap) {
-                m.id = next++;
-                m.layout = lay;
-                m.pkgs = pkg == null ? "" : pkg;
-                all.add(m);
+            JSONArray optJSONArray = root.optJSONArray(slot);
+            if (optJSONArray == null) {
+                return -1;
             }
-            Cfg.saveItems(c, all);
-            Cfg.switchLayout(c, pkg == null ? "" : pkg, lay);
-            return snap.size();
-        } catch (Throwable t) {
+            ArrayList<MapItem> arrayList = new ArrayList<>();
+            for (int i = 0; i < optJSONArray.length(); i++) {
+                MapItem from = MapItem.from(optJSONArray.optJSONObject(i));
+                if (from != null) {
+                    arrayList.add(from);
+                }
+            }
+            List<MapItem> items = Cfg.items(context);
+            for (int size = items.size() - 1; size >= 0; size--) {
+                MapItem mapItem = items.get(size);
+                String lay = (mapItem.layout != null && mapItem.layout.length() != 0) ? mapItem.layout : Cfg.DEFAULT_LAYOUT;
+                if (str2.equals(lay) && Cfg.inPkg(mapItem, str)) {
+                    String removePkg = removePkg(mapItem.pkgs, str);
+                    if (removePkg.length() == 0) {
+                        items.remove(size);
+                    } else {
+                        mapItem.pkgs = removePkg;
+                    }
+                }
+            }
+            int nextId = Cfg.nextId(context);
+            for (MapItem mapItem2 : arrayList) {
+                mapItem2.id = nextId++;
+                mapItem2.layout = str2;
+                mapItem2.pkgs = str == null ? "" : str;
+                items.add(mapItem2);
+            }
+            Cfg.saveItems(context, items);
+            if (str == null) {
+                str = "";
+            }
+            Cfg.switchLayout(context, str, str2);
+            return arrayList.size();
+        } catch (Throwable th) {
             return -1;
         }
     }
 
-    private static String removePkg(String pkgs, String pkg) {
-        StringBuilder b = new StringBuilder();
-        if (pkgs == null) return "";
-        for (String s : pkgs.split(",")) {
-            String t = s.trim();
-            if (t.length() == 0 || t.equals(pkg)) continue;
-            if (b.length() > 0) b.append(',');
-            b.append(t);
+    private static String removePkg(String str, String str2) {
+        StringBuilder sb = new StringBuilder();
+        if (str == null) {
+            return "";
         }
-        return b.toString();
+        for (String str3 : str.split(",")) {
+            String trim = str3.trim();
+            if (trim.length() != 0 && !trim.equals(str2)) {
+                if (sb.length() > 0) {
+                    sb.append(',');
+                }
+                sb.append(trim);
+            }
+        }
+        return sb.toString();
     }
 }

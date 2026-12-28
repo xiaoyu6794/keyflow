@@ -3,32 +3,38 @@ package com.keyflow;
 import android.content.Intent;
 import android.os.Bundle;
 
-/**
- * 独立入口（兼容路径）：内容仍然由 {@link AppKeysPane} 提供，
- * 和 MainActivity 里的 overlay 共用同一套 UI，只是外面多了一层 Activity。
- * 主列表点击已经不走这里，走 {@link HeroOverlay}（同窗口，无窗口切换）。
- */
+/* loaded from: classes.dex */
 public class AppKeysActivity extends ZoomActivity {
     private AppKeysPane pane;
 
-    @Override protected void onCreate(Bundle b) {
+    @Override // android.app.Activity
+    protected void onCreate(Bundle bundle) {
         Ui.applyTheme(this);
         Nav.enter(this);
-        super.onCreate(b);
+        super.onCreate(bundle);
         Ui.sysBars(this);
-        pane = new AppKeysPane(this, getIntent().getStringExtra("pkg"), new Runnable() {
-            @Override public void run() { finish(); }
+        this.pane = new AppKeysPane(this, getIntent().getStringExtra("pkg"), new Runnable() { // from class: com.keyflow.AppKeysActivity.1
+            @Override // java.lang.Runnable
+            public void run() {
+                AppKeysActivity.this.finish();
+            }
         });
-        setContentView(pane.getView());
+        setContentView(this.pane.getView());
     }
 
-    @Override protected void onResume() {
+    @Override // com.keyflow.ZoomActivity, android.app.Activity
+    protected void onResume() {
         super.onResume();
-        if (pane != null) pane.refresh();
+        if (this.pane != null) {
+            this.pane.refresh();
+        }
     }
 
-    @Override protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (pane != null) pane.refresh();
+    @Override // android.app.Activity
+    protected void onActivityResult(int i, int i2, Intent intent) {
+        super.onActivityResult(i, i2, intent);
+        if (this.pane != null) {
+            this.pane.refresh();
+        }
     }
 }

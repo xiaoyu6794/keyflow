@@ -1,217 +1,245 @@
 package com.keyflow;
 
+import android.R;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.Typeface;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.ColorDrawable;
-import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowManager;
+import android.widget.CompoundButton;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
-
+import com.keyflow.KfDialog;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 
+/* loaded from: classes.dex */
 public class EditActivity extends ZoomActivity {
     private static final int REQ_APP = 51;
-
-    private MapItem item;
-    private boolean isNew;
-    private int mode;
-    private final TextView[] chips = new TextView[4];
-    private TextView keyText;
-    private TextView posText;
-    private TextView targetText;
-    private TextView repeatValue;
-    private LinearLayout repeatBox;
-    private TextView dragValue;
-    private LinearLayout dragBox;
-    private View dirSection;
-    private View dirCardBox;
-    private int repeatMs;
-    private int ox, oy;
+    private LinearLayout comboCardBox;
+    private TextView comboHint;
+    private TextView comboLine;
     private int dir;
+    private View dirCardBox;
+    private LinearLayout dirChipsRow;
+    private CompoundButton.OnCheckedChangeListener dirListener;
+    private View dirSection;
+    private Switch dirSwitch;
+    private LinearLayout dragBox;
+    private TextView dragValue;
+    private boolean isNew;
+    private MapItem item;
+    private LinearLayout jitterBox;
+    private LinearLayout jitterRange;
+    private Switch jitterSwitch;
+    private TextView jitterValue;
+    private TextView keyText;
     private int kind;
+    private int mode;
+    private int ox;
+    private int oy;
+    private TextView posText;
     private int radius;
     private TextView radiusValue;
-    private Switch dirSwitch;
-    private LinearLayout dirChipsRow;
+    private LinearLayout repeatBox;
+    private int repeatMs;
+    private TextView repeatValue;
+    private TextView targetText;
+    private LinearLayout vDirBox;
+    private TextView vSensHint;
+    private LinearLayout vSensRow;
+    private LinearLayout vSpeedRow;
+    private TextView viewModeBar;
+    private final TextView[] chips = new TextView[4];
     private final TextView[] dirChips = new TextView[4];
     private final TextView[] dirStatus = new TextView[5];
-    private android.widget.CompoundButton.OnCheckedChangeListener dirListener;
+    private final TextView[] comboChips = new TextView[2];
 
-    @Override protected void onCreate(Bundle b) {
+    @Override // android.app.Activity
+    protected void onCreate(Bundle bundle) {
         Ui.applyTheme(this);
         Nav.enter(this);
-        super.onCreate(b);
-        int id = getIntent().getIntExtra("id", -1);
-        isNew = id < 0;
-        item = isNew ? new MapItem() : Cfg.find(this, id);
-        if (item == null) {
-            item = new MapItem();
-            isNew = true;
+        super.onCreate(bundle);
+        int intExtra = getIntent().getIntExtra("id", -1);
+        this.isNew = intExtra < 0;
+        this.item = this.isNew ? new MapItem() : Cfg.find(this, intExtra);
+        if (this.item == null) {
+            this.item = new MapItem();
+            this.isNew = true;
         }
-        if (item.id == 0) item.id = Cfg.nextId(this);
-        if (isNew) {
-            String p = getIntent().getStringExtra("pkgs");
-            if (p != null) item.pkgs = p;
-            String lbucket = item.pkgs == null ? "" : item.pkgs.trim();
-            item.layout = Cfg.activeLayout(this, lbucket);
+        if (this.item.id == 0) {
+            this.item.id = Cfg.nextId(this);
+        }
+        if (this.isNew) {
+            String stringExtra = getIntent().getStringExtra(AppPickerActivity.EXTRA_PKGS);
+            if (stringExtra != null) {
+                this.item.pkgs = stringExtra;
+            }
+            this.item.layout = Cfg.activeLayout(this, this.item.pkgs == null ? "" : this.item.pkgs.trim());
             if (getIntent().getBooleanExtra("swipe", false)) {
-                item.sx = -2;   // 标记：滑动按键，起终点去悬浮球面板里设置
-                item.sy = -2;
+                this.item.sx = -2;
+                this.item.sy = -2;
             }
         }
-        int extraKind = getIntent().getIntExtra("kind", 0);
-        if (isNew) {
-            item.kind = extraKind;
-            if (item.kind == MapItem.KIND_JOY) {
-                item.keyCode = -1;
-                item.radius = 120;
-                item.padR = 90;
-                item.mode = MapItem.MODE_HOLD;
-            } else if (item.kind == MapItem.KIND_WHEEL) {
-                item.keyCode = -1;
-                item.mode = MapItem.MODE_HOLD;
-            } else if (item.kind == MapItem.KIND_VIEW) {
-                item.keyCode = -1;
-                item.mode = MapItem.MODE_HOLD;
-                item.vdist = 260;
+        int intExtra2 = getIntent().getIntExtra("kind", 0);
+        if (this.isNew) {
+            this.item.kind = intExtra2;
+            if (this.item.kind == 1) {
+                this.item.keyCode = -1;
+                this.item.radius = 120;
+                this.item.padR = 90;
+                this.item.mode = 1;
+            } else if (this.item.kind == 2) {
+                this.item.keyCode = -1;
+                this.item.mode = 1;
+            } else if (this.item.kind == 3) {
+                this.item.keyCode = -1;
+                this.item.mode = 1;
+                this.item.vdist = 260;
             }
         }
-        kind = item.kind;
-        radius = item.radius > 0 ? item.radius : 120;
-        mode = item.mode;
-        dir = item.dir;
-        repeatMs = item.repeatMs > 0 ? item.repeatMs : Cfg.repeatMs(this);
-        ox = item.ox;
-        oy = item.oy;
+        this.kind = this.item.kind;
+        this.radius = this.item.radius > 0 ? this.item.radius : 120;
+        this.mode = this.item.mode;
+        this.dir = this.item.dir;
+        this.repeatMs = this.item.repeatMs > 0 ? this.item.repeatMs : Cfg.repeatMs(this);
+        this.ox = this.item.ox;
+        this.oy = this.item.oy;
         Ui.sysBars(this);
         setContentView(build());
         updateAll();
-        if (isNew && kind == MapItem.KIND_KEY && item.keyCode == -1) {
-            keyText.postDelayed(new Runnable() {
-                @Override public void run() { captureKey(); }
-            }, 300);
+        if (this.isNew && this.kind == 0 && this.item.keyCode == -1) {
+            this.keyText.postDelayed(new Runnable() { // from class: com.keyflow.EditActivity.1
+                @Override // java.lang.Runnable
+                public void run() {
+                    EditActivity.this.captureKey();
+                }
+            }, 300L);
         }
     }
 
     private View build() {
-        LinearLayout root = Ui.col(this);
-        root.setBackground(Ui.bg(this));
-        root.setFitsSystemWindows(true);
-        root.addView(topBar());
-
-        ScrollView sc = Ui.scroll(this);
-        sc.setClipChildren(true);
-        sc.setClipToPadding(true);
-        LinearLayout content = Ui.col(this);
-        int sp = Ui.sidePad(this);
-        content.setPadding(sp, Ui.dp(this, 4), sp, Ui.dp(this, 24));
-        sc.addView(content, new ScrollView.LayoutParams(-1, -2));
-        root.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        if (kind == MapItem.KIND_WHEEL) {
-            content.addView(wheelCard());
-        } else if (kind == MapItem.KIND_VIEW) {
-            content.addView(viewCard());
-        } else if (kind == MapItem.KIND_JOY) {
-            content.addView(joyCard());
+        LinearLayout col = Ui.col(this);
+        col.setBackground(Ui.bg(this));
+        col.setFitsSystemWindows(true);
+        col.addView(topBar());
+        ScrollView scroll = Ui.scroll(this);
+        scroll.setClipChildren(true);
+        scroll.setClipToPadding(true);
+        LinearLayout col2 = Ui.col(this);
+        int sidePad = Ui.sidePad(this);
+        col2.setPadding(sidePad, Ui.dp(this, 4.0f), sidePad, Ui.dp(this, 24.0f));
+        scroll.addView(col2, new FrameLayout.LayoutParams(-1, -2));
+        col.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1.0f));
+        if (this.kind == 2) {
+            col2.addView(wheelCard());
+        } else if (this.kind != 3) {
+            if (this.kind == 1) {
+                col2.addView(joyCard());
+            } else {
+                col2.addView(keyCard());
+                col2.addView(comboCard());
+                col2.addView(Ui.section(this, "模式"));
+                col2.addView(modeCard());
+            }
         } else {
-            // 普通按键只留「按键 / 组合 / 模式」：摇杆方向、范围、位置、微调都收进悬浮窗里做
-            content.addView(keyCard());
-            content.addView(comboCard());
-            content.addView(Ui.section(this, "模式"));
-            content.addView(modeCard());
+            col2.addView(viewCard());
         }
-
-        if (kind != MapItem.KIND_KEY) {
-            content.addView(Ui.section(this, "范围"));
-            content.addView(targetCard());
+        if (this.kind != 0) {
+            col2.addView(Ui.section(this, "范围"));
+            col2.addView(targetCard());
         }
-
-        TextView hint = Ui.text(this, "定位用屏幕像素，不做比例换算；换设备或改分辨率后要重新定位。", 10.5f, Ui.FAINT, false);
-        hint.setPadding(0, Ui.dp(this, 14), 0, 0);
-        hint.setLineSpacing(Ui.dp(this, 3), 1f);
-
-        if (kind == MapItem.KIND_JOY || kind == MapItem.KIND_WHEEL || kind == MapItem.KIND_VIEW) {
-            content.addView(Ui.section(this, "位置"));
-            content.addView(positionCard());
-            content.addView(hint);
+        TextView text = Ui.text(this, "定位用屏幕像素，不做比例换算；换设备或改分辨率后要重新定位。", 10.5f, Ui.FAINT, false);
+        text.setPadding(0, Ui.dp(this, 14.0f), 0, 0);
+        text.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+        if (this.kind == 1 || this.kind == 2 || this.kind == 3) {
+            col2.addView(Ui.section(this, "位置"));
+            col2.addView(positionCard());
+            col2.addView(text);
         }
-
-        root.addView(bottomBar());
-        return root;
+        col.addView(bottomBar());
+        return col;
     }
 
     private View topBar() {
-        LinearLayout bar = Ui.row(this);
-        bar.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
-        bar.setBackground(Ui.bg(this));
-        bar.setElevation(Ui.dp(this, 2));
-        Ico back = new Ico(this, Ico.BACK);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
-        back.setLayoutParams(blp);
-        back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { finish(); }
+        String str;
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 8.0f), Ui.dp(this, 10.0f), Ui.dp(this, 8.0f));
+        row.setBackground(Ui.bg(this));
+        row.setElevation(Ui.dp(this, 2.0f));
+        Ico ico = new Ico(this, 10);
+        ico.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 40.0f), Ui.dp(this, 40.0f)));
+        ico.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.2
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.finish();
+            }
         });
-        bar.addView(back);
-        String head;
-        if (kind == MapItem.KIND_WHEEL) head = isNew ? "添加摇杆" : "编辑摇杆";
-        else if (kind == MapItem.KIND_VIEW) head = isNew ? "添加视野滑动" : "编辑视野滑动";
-        else if (kind == MapItem.KIND_JOY) head = isNew ? "添加触摸摇杆" : "编辑触摸摇杆";
-        else head = isNew ? "添加键位" : "编辑键位";
-        TextView t = Ui.text(this, head, 20, Ui.INK, true);
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
-        tlp.leftMargin = Ui.dp(this, 4);
-        bar.addView(t, tlp);
-        if (!isNew) {
-            Ico del = new Ico(this, Ico.TRASH).color(0xFFB0ADC2);
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(this, 38), Ui.dp(this, 38));
-            del.setLayoutParams(dlp);
-            del.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { askDelete(); }
-            });
-            bar.addView(del);
+        row.addView(ico);
+        if (this.kind == 2) {
+            str = this.isNew ? "添加摇杆" : "编辑摇杆";
+        } else if (this.kind == 3) {
+            str = this.isNew ? "添加视野滑动" : "编辑视野滑动";
+        } else if (this.kind == 1) {
+            str = this.isNew ? "添加触摸摇杆" : "编辑触摸摇杆";
+        } else {
+            str = this.isNew ? "添加键位" : "编辑键位";
         }
-        return bar;
+        TextView text = Ui.text(this, str, 20.0f, Ui.INK, true);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, -2, 1.0f);
+        layoutParams.leftMargin = Ui.dp(this, 4.0f);
+        row.addView(text, layoutParams);
+        if (!this.isNew) {
+            Ico color = new Ico(this, 11).color(-5198398);
+            color.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 38.0f), Ui.dp(this, 38.0f)));
+            color.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.3
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    EditActivity.this.askDelete();
+                }
+            });
+            row.addView(color);
+        }
+        return row;
     }
 
     private View keyCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
-        keyText = Ui.keyBadge(this, "—", Ui.ACCENT, 76, 24);
-        row.addView(keyText);
+        this.keyText = Ui.keyBadge(this, "—", Ui.ACCENT, 76, 24.0f);
+        row.addView(this.keyText);
         LinearLayout col = Ui.col(this);
-        col.setPadding(Ui.dp(this, 16), 0, 0, 0);
-        col.addView(Ui.text(this, "按键", 11, Ui.FAINT, false));
-        TextView big = Ui.text(this, "点击录制 / 更换", 16, Ui.INK, true);
-        big.setPadding(0, Ui.dp(this, 3), 0, 0);
-        TextView sub = Ui.text(this, "支持键盘、手柄按键，可连续录多个键", 10.5f, Ui.FAINT, false);
-        sub.setPadding(0, Ui.dp(this, 2), 0, 0);
-        col.addView(big);
-        col.addView(sub);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        col.setPadding(Ui.dp(this, 16.0f), 0, 0, 0);
+        col.addView(Ui.text(this, "按键", 11.0f, Ui.FAINT, false));
+        TextView text = Ui.text(this, "点击录制 / 更换", 16.0f, Ui.INK, true);
+        text.setPadding(0, Ui.dp(this, 3.0f), 0, 0);
+        TextView text2 = Ui.text(this, "支持键盘、手柄按键，可连续录多个键", 10.5f, Ui.FAINT, false);
+        text2.setPadding(0, Ui.dp(this, 2.0f), 0, 0);
+        col.addView(text);
+        col.addView(text2);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
         card.addView(row);
-        comboLine = Ui.text(this, "", 10.5f, Ui.ACCENT, true);
-        comboLine.setPadding(0, Ui.dp(this, 8), 0, 0);
-        comboLine.setVisibility(View.GONE);
-        card.addView(comboLine);
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { captureKey(); }
+        this.comboLine = Ui.text(this, "", 10.5f, Ui.ACCENT, true);
+        this.comboLine.setPadding(0, Ui.dp(this, 8.0f), 0, 0);
+        this.comboLine.setVisibility(8);
+        card.addView(this.comboLine);
+        card.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.4
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.captureKey();
+            }
         });
         return card;
     }
@@ -219,728 +247,856 @@ public class EditActivity extends ZoomActivity {
     private View modeCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
-        String[] names = {"点击", "按住", "连点", "拖动"};
+        String[] strArr = {"点击", "按住", "连点", "拖动"};
         for (int i = 0; i < 4; i++) {
-            final int m = i;
-            TextView c = Ui.text(this, names[i], 13, Ui.SUB, true);
-            c.setGravity(Gravity.CENTER);
-            c.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(this, 46), 1);
-            if (i > 0) p.leftMargin = Ui.dp(this, 8);
-            c.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (dir > 0 && m != MapItem.MODE_HOLD) {
+            final int idxM = i;
+            TextView text = Ui.text(this, strArr[i], 13.0f, Ui.SUB, true);
+            text.setGravity(17);
+            text.setBackground(Ui.round(Ui.LAV, 12.0f, this, 0, 0.0f));
+            LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 46.0f), 1.0f);
+            if (i > 0) {
+                layoutParams.leftMargin = Ui.dp(this, 8.0f);
+            }
+            text.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.5
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    if (EditActivity.this.dir > 0 && idxM != 1) {
                         Notif.toast(EditActivity.this, "方向键固定为按住");
                         return;
                     }
-                    mode = m;
-                    updateMode();
+                    EditActivity.this.mode = idxM;
+                    EditActivity.this.updateMode();
                 }
             });
-            chips[i] = c;
-            row.addView(c, p);
+            this.chips[i] = text;
+            row.addView(text, layoutParams);
         }
         card.addView(row);
-        TextView desc = Ui.text(this, "", 10.5f, Ui.FAINT, false);
-        desc.setId(android.R.id.text1);
-        desc.setPadding(0, Ui.dp(this, 10), 0, 0);
-        desc.setLineSpacing(Ui.dp(this, 3), 1f);
-        card.addView(desc);
-
-        // 模式相关的附加设置都放同一张卡里（自动偏移 / 连点间隔 / 点击后延迟）
-        jitterBox = Ui.col(this);
-        jitterBox.setPadding(0, Ui.dp(this, 14), 0, 0);
-        jitterBox.addView(sepLine());
-        LinearLayout jRow = Ui.row(this);
-        jRow.setPadding(0, Ui.dp(this, 12), 0, 0);
-        LinearLayout jCol = Ui.col(this);
-        jCol.addView(Ui.text(this, "自动偏移", 13, Ui.INK, true));
-        TextView js = Ui.text(this, "每次按下时在设定范围内随机落点", 10, Ui.FAINT, false);
-        js.setLineSpacing(Ui.dp(this, 2), 1f);
-        js.setPadding(0, Ui.dp(this, 2), 0, 0);
-        jCol.addView(js);
-        jRow.addView(jCol, new LinearLayout.LayoutParams(0, -2, 1));
-        jitterSwitch = new Switch(this);
-        Ui.tintSwitch(jitterSwitch);
-        jitterSwitch.setChecked(item.jitter > 0);
-        jitterSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
-                item.jitter = on ? (item.jitter > 0 ? item.jitter : 60) : 0;
-                updateJitter();
+        TextView text2 = Ui.text(this, "", 10.5f, Ui.FAINT, false);
+        text2.setId(R.id.text1);
+        text2.setPadding(0, Ui.dp(this, 10.0f), 0, 0);
+        text2.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+        card.addView(text2);
+        this.jitterBox = Ui.col(this);
+        this.jitterBox.setPadding(0, Ui.dp(this, 14.0f), 0, 0);
+        this.jitterBox.addView(sepLine());
+        LinearLayout row2 = Ui.row(this);
+        row2.setPadding(0, Ui.dp(this, 12.0f), 0, 0);
+        LinearLayout col = Ui.col(this);
+        col.addView(Ui.text(this, "自动偏移", 13.0f, Ui.INK, true));
+        TextView text3 = Ui.text(this, "每次按下时在设定范围内随机落点", 10.0f, Ui.FAINT, false);
+        text3.setLineSpacing(Ui.dp(this, 2.0f), 1.0f);
+        text3.setPadding(0, Ui.dp(this, 2.0f), 0, 0);
+        col.addView(text3);
+        row2.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.jitterSwitch = new Switch(this);
+        Ui.tintSwitch(this.jitterSwitch);
+        this.jitterSwitch.setChecked(this.item.jitter > 0);
+        this.jitterSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { // from class: com.keyflow.EditActivity.6
+            @Override // android.widget.CompoundButton.OnCheckedChangeListener
+            public void onCheckedChanged(CompoundButton compoundButton, boolean z) {
+                int i2;
+                MapItem mapItem = EditActivity.this.item;
+                if (z) {
+                    i2 = EditActivity.this.item.jitter > 0 ? EditActivity.this.item.jitter : 60;
+                } else {
+                    i2 = 0;
+                }
+                mapItem.jitter = i2;
+                EditActivity.this.updateJitter();
             }
         });
-        jRow.addView(jitterSwitch);
-        jitterBox.addView(jRow);
-
-        jitterRange = Ui.row(this);
-        jitterRange.setPadding(0, Ui.dp(this, 10), 0, 0);
-        jitterRange.addView(Ui.text(this, "偏移范围", 12.5f, Ui.INK, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        TextView jMinus = smallBtn("−");
-        jitterValue = Ui.text(this, "", 12.5f, Ui.SUB, true);
-        jitterValue.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
-        TextView jPlus = smallBtn("＋");
-        jitterRange.addView(jMinus);
-        jitterRange.addView(jitterValue);
-        jitterRange.addView(jPlus);
-        jMinus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.jitter = Math.max(10, item.jitter - 10);
-                updateJitter();
+        row2.addView(this.jitterSwitch);
+        this.jitterBox.addView(row2);
+        this.jitterRange = Ui.row(this);
+        this.jitterRange.setPadding(0, Ui.dp(this, 10.0f), 0, 0);
+        this.jitterRange.addView(Ui.text(this, "偏移范围", 12.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView smallBtn = smallBtn("−");
+        this.jitterValue = Ui.text(this, "", 12.5f, Ui.SUB, true);
+        this.jitterValue.setPadding(Ui.dp(this, 12.0f), 0, Ui.dp(this, 12.0f), 0);
+        TextView smallBtn2 = smallBtn("＋");
+        this.jitterRange.addView(smallBtn);
+        this.jitterRange.addView(this.jitterValue);
+        this.jitterRange.addView(smallBtn2);
+        smallBtn.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.7
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.jitter = Math.max(10, EditActivity.this.item.jitter - 10);
+                EditActivity.this.updateJitter();
             }
         });
-        jPlus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.jitter = Math.min(300, item.jitter + 10);
-                updateJitter();
+        smallBtn2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.8
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.jitter = Math.min(300, EditActivity.this.item.jitter + 10);
+                EditActivity.this.updateJitter();
             }
         });
-        jitterBox.addView(jitterRange);
-        card.addView(jitterBox);
-
-        repeatBox = repeatBlock();
-        dragBox = dragBlock();
-        card.addView(repeatBox);
-        card.addView(dragBox);
+        this.jitterBox.addView(this.jitterRange);
+        card.addView(this.jitterBox);
+        this.repeatBox = repeatBlock();
+        this.dragBox = dragBlock();
+        card.addView(this.repeatBox);
+        card.addView(this.dragBox);
         return card;
     }
 
-    private LinearLayout jitterBox, jitterRange;
-    private TextView jitterValue;
-    private Switch jitterSwitch;
-
     private View sepLine() {
-        View v = new View(this);
-        v.setBackgroundColor(0x14000000);
-        v.setLayoutParams(new LinearLayout.LayoutParams(-1, 1));
-        return v;
+        View view = new View(this);
+        view.setBackgroundColor(335544320);
+        view.setLayoutParams(new LinearLayout.LayoutParams(-1, 1));
+        return view;
     }
 
     private View dirCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
-        col.addView(Ui.text(this, "作为摇杆方向", 13, Ui.INK, true));
-        TextView s = Ui.text(this, "同一摇杆的 W/A/S/D 只占一根手指；两个方向同时按会自动滑到斜向", 10, Ui.FAINT, false);
-        s.setLineSpacing(Ui.dp(this, 2), 1f);
-        s.setPadding(0, Ui.dp(this, 2), 0, 0);
-        col.addView(s);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        dirSwitch = new Switch(this);
-        Ui.tintSwitch(dirSwitch);
-        dirSwitch.setOnCheckedChangeListener(null);
-        dirSwitch.setChecked(dir > 0);
-        dirListener = new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                if (checked) {
-                    if (dir == 0) dir = 1;
-                    mode = MapItem.MODE_HOLD;
-                    item.comboKeys = null;   // 组合键不能当摇杆方向
-                    item.combo = 0;
-                    updateKey();
+        col.addView(Ui.text(this, "作为摇杆方向", 13.0f, Ui.INK, true));
+        TextView text = Ui.text(this, "同一摇杆的 W/A/S/D 只占一根手指；两个方向同时按会自动滑到斜向", 10.0f, Ui.FAINT, false);
+        text.setLineSpacing(Ui.dp(this, 2.0f), 1.0f);
+        text.setPadding(0, Ui.dp(this, 2.0f), 0, 0);
+        col.addView(text);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.dirSwitch = new Switch(this);
+        Ui.tintSwitch(this.dirSwitch);
+        this.dirSwitch.setOnCheckedChangeListener(null);
+        this.dirSwitch.setChecked(this.dir > 0);
+        this.dirListener = new CompoundButton.OnCheckedChangeListener() { // from class: com.keyflow.EditActivity.9
+            @Override // android.widget.CompoundButton.OnCheckedChangeListener
+            public void onCheckedChanged(CompoundButton compoundButton, boolean z) {
+                if (z) {
+                    if (EditActivity.this.dir == 0) {
+                        EditActivity.this.dir = 1;
+                    }
+                    EditActivity.this.mode = 1;
+                    EditActivity.this.item.comboKeys = null;
+                    EditActivity.this.item.combo = 0;
+                    EditActivity.this.updateKey();
                 } else {
-                    dir = 0;
+                    EditActivity.this.dir = 0;
                 }
-                updateDir();
-                updateMode();
+                EditActivity.this.updateDir();
+                EditActivity.this.updateMode();
             }
         };
-        dirSwitch.setOnCheckedChangeListener(dirListener);
-        row.addView(dirSwitch);
+        this.dirSwitch.setOnCheckedChangeListener(this.dirListener);
+        row.addView(this.dirSwitch);
         card.addView(row);
-
-        dirChipsRow = Ui.row(this);
-        dirChipsRow.setPadding(0, Ui.dp(this, 10), 0, 0);
-        String[] names = {"上", "下", "左", "右"};
-        for (int i = 0; i < 4; i++) {
-            final int d = i + 1;
-            TextView c = Ui.text(this, names[i], 12.5f, Ui.SUB, true);
-            c.setGravity(Gravity.CENTER);
-            c.setBackground(Ui.round(Ui.LAV, 10, this, 0, 0));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(this, 40), 1);
-            if (i > 0) p.leftMargin = Ui.dp(this, 6);
-            c.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    dir = d;
-                    mode = MapItem.MODE_HOLD;
-                    updateDir();
-                    updateMode();
+        this.dirChipsRow = Ui.row(this);
+        this.dirChipsRow.setPadding(0, Ui.dp(this, 10.0f), 0, 0);
+        String[] strArr = {"上", "下", "左", "右"};
+        int i = 0;
+        while (i < 4) {
+            final int i2 = i + 1;
+            TextView text2 = Ui.text(this, strArr[i], 12.5f, Ui.SUB, true);
+            text2.setGravity(17);
+            text2.setBackground(Ui.round(Ui.LAV, 10.0f, this, 0, 0.0f));
+            LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 40.0f), 1.0f);
+            if (i > 0) {
+                layoutParams.leftMargin = Ui.dp(this, 6.0f);
+            }
+            text2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.10
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    EditActivity.this.dir = i2;
+                    EditActivity.this.mode = 1;
+                    EditActivity.this.updateDir();
+                    EditActivity.this.updateMode();
                 }
             });
-            dirChips[i] = c;
-            dirChipsRow.addView(c, p);
+            this.dirChips[i] = text2;
+            this.dirChipsRow.addView(text2, layoutParams);
+            i = i2;
         }
-        card.addView(dirChipsRow);
+        card.addView(this.dirChipsRow);
         return card;
     }
 
-    private void updateDir() {
-        if (dirChips[0] == null) return;
-        if (dirSwitch != null) {
-            dirSwitch.setOnCheckedChangeListener(null);
-            dirSwitch.setChecked(dir > 0);
-            dirSwitch.setOnCheckedChangeListener(dirListener);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateDir() {
+        if (this.dirChips[0] == null) {
+            return;
         }
-        if (dirChipsRow != null) {
-            dirChipsRow.setVisibility(dir > 0 ? View.VISIBLE : View.GONE);
+        if (this.dirSwitch != null) {
+            this.dirSwitch.setOnCheckedChangeListener(null);
+            this.dirSwitch.setChecked(this.dir > 0);
+            this.dirSwitch.setOnCheckedChangeListener(this.dirListener);
         }
-        for (int i = 0; i < 4; i++) {
-            boolean on = dir == i + 1;
-            dirChips[i].setTextColor(on ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
-            dirChips[i].setBackground(on ? Ui.accentGlassBg(this, 10) : Ui.round(Ui.LAV, 10, this, 0, 0));
+        if (this.dirChipsRow != null) {
+            this.dirChipsRow.setVisibility(this.dir > 0 ? 0 : 8);
+        }
+        int i = 0;
+        while (i < 4) {
+            int i2 = i + 1;
+            boolean z = this.dir == i2;
+            this.dirChips[i].setTextColor(z ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+            this.dirChips[i].setBackground(z ? Ui.accentGlassBg(this, 10.0f) : Ui.round(Ui.LAV, 10.0f, this, 0, 0.0f));
+            i = i2;
         }
     }
 
     private View viewCard() {
         LinearLayout card = Ui.card(this);
-        LinearLayout vhead = Ui.row(this);
-        vhead.addView(Ui.text(this, "视野滑动", 17, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        viewModeBar = Ui.text(this, "", 12.5f, Ui.onGlass(Ui.ACCENT), true);
-        viewModeBar.setGravity(Gravity.CENTER);
-        viewModeBar.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
-        viewModeBar.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 10)));
-        viewModeBar.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.vinput = item.vinput == 1 ? 0 : 1;
-                Cfg.upsert(EditActivity.this, item);
-                if (MapService.I != null) MapService.I.reload();
-                updateViewRows();
-                Notif.toast(EditActivity.this, item.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
+        LinearLayout row = Ui.row(this);
+        boolean z = true;
+        int i = -2;
+        float f = 1.0f;
+        row.addView(Ui.text(this, "视野滑动", 17.0f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.viewModeBar = Ui.text(this, "", 12.5f, Ui.onGlass(Ui.ACCENT), true);
+        this.viewModeBar.setGravity(17);
+        this.viewModeBar.setPadding(Ui.dp(this, 14.0f), Ui.dp(this, 7.0f), Ui.dp(this, 14.0f), Ui.dp(this, 7.0f));
+        this.viewModeBar.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 10.0f)));
+        this.viewModeBar.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.11
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.vinput = EditActivity.this.item.vinput == 1 ? 0 : 1;
+                Cfg.upsert(EditActivity.this, EditActivity.this.item);
+                if (MapService.I != null) {
+                    MapService.I.reload();
+                }
+                EditActivity.this.updateViewRows();
+                Notif.toast(EditActivity.this, EditActivity.this.item.vinput == 1 ? "当前为鼠标滑动模式" : "当前为键盘滑动模式");
             }
         });
-        TextView switchTip = Ui.text(this, "点击可切换滑动模式", 9.5f, Ui.FAINT, false);
-        switchTip.setPadding(0, 0, Ui.dp(this, 6), 0);
-        vhead.addView(switchTip);
-        vhead.addView(viewModeBar);
-        card.addView(vhead);
-        TextView s = Ui.text(this, "按住方向键，手指从键盘滑动的圆心往外移，按住越久滑得越远。方向键不用定位，圆心在悬浮球面板的「键盘滑动范围」里定。", 10.5f, Ui.FAINT, false);
-        s.setLineSpacing(Ui.dp(this, 3), 1f);
-        s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
-        card.addView(s);
-
-        final TextView sv = Ui.text(this, item.vspeed + " px/s", 13, Ui.ACCENT, true);
-        LinearLayout srow = Ui.row(this);
-        srow.setPadding(0, Ui.dp(this, 14), 0, 0);
-        srow.addView(Ui.text(this, "滑动速度", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView sminus = smallBtn("−");
-        TextView splus = smallBtn("＋");
-        srow.addView(sminus);
-        srow.addView(sv);
-        srow.addView(splus);
-        card.addView(srow);
-        vSpeedRow = srow;
-        sminus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.vspeed = Math.max(200, item.vspeed - 100);
-                sv.setText(item.vspeed + " px/s");
+        TextView text = Ui.text(this, "点击可切换滑动模式", 9.5f, Ui.FAINT, false);
+        text.setPadding(0, 0, Ui.dp(this, 6.0f), 0);
+        row.addView(text);
+        row.addView(this.viewModeBar);
+        card.addView(row);
+        TextView text2 = Ui.text(this, "按住方向键，手指从键盘滑动的圆心往外移，按住越久滑得越远。方向键不用定位，圆心在悬浮球面板的「键盘滑动范围」里定。", 10.5f, Ui.FAINT, false);
+        text2.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+        float f2 = 4.0f;
+        text2.setPadding(0, Ui.dp(this, 4.0f), 0, Ui.dp(this, 10.0f));
+        card.addView(text2);
+        final TextView text3 = Ui.text(this, this.item.vspeed + " px/s", 13.0f, Ui.ACCENT, true);
+        LinearLayout row2 = Ui.row(this);
+        row2.setPadding(0, Ui.dp(this, 14.0f), 0, 0);
+        row2.addView(Ui.text(this, "滑动速度", 13.0f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView smallBtn = smallBtn("−");
+        TextView smallBtn2 = smallBtn("＋");
+        row2.addView(smallBtn);
+        row2.addView(text3);
+        row2.addView(smallBtn2);
+        card.addView(row2);
+        this.vSpeedRow = row2;
+        smallBtn.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.12
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.vspeed = Math.max(200, EditActivity.this.item.vspeed - 100);
+                text3.setText(EditActivity.this.item.vspeed + " px/s");
             }
         });
-        splus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.vspeed = Math.min(2400, item.vspeed + 100);
-                sv.setText(item.vspeed + " px/s");
+        smallBtn2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.13
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.vspeed = Math.min(2400, EditActivity.this.item.vspeed + 100);
+                text3.setText(EditActivity.this.item.vspeed + " px/s");
             }
         });
-
-        TextView dt = Ui.text(this, "方向键", 13, Ui.INK, true);
-        dt.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 2));
-        LinearLayout dirBox = Ui.col(this);
-        dirBox.addView(dt);
-        card.addView(dirBox);
-        for (int d = 1; d <= 4; d++) {
-            final int dd = d;
-            LinearLayout row = Ui.row(this);
-            row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-            row.addView(Ui.text(this, dirName(d), 13, Ui.INK, true), new LinearLayout.LayoutParams(Ui.dp(this, 36), -2));
-            dirStatus[d] = Ui.text(this, "", 12, Ui.ACCENT, true);
-            row.addView(dirStatus[d], new LinearLayout.LayoutParams(0, -2, 1));
-            TextView pick = Ui.text(this, "选择", 12, Ui.ACCENT, true);
-            pick.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
-            row.addView(pick);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { captureDir(dd); }
+        TextView text4 = Ui.text(this, "方向键", 13.0f, Ui.INK, true);
+        text4.setPadding(0, Ui.dp(this, 16.0f), 0, Ui.dp(this, 2.0f));
+        LinearLayout col = Ui.col(this);
+        col.addView(text4);
+        card.addView(col);
+        int i2 = 1;
+        while (i2 <= 4) {
+            final int idxD = i2;
+            LinearLayout row3 = Ui.row(this);
+            row3.setPadding(0, Ui.dp(this, f2), 0, Ui.dp(this, f2));
+            row3.addView(Ui.text(this, dirName(i2), 13.0f, Ui.INK, z), new LinearLayout.LayoutParams(Ui.dp(this, 36.0f), i));
+            this.dirStatus[i2] = Ui.text(this, "", 12.0f, Ui.ACCENT, z);
+            row3.addView(this.dirStatus[i2], new LinearLayout.LayoutParams(0, i, f));
+            TextView text5 = Ui.text(this, "选择", 12.0f, Ui.ACCENT, z);
+            text5.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 6.0f), Ui.dp(this, 2.0f), Ui.dp(this, 6.0f));
+            row3.addView(text5);
+            row3.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.14
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    EditActivity.this.captureDir(idxD);
+                }
             });
-            dirBox.addView(row);
+            col.addView(row3);
+            i2++;
+            f2 = 4.0f;
+            z = true;
+            i = -2;
+            f = 1.0f;
         }
-
-        TextView auto = Ui.button(this, "自动识别 ↑↓←→", false, 44);
-        auto.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { autoDirs(true); }
-        });
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
-        alp.topMargin = Ui.dp(this, 10);
-        dirBox.addView(auto, alp);
-
-        TextView hint = Ui.text(this, "点方向行按一个键就能设置，可以重复点替换；方向键不用定位。", 10, Ui.FAINT, false);
-        hint.setPadding(0, Ui.dp(this, 8), 0, 0);
-        dirBox.addView(hint);
-
-        final TextView sensVal = Ui.text(this, item.vsens + " %", 13, Ui.ACCENT, true);
-        LinearLayout sensRow = Ui.row(this);
-        sensRow.setPadding(0, Ui.dp(this, 16), 0, 0);
-        sensRow.addView(Ui.text(this, "灵敏度", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView sm = smallBtn("−");
-        TextView sp2 = smallBtn("＋");
-        sensRow.addView(sm);
-        sensRow.addView(sensVal);
-        sensRow.addView(sp2);
-        card.addView(sensRow);
-        vSensRow = sensRow;
-        final TextView sensHint = Ui.text(this, "鼠标移动同样距离时，屏幕滑动的多少；数值越大转得越快。\n移动期间手指一直按住，停手约 0.1 秒才松开。", 10, Ui.FAINT, false);
-        sensHint.setLineSpacing(Ui.dp(this, 2), 1f);
-        sensHint.setPadding(0, Ui.dp(this, 8), 0, 0);
-        card.addView(sensHint);
-        vSensHint = sensHint;
-
-        sm.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.vsens = Math.max(20, item.vsens - 10);
-                sensVal.setText(item.vsens + " %");
+        TextView button = Ui.button(this, "自动识别 ↑↓←→", false, 44);
+        button.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.15
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.autoDirs(true);
             }
         });
-        sp2.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.vsens = Math.min(400, item.vsens + 10);
-                sensVal.setText(item.vsens + " %");
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44.0f));
+        layoutParams.topMargin = Ui.dp(this, 10.0f);
+        col.addView(button, layoutParams);
+        TextView text6 = Ui.text(this, "点方向行按一个键就能设置，可以重复点替换；方向键不用定位。", 10.0f, Ui.FAINT, false);
+        text6.setPadding(0, Ui.dp(this, 8.0f), 0, 0);
+        col.addView(text6);
+        final TextView text7 = Ui.text(this, this.item.vsens + " %", 13.0f, Ui.ACCENT, true);
+        LinearLayout row4 = Ui.row(this);
+        row4.setPadding(0, Ui.dp(this, 16.0f), 0, 0);
+        row4.addView(Ui.text(this, "灵敏度", 13.0f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView smallBtn3 = smallBtn("−");
+        TextView smallBtn4 = smallBtn("＋");
+        row4.addView(smallBtn3);
+        row4.addView(text7);
+        row4.addView(smallBtn4);
+        card.addView(row4);
+        this.vSensRow = row4;
+        TextView text8 = Ui.text(this, "鼠标移动同样距离时，屏幕滑动的多少；数值越大转得越快。\n移动期间手指一直按住，停手约 0.1 秒才松开。", 10.0f, Ui.FAINT, false);
+        text8.setLineSpacing(Ui.dp(this, 2.0f), 1.0f);
+        text8.setPadding(0, Ui.dp(this, 8.0f), 0, 0);
+        card.addView(text8);
+        this.vSensHint = text8;
+        smallBtn3.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.16
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.vsens = Math.max(20, EditActivity.this.item.vsens - 10);
+                text7.setText(EditActivity.this.item.vsens + " %");
             }
         });
-        vDirBox = dirBox;
+        smallBtn4.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.17
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.vsens = Math.min(400, EditActivity.this.item.vsens + 10);
+                text7.setText(EditActivity.this.item.vsens + " %");
+            }
+        });
+        this.vDirBox = col;
         updateViewRows();
         return card;
     }
 
-    private LinearLayout vSpeedRow;
-
-    /** 键盘滑动 / 鼠标滑动 二选一。 */
     private void showInputSheet() {
-        final Dialog d = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
-        LinearLayout root = Ui.col(this);
-        root.setGravity(Gravity.CENTER);
+        final Dialog dialog = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar);
+        LinearLayout col = Ui.col(this);
+        col.setGravity(17);
         LinearLayout card = Ui.card(this);
-        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 12));
-        card.addView(Ui.text(this, "模式切换", 16, Ui.INK, true));
-        final int[] choice = {item.vinput};
-        String[] names = {"键盘滑动", "鼠标滑动"};
-        String[] desc = {"用方向键模拟手指滑动视角", "按鼠标移动方向转视角（鼠标需 Android 14+）"};
-        for (int i = 0; i < names.length; i++) {
-            final int idx = i;
-            LinearLayout row = Ui.col(this);
-            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-            row.setBackground(Ui.round(item.vinput == i ? 0x1A518BFF : 0x0A000000, 12, this, 0, 0));
-            row.addView(Ui.text(this, names[i], 14, Ui.INK, true));
-            row.addView(Ui.text(this, desc[i], 10, Ui.FAINT, false));
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    item.vinput = idx;
-                    Cfg.upsert(EditActivity.this, item);
-                    if (MapService.I != null) MapService.I.reload();
-                    d.dismiss();
-                    Notif.toast(EditActivity.this, idx == 1 ? "已切到鼠标滑动" : "已切到键盘滑动");
+        card.setPadding(Ui.dp(this, 18.0f), Ui.dp(this, 16.0f), Ui.dp(this, 18.0f), Ui.dp(this, 12.0f));
+        card.addView(Ui.text(this, "模式切换", 16.0f, Ui.INK, true));
+        int i = this.item.vinput;
+        String[] strArr = {"键盘滑动", "鼠标滑动"};
+        String[] strArr2 = {"用方向键模拟手指滑动视角", "按鼠标移动方向转视角（鼠标需 Android 14+）"};
+        int i2 = 0;
+        while (i2 < 2) {
+            final int idxV = i2;
+            LinearLayout col2 = Ui.col(this);
+            col2.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 10.0f), Ui.dp(this, 12.0f), Ui.dp(this, 10.0f));
+            col2.setBackground(Ui.round(this.item.vinput == i2 ? 441551871 : 167772160, 12.0f, this, 0, 0.0f));
+            col2.addView(Ui.text(this, strArr[i2], 14.0f, Ui.INK, true));
+            col2.addView(Ui.text(this, strArr2[i2], 10.0f, Ui.FAINT, false));
+            col2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.18
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    EditActivity.this.item.vinput = idxV;
+                    Cfg.upsert(EditActivity.this, EditActivity.this.item);
+                    if (MapService.I != null) {
+                        MapService.I.reload();
+                    }
+                    dialog.dismiss();
+                    Notif.toast(EditActivity.this, idxV == 1 ? "已切到鼠标滑动" : "已切到键盘滑动");
                 }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.topMargin = Ui.dp(this, 8);
-            card.addView(row, lp);
+            LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, -2);
+            layoutParams.topMargin = Ui.dp(this, 8.0f);
+            card.addView(col2, layoutParams);
+            i2++;
         }
-        TextView cancel = Ui.text(this, "取消", 13, Ui.SUB, true);
-        cancel.setGravity(Gravity.CENTER);
-        cancel.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
-        cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { d.dismiss(); }
+        TextView text = Ui.text(this, "取消", 13.0f, Ui.SUB, true);
+        text.setGravity(17);
+        text.setPadding(0, Ui.dp(this, 12.0f), 0, Ui.dp(this, 4.0f));
+        text.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.19
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                dialog.dismiss();
+            }
         });
-        card.addView(cancel);
-        root.addView(card, new LinearLayout.LayoutParams(Ui.dp(this, 300), -2));
-        d.setContentView(root);
-        d.show();
+        card.addView(text);
+        col.addView(card, new LinearLayout.LayoutParams(Ui.dp(this, 300.0f), -2));
+        dialog.setContentView(col);
+        dialog.show();
     }
 
-    private LinearLayout vDirBox, vSensRow;
-    private TextView viewModeBar;
-    private TextView vSensHint;
-
-    private void updateViewRows() {
-        boolean mouse = item.vinput == 1;
-        if (viewModeBar != null) viewModeBar.setText(mouse ? "鼠标滑动" : "键盘滑动");
-        if (vSpeedRow != null) vSpeedRow.setVisibility(mouse ? View.GONE : View.VISIBLE);
-        if (vDirBox != null) vDirBox.setVisibility(mouse ? View.GONE : View.VISIBLE);
-        if (vSensRow != null) vSensRow.setVisibility(mouse ? View.VISIBLE : View.GONE);
-        if (vSensHint != null) vSensHint.setVisibility(mouse ? View.VISIBLE : View.GONE);
-
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateViewRows() {
+        boolean z = this.item.vinput == 1;
+        if (this.viewModeBar != null) {
+            this.viewModeBar.setText(z ? "鼠标滑动" : "键盘滑动");
+        }
+        if (this.vSpeedRow != null) {
+            this.vSpeedRow.setVisibility(z ? 8 : 0);
+        }
+        if (this.vDirBox != null) {
+            this.vDirBox.setVisibility(z ? 8 : 0);
+        }
+        if (this.vSensRow != null) {
+            this.vSensRow.setVisibility(z ? 0 : 8);
+        }
+        if (this.vSensHint != null) {
+            this.vSensHint.setVisibility(z ? 0 : 8);
+        }
     }
 
     private View wheelCard() {
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.text(this, "摇杆", 17, Ui.INK, true));
-        TextView s = Ui.text(this, "第一次按方向键时，触点从圆心滑到按键；之后两个键取夹角，松开先按的键就回到后按的键。", 10.5f, Ui.FAINT, false);
-        s.setLineSpacing(Ui.dp(this, 3), 1f);
-        s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 10));
-        card.addView(s);
-
-        for (int d = 1; d <= 4; d++) {
-            final int dd = d;
+        card.addView(Ui.text(this, "摇杆", 17.0f, Ui.INK, true));
+        TextView text = Ui.text(this, "第一次按方向键时，触点从圆心滑到按键；之后两个键取夹角，松开先按的键就回到后按的键。", 10.5f, Ui.FAINT, false);
+        text.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+        text.setPadding(0, Ui.dp(this, 4.0f), 0, Ui.dp(this, 10.0f));
+        card.addView(text);
+        for (int i = 1; i <= 4; i++) {
+            final int idxR = i;
             LinearLayout row = Ui.row(this);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-            TextView name = Ui.text(this, dirName(d), 13, Ui.INK, true);
-            row.addView(name, new LinearLayout.LayoutParams(Ui.dp(this, 36), -2));
-            dirStatus[d] = Ui.text(this, "", 12, Ui.ACCENT, true);
-            row.addView(dirStatus[d], new LinearLayout.LayoutParams(0, -2, 1));
-            TextView pick = Ui.text(this, "选择", 12, Ui.ACCENT, true);
-            pick.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
-            row.addView(pick);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { captureDir(dd); }
+            row.setGravity(16);
+            row.setPadding(0, Ui.dp(this, 4.0f), 0, Ui.dp(this, 4.0f));
+            row.addView(Ui.text(this, dirName(i), 13.0f, Ui.INK, true), new LinearLayout.LayoutParams(Ui.dp(this, 36.0f), -2));
+            this.dirStatus[i] = Ui.text(this, "", 12.0f, Ui.ACCENT, true);
+            row.addView(this.dirStatus[i], new LinearLayout.LayoutParams(0, -2, 1.0f));
+            TextView text2 = Ui.text(this, "选择", 12.0f, Ui.ACCENT, true);
+            text2.setPadding(Ui.dp(this, 10.0f), Ui.dp(this, 6.0f), Ui.dp(this, 2.0f), Ui.dp(this, 6.0f));
+            row.addView(text2);
+            row.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.20
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    EditActivity.this.captureDir(idxR);
+                }
             });
             card.addView(row);
         }
-
-        TextView auto = Ui.button(this, "自动识别 W/A/S/D", false, 44);
-        auto.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { autoDirs(false); }
+        TextView button = Ui.button(this, "自动识别 W/A/S/D", false, 44);
+        button.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.21
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.autoDirs(false);
+            }
         });
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44));
-        alp.topMargin = Ui.dp(this, 10);
-        card.addView(auto, alp);
-
-        TextView hint = Ui.text(this, "点任意一行可以手动指定用哪个键；自动识别只认 W/A/S/D 和方向键。方向键会自动补到配置里，不会显示在键位列表。", 10, Ui.FAINT, false);
-        hint.setPadding(0, Ui.dp(this, 6), 0, 0);
-        card.addView(hint);
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(-1, Ui.dp(this, 44.0f));
+        layoutParams.topMargin = Ui.dp(this, 10.0f);
+        card.addView(button, layoutParams);
+        TextView text3 = Ui.text(this, "点任意一行可以手动指定用哪个键；自动识别只认 W/A/S/D 和方向键。方向键会自动补到配置里，不会显示在键位列表。", 10.0f, Ui.FAINT, false);
+        text3.setPadding(0, Ui.dp(this, 6.0f), 0, 0);
+        card.addView(text3);
         return card;
     }
 
-    /** 手动指定某个方向用哪个键。 */
-    private void pickDir(final int d) {
-        final List<MapItem> keys = new ArrayList<>();
-        String p = item.pkgs == null ? "" : item.pkgs.trim();
-        for (MapItem m : Cfg.items(this)) {
-            if (m.kind != MapItem.KIND_KEY) continue;
-            boolean inScope = p.length() == 0
-                    ? (m.pkgs == null || m.pkgs.trim().length() == 0)
-                    : m.matches(p);
-            if (inScope) keys.add(m);
+    private void pickDir(final int i) {
+        int i2;
+        final ArrayList arrayList = new ArrayList();
+        String trim = this.item.pkgs == null ? "" : this.item.pkgs.trim();
+        Iterator<MapItem> it = Cfg.items(this).iterator();
+        while (true) {
+            i2 = 0;
+            boolean matches = false;
+            if (!it.hasNext()) {
+                break;
+            }
+            MapItem next = it.next();
+            if (next.kind == 0) {
+                if (trim.length() == 0) {
+                    if (next.pkgs == null || next.pkgs.trim().length() == 0) {
+                        matches = true;
+                    }
+                } else {
+                    matches = next.matches(trim);
+                }
+                if (matches) {
+                    arrayList.add(next);
+                }
+            }
         }
-        if (keys.isEmpty()) {
+        if (arrayList.isEmpty()) {
             Notif.toast(this, "先去键位页添加要用的按键");
             return;
         }
-        String[] names = new String[keys.size() + 1];
-        names[0] = "不使用（清空）";
-        for (int i = 0; i < keys.size(); i++) {
-            MapItem m = keys.get(i);
-            names[i + 1] = m.title() + "   " + (m.positioned() ? m.x + ", " + m.y : "未定位");
+        String[] strArr = new String[arrayList.size() + 1];
+        strArr[0] = "不使用（清空）";
+        while (i2 < arrayList.size()) {
+            MapItem mapItem = (MapItem) arrayList.get(i2);
+            i2++;
+            strArr[i2] = mapItem.title() + "   " + (mapItem.positioned() ? mapItem.x + ", " + mapItem.y : "未定位");
         }
-        KfDialog.items(this, false, "「" + dirName(d) + "」用哪个键", names, new KfDialog.OnItem() {
-            @Override public void onItem(int which) {
-                assignDir(d, which == 0 ? null : keys.get(which - 1));
+        KfDialog.items(this, false, "「" + dirName(i) + "」用哪个键", strArr, new KfDialog.OnItem() { // from class: com.keyflow.EditActivity.22
+            @Override // com.keyflow.KfDialog.OnItem
+            public void onItem(int i3) {
+                EditActivity.this.assignDir(i, i3 == 0 ? null : (MapItem) arrayList.get(i3 - 1));
             }
         }, "取消", 0.6f);
     }
 
-    private void assignDir(int d, MapItem key) {
-        List<MapItem> all = Cfg.items(this);
-        String p = item.pkgs == null ? "" : item.pkgs.trim();
-        for (MapItem m : all) {
-            if (m.kind != MapItem.KIND_KEY) continue;
-            boolean inScope = p.length() == 0
-                    ? (m.pkgs == null || m.pkgs.trim().length() == 0)
-                    : m.matches(p);
-            if (!inScope || m.id == item.id) continue;
-            if (m.dir == d && (key == null || m.id != key.id)) m.dir = 0;
-            if (key != null && m.id == key.id) {
-                m.dir = d;
-                m.mode = MapItem.MODE_HOLD;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void assignDir(int i, MapItem mapItem) {
+        StringBuilder append;
+        String title;
+        boolean matches;
+        List<MapItem> items = Cfg.items(this);
+        String trim = this.item.pkgs == null ? "" : this.item.pkgs.trim();
+        for (MapItem mapItem2 : items) {
+            if (mapItem2.kind == 0) {
+                if (trim.length() == 0) {
+                    matches = mapItem2.pkgs == null || mapItem2.pkgs.trim().length() == 0;
+                } else {
+                    matches = mapItem2.matches(trim);
+                }
+                if (matches && mapItem2.id != this.item.id) {
+                    if (mapItem2.dir == i && (mapItem == null || mapItem2.id != mapItem.id)) {
+                        mapItem2.dir = 0;
+                    }
+                    if (mapItem != null && mapItem2.id == mapItem.id) {
+                        mapItem2.dir = i;
+                        mapItem2.mode = 1;
+                    }
+                }
             }
         }
-        Cfg.saveItems(this, all);
-        if (MapService.I != null) MapService.I.reload();
+        Cfg.saveItems(this, items);
+        if (MapService.I != null) {
+            MapService.I.reload();
+        }
         refreshDirStatus();
-        Notif.toast(this, key == null ? "已清空「" + dirName(d) + "」" : dirName(d) + " → " + key.title());
+        if (mapItem == null) {
+            append = new StringBuilder().append("已清空「").append(dirName(i));
+            title = "」";
+        } else {
+            append = new StringBuilder().append(dirName(i)).append(" → ");
+            title = mapItem.title();
+        }
+        Notif.toast(this, append.append(title).toString());
     }
 
-    private void refreshDirStatus() {
-        for (int d = 1; d <= 4; d++) {
-            TextView t = dirStatus[d];
-            if (t == null) continue;
-            int code = item.dirKey(d);
-            if (code >= 0) {
-                t.setText(Keys.name(code));
-                t.setTextColor(Ui.ACCENT);
-                continue;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void refreshDirStatus() {
+        for (int i = 1; i <= 4; i++) {
+            TextView textView = this.dirStatus[i];
+            if (textView != null) {
+                int dirKey = this.item.dirKey(i);
+                if (dirKey >= 0) {
+                    textView.setText(Keys.name(dirKey));
+                    textView.setTextColor(Ui.ACCENT);
+                } else {
+                    MapItem dirKey2 = dirKey(i);
+                    textView.setText(dirKey2 == null ? "未设置" : dirKey2.title());
+                    textView.setTextColor(dirKey2 == null ? Ui.AMBER : Ui.ACCENT);
+                }
             }
-            MapItem m = dirKey(d);
-            t.setText(m == null ? "未设置" : m.title());
-            t.setTextColor(m == null ? Ui.AMBER : Ui.ACCENT);
         }
     }
 
-    /** 直接按一个键来设置方向，不用先去键位里建。 */
-    private void captureDir(final int d) {
-        final KeyDialog dlg = new KeyDialog(this);
-        dlg.l = new KeyDialog.Listener() {
-            @Override public void onKeys(int[] keys, int combo, int md, int th) {
-                if (keys == null || keys.length == 0) return;
-                int code = keys[0];
-                item.setDirKey(d, code);
-                ensureLayout();
-                Cfg.upsert(EditActivity.this, item);
-                int added = Cfg.ensureDirKeys(EditActivity.this, item, item.pkgs, item.layout);
-                if (MapService.I != null) MapService.I.reload();
-                refreshDirStatus();
-                Notif.toast(EditActivity.this, dirName(d) + " → " + Keys.name(code)
-                        + (added > 0 ? "（已加入键位）" : ""));
+    /* JADX INFO: Access modifiers changed from: private */
+    public void captureDir(final int i) {
+        KeyDialog keyDialog = new KeyDialog(this);
+        keyDialog.l = new KeyDialog.Listener() { // from class: com.keyflow.EditActivity.23
+            @Override // com.keyflow.EditActivity.KeyDialog.Listener
+            public void onKeys(int[] iArr, int i2, int i3, int i4) {
+                if (iArr == null || iArr.length == 0) {
+                    return;
+                }
+                int i5 = iArr[0];
+                EditActivity.this.item.setDirKey(i, i5);
+                EditActivity.this.ensureLayout();
+                Cfg.upsert(EditActivity.this, EditActivity.this.item);
+                int ensureDirKeys = Cfg.ensureDirKeys(EditActivity.this, EditActivity.this.item, EditActivity.this.item.pkgs, EditActivity.this.item.layout);
+                if (MapService.I != null) {
+                    MapService.I.reload();
+                }
+                EditActivity.this.refreshDirStatus();
+                Notif.toast(EditActivity.this, EditActivity.this.dirName(i) + " → " + Keys.name(i5) + (ensureDirKeys > 0 ? "（已加入键位）" : ""));
             }
         };
-        dlg.show();
-        Window w = dlg.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
-            w.setDimAmount(0.45f);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        keyDialog.show();
+        Window window = keyDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(0));
+            window.setLayout(-1, -2);
+            window.setDimAmount(0.45f);
+            window.addFlags(2);
         }
     }
 
-    private void autoDirs(boolean arrows) {
-        int[] c = arrows
-                ? new int[]{KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT}
-                : new int[]{KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S,
-                KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_D};
-        item.ku = c[0];
-        item.kd = c[1];
-        item.kl = c[2];
-        item.kr = c[3];
+    /* JADX INFO: Access modifiers changed from: private */
+    public void autoDirs(boolean z) {
+        int[] iArr;
+        if (z) {
+            iArr = new int[]{19, 20, 21, 22};
+        } else {
+            iArr = new int[]{REQ_APP, 47, 29, 32};
+        }
+        this.item.ku = iArr[0];
+        this.item.kd = iArr[1];
+        this.item.kl = iArr[2];
+        this.item.kr = iArr[3];
         ensureLayout();
-        Cfg.upsert(this, item);
-        // 键位里已有的同款键标成方向键；没建过的自动补一条，图2的键位列表里也能同步看到
-        int added = Cfg.ensureDirKeys(this, item, item.pkgs, item.layout);
-        if (MapService.I != null) MapService.I.reload();
+        Cfg.upsert(this, this.item);
+        int ensureDirKeys = Cfg.ensureDirKeys(this, this.item, this.item.pkgs, this.item.layout);
+        if (MapService.I != null) {
+            MapService.I.reload();
+        }
         refreshDirStatus();
-        String extra = added > 0 ? "（已补 " + added + " 个键位）" : "";
-        Notif.toast(this, (arrows ? "已识别方向键" : "已识别 W/A/S/D") + extra);
+        Notif.toast(this, (z ? "已识别方向键" : "已识别 W/A/S/D") + (ensureDirKeys > 0 ? "（已补 " + ensureDirKeys + " 个键位）" : ""));
     }
 
-    private MapItem dirKey(int d) {
-        String p = item.pkgs == null ? "" : item.pkgs.trim();
-        for (MapItem m : Cfg.items(this)) {
-            if (m.kind != MapItem.KIND_KEY || m.dir != d) continue;
-            if (p.length() == 0) {
-                if (m.pkgs == null || m.pkgs.trim().length() == 0) return m;
-            } else if (m.matches(p)) {
-                return m;
+    private MapItem dirKey(int i) {
+        String trim = this.item.pkgs == null ? "" : this.item.pkgs.trim();
+        for (MapItem mapItem : Cfg.items(this)) {
+            if (mapItem.kind == 0 && mapItem.dir == i) {
+                if (trim.length() == 0) {
+                    if (mapItem.pkgs == null || mapItem.pkgs.trim().length() == 0) {
+                        return mapItem;
+                    }
+                } else if (mapItem.matches(trim)) {
+                    return mapItem;
+                }
             }
         }
         return null;
     }
 
-    private String dirName(int d) {
-        switch (d) {
-            case 1: return "上";
-            case 2: return "下";
-            case 3: return "左";
-            case 4: return "右";
-            default: return "";
+    /* JADX INFO: Access modifiers changed from: private */
+    public String dirName(int i) {
+        switch (i) {
+            case 1:
+                return "上";
+            case 2:
+                return "下";
+            case 3:
+                return "左";
+            case 4:
+                return "右";
+            default:
+                return "";
         }
     }
 
-    private int dirForKey(int code) {
-        if (code == KeyEvent.KEYCODE_W || code == KeyEvent.KEYCODE_DPAD_UP) return 1;
-        if (code == KeyEvent.KEYCODE_S || code == KeyEvent.KEYCODE_DPAD_DOWN) return 2;
-        if (code == KeyEvent.KEYCODE_A || code == KeyEvent.KEYCODE_DPAD_LEFT) return 3;
-        if (code == KeyEvent.KEYCODE_D || code == KeyEvent.KEYCODE_DPAD_RIGHT) return 4;
+    private int dirForKey(int i) {
+        if (i == REQ_APP || i == 19) {
+            return 1;
+        }
+        if (i == 47 || i == 20) {
+            return 2;
+        }
+        if (i == 29 || i == 21) {
+            return 3;
+        }
+        if (i == 32 || i == 22) {
+            return 4;
+        }
         return 0;
     }
 
     private void autoTagDirs() {
-        List<MapItem> all = Cfg.items(this);
-        int n = 0;
-        for (MapItem m : all) {
-            if (m.kind != MapItem.KIND_KEY) continue;
-            int d = dirForKey(m.keyCode);
-            if (d > 0) {
-                m.dir = d;
-                m.mode = MapItem.MODE_HOLD;
-                n++;
+        int dirForKey;
+        List<MapItem> items = Cfg.items(this);
+        int i = 0;
+        for (MapItem mapItem : items) {
+            if (mapItem.kind == 0 && (dirForKey = dirForKey(mapItem.keyCode)) > 0) {
+                mapItem.dir = dirForKey;
+                mapItem.mode = 1;
+                i++;
             }
         }
-        if (n == 0) {
+        if (i == 0) {
             Notif.toast(this, "没有找到 W/A/S/D 或方向键");
             return;
         }
-        Cfg.saveItems(this, all);
-        if (MapService.I != null) MapService.I.reload();
-        Notif.toast(this, "已标记 " + n + " 个方向键");
+        Cfg.saveItems(this, items);
+        if (MapService.I != null) {
+            MapService.I.reload();
+        }
+        Notif.toast(this, "已标记 " + i + " 个方向键");
         refreshDirStatus();
     }
 
     private View joyCard() {
         LinearLayout card = Ui.card(this);
-        card.addView(Ui.text(this, "触摸摇杆", 17, Ui.INK, true));
-        TextView s = Ui.text(this, "把圆圈盖在游戏的摇杆上。手指在圆圈里拖动，游戏里就是连续的方向；键盘按键仍然能用。", 10.5f, Ui.FAINT, false);
-        s.setLineSpacing(Ui.dp(this, 3), 1f);
-        s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 12));
-        card.addView(s);
-
+        card.addView(Ui.text(this, "触摸摇杆", 17.0f, Ui.INK, true));
+        TextView text = Ui.text(this, "把圆圈盖在游戏的摇杆上。手指在圆圈里拖动，游戏里就是连续的方向；键盘按键仍然能用。", 10.5f, Ui.FAINT, false);
+        text.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+        text.setPadding(0, Ui.dp(this, 4.0f), 0, Ui.dp(this, 12.0f));
+        card.addView(text);
         LinearLayout row = Ui.row(this);
-        row.addView(Ui.text(this, "游戏摇杆半径", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        radiusValue = Ui.text(this, radius + " px", 12, Ui.ACCENT, true);
-        row.addView(radiusValue);
+        row.addView(Ui.text(this, "游戏摇杆半径", 13.0f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        this.radiusValue = Ui.text(this, this.radius + " px", 12.0f, Ui.ACCENT, true);
+        row.addView(this.radiusValue);
         card.addView(row);
-
-        android.widget.SeekBar sb = Ui.slider(this);
-        sb.setMax(200);
-        sb.setProgress(Math.max(0, Math.min(200, radius - 60)));
-        sb.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-        sb.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-        sb.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
-                radius = 60 + progress;
-                if (radiusValue != null) radiusValue.setText(radius + " px");
+        SeekBar slider = Ui.slider(this);
+        slider.setMax(200);
+        slider.setProgress(Math.max(0, Math.min(200, this.radius - 60)));
+        slider.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+        slider.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { // from class: com.keyflow.EditActivity.24
+            @Override // android.widget.SeekBar.OnSeekBarChangeListener
+            public void onProgressChanged(SeekBar seekBar, int i, boolean z) {
+                EditActivity.this.radius = i + 60;
+                if (EditActivity.this.radiusValue != null) {
+                    EditActivity.this.radiusValue.setText(EditActivity.this.radius + " px");
+                }
             }
-            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
-            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
-        });
-        LinearLayout barRow = Ui.row(this);
-        barRow.addView(sb, new LinearLayout.LayoutParams(0, -2, 1));
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(this, 30), Ui.dp(this, 30));
-        rlp.leftMargin = Ui.dp(this, 8);
-        barRow.addView(Ui.resetSeek(this, sb, 120 - 60), rlp);
-        card.addView(barRow);
 
-        TextView hint = Ui.text(this, "手柄默认在游戏摇杆右侧；进游戏后拖手柄右上角的小点可以移动。半径按游戏摇杆的实际大小调。", 10, Ui.FAINT, false);
-        hint.setPadding(0, Ui.dp(this, 4), 0, 0);
-        card.addView(hint);
+            @Override // android.widget.SeekBar.OnSeekBarChangeListener
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override // android.widget.SeekBar.OnSeekBarChangeListener
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+        LinearLayout row2 = Ui.row(this);
+        row2.addView(slider, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(Ui.dp(this, 30.0f), Ui.dp(this, 30.0f));
+        layoutParams.leftMargin = Ui.dp(this, 8.0f);
+        row2.addView(Ui.resetSeek(this, slider, 60), layoutParams);
+        card.addView(row2);
+        TextView text2 = Ui.text(this, "手柄默认在游戏摇杆右侧；进游戏后拖手柄右上角的小点可以移动。半径按游戏摇杆的实际大小调。", 10.0f, Ui.FAINT, false);
+        text2.setPadding(0, Ui.dp(this, 4.0f), 0, 0);
+        card.addView(text2);
         return card;
     }
 
-    /** 拖动：按下后多久才开始滑到终点（放在模式卡片里）。 */
     private LinearLayout dragBlock() {
-        LinearLayout dragBox = Ui.col(this);
-        dragBox.setVisibility(mode == MapItem.MODE_DRAG ? View.VISIBLE : View.GONE);
-        dragBox.setPadding(0, Ui.dp(this, 14), 0, 0);
-        dragBox.addView(sepLine());
+        LinearLayout col = Ui.col(this);
+        col.setVisibility(this.mode == 3 ? 0 : 8);
+        col.setPadding(0, Ui.dp(this, 14.0f), 0, 0);
+        col.addView(sepLine());
         LinearLayout row = Ui.row(this);
-        row.setPadding(0, Ui.dp(this, 12), 0, 0);
-        row.addView(Ui.text(this, "点击后延迟", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView minus = smallBtn("−");
-        dragValue = Ui.text(this, "", 13, Ui.SUB, true);
-        dragValue.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
-        TextView plus = smallBtn("＋");
-        row.addView(minus);
-        row.addView(dragValue);
-        row.addView(plus);
-        dragBox.addView(row);
-        minus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.dragDelay = Math.max(0, item.dragDelay - 20);
-                updateDrag();
+        row.setPadding(0, Ui.dp(this, 12.0f), 0, 0);
+        row.addView(Ui.text(this, "点击后延迟", 13.0f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView smallBtn = smallBtn("−");
+        this.dragValue = Ui.text(this, "", 13.0f, Ui.SUB, true);
+        this.dragValue.setPadding(Ui.dp(this, 12.0f), 0, Ui.dp(this, 12.0f), 0);
+        TextView smallBtn2 = smallBtn("＋");
+        row.addView(smallBtn);
+        row.addView(this.dragValue);
+        row.addView(smallBtn2);
+        col.addView(row);
+        smallBtn.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.25
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.dragDelay = Math.max(0, EditActivity.this.item.dragDelay - 20);
+                EditActivity.this.updateDrag();
             }
         });
-        plus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                item.dragDelay = Math.min(2000, item.dragDelay + 20);
-                updateDrag();
+        smallBtn2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.26
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.item.dragDelay = Math.min(2000, EditActivity.this.item.dragDelay + 20);
+                EditActivity.this.updateDrag();
             }
         });
-        TextView s = Ui.text(this, "按下这个键后，先等这么久，再从起点滑到终点（起点/终点在下面「位置」里定）。", 10, Ui.FAINT, false);
-        s.setLineSpacing(Ui.dp(this, 3), 1f);
-        s.setPadding(0, Ui.dp(this, 6), 0, 0);
-        dragBox.addView(s);
-        return dragBox;
+        TextView text = Ui.text(this, "按下这个键后，先等这么久，再从起点滑到终点（起点/终点在下面「位置」里定）。", 10.0f, Ui.FAINT, false);
+        text.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+        text.setPadding(0, Ui.dp(this, 6.0f), 0, 0);
+        col.addView(text);
+        return col;
     }
 
-    private void updateDrag() {
-        if (dragValue != null) dragValue.setText(item.dragDelay + " ms");
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateDrag() {
+        if (this.dragValue != null) {
+            this.dragValue.setText(this.item.dragDelay + " ms");
+        }
     }
 
-    /** 连点间隔（放在模式卡片里）。 */
     private LinearLayout repeatBlock() {
-        LinearLayout repeatBox = Ui.col(this);
-        repeatBox.setVisibility(View.GONE);
-        repeatBox.setPadding(0, Ui.dp(this, 14), 0, 0);
-        repeatBox.addView(sepLine());
+        LinearLayout col = Ui.col(this);
+        col.setVisibility(8);
+        col.setPadding(0, Ui.dp(this, 14.0f), 0, 0);
+        col.addView(sepLine());
         LinearLayout row = Ui.row(this);
-        row.setPadding(0, Ui.dp(this, 12), 0, 0);
-        row.addView(Ui.text(this, "连点间隔", 13, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        TextView minus = smallBtn("−");
-        repeatValue = Ui.text(this, "", 13, Ui.SUB, true);
-        repeatValue.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
-        TextView plus = smallBtn("＋");
-        row.addView(minus);
-        row.addView(repeatValue);
-        row.addView(plus);
-        repeatBox.addView(row);
-        minus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                repeatMs = Math.max(35, repeatMs - 5);
-                updateRepeat();
+        row.setPadding(0, Ui.dp(this, 12.0f), 0, 0);
+        row.addView(Ui.text(this, "连点间隔", 13.0f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView smallBtn = smallBtn("−");
+        this.repeatValue = Ui.text(this, "", 13.0f, Ui.SUB, true);
+        this.repeatValue.setPadding(Ui.dp(this, 12.0f), 0, Ui.dp(this, 12.0f), 0);
+        TextView smallBtn2 = smallBtn("＋");
+        row.addView(smallBtn);
+        row.addView(this.repeatValue);
+        row.addView(smallBtn2);
+        col.addView(row);
+        smallBtn.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.27
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.repeatMs = Math.max(35, EditActivity.this.repeatMs - 5);
+                EditActivity.this.updateRepeat();
             }
         });
-        plus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                repeatMs = Math.min(300, repeatMs + 5);
-                updateRepeat();
+        smallBtn2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.28
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.repeatMs = Math.min(300, EditActivity.this.repeatMs + 5);
+                EditActivity.this.updateRepeat();
             }
         });
-        return repeatBox;
+        return col;
     }
 
-    private TextView smallBtn(String s) {
-        TextView t = Ui.text(this, s, 16, Ui.ACCENT, true);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.round(Ui.LAV, 10, this, 0, 0));
-        t.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
-        return t;
+    private TextView smallBtn(String str) {
+        TextView text = Ui.text(this, str, 16.0f, Ui.ACCENT, true);
+        text.setGravity(17);
+        text.setBackground(Ui.round(Ui.LAV, 10.0f, this, 0, 0.0f));
+        text.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 34.0f), Ui.dp(this, 34.0f)));
+        return text;
     }
 
     private View targetCard() {
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
-        col.addView(Ui.text(this, "目标应用", 13, Ui.INK, true));
-        targetText = Ui.text(this, "", 10.5f, Ui.SUB, false);
-        targetText.setPadding(0, Ui.dp(this, 2), 0, 0);
-        col.addView(targetText);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView pick = Ui.text(this, "选择", 12.5f, Ui.ACCENT, true);
-        pick.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8));
-        row.addView(pick);
+        col.addView(Ui.text(this, "目标应用", 13.0f, Ui.INK, true));
+        this.targetText = Ui.text(this, "", 10.5f, Ui.SUB, false);
+        this.targetText.setPadding(0, Ui.dp(this, 2.0f), 0, 0);
+        col.addView(this.targetText);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView text = Ui.text(this, "选择", 12.5f, Ui.ACCENT, true);
+        text.setPadding(Ui.dp(this, 12.0f), Ui.dp(this, 8.0f), Ui.dp(this, 4.0f), Ui.dp(this, 8.0f));
+        row.addView(text);
         card.addView(row);
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Zoom.startForResult(EditActivity.this, v,
-                        new Intent(EditActivity.this, AppPickerActivity.class)
-                                .putExtra(AppPickerActivity.EXTRA_PKGS, item.pkgs),
-                        REQ_APP);
+        row.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.29
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                Zoom.startForResult(EditActivity.this, view, new Intent(EditActivity.this, (Class<?>) AppPickerActivity.class).putExtra(AppPickerActivity.EXTRA_PKGS, EditActivity.this.item.pkgs), EditActivity.REQ_APP);
             }
         });
         return card;
     }
 
     private View positionCard() {
+        String str;
         LinearLayout card = Ui.card(this);
         LinearLayout row = Ui.row(this);
         LinearLayout col = Ui.col(this);
-        final boolean drag = mode == MapItem.MODE_DRAG;
-        String posTitle = kind == MapItem.KIND_WHEEL ? "摇杆位置"
-                : (kind == MapItem.KIND_VIEW ? "视野中心"
-                : (kind == MapItem.KIND_JOY ? "圆心位置" : (drag ? "起点 / 终点" : "屏幕位置")));
-        col.addView(Ui.text(this, posTitle, 13, Ui.INK, true));
-        posText = Ui.text(this, "", 10.5f, Ui.SUB, false);
-        posText.setPadding(0, Ui.dp(this, 2), 0, 0);
-        col.addView(posText);
-        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView go = Ui.text(this, drag ? "定位起点" : "去定位", 12.5f, Ui.onGlass(Ui.ACCENT), true);
-        go.setGravity(Gravity.CENTER);
-        go.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 11)));
-        go.setPadding(Ui.dp(this, 14), Ui.dp(this, 9), Ui.dp(this, 14), Ui.dp(this, 9));
-        row.addView(go);
+        boolean z = this.mode == 3;
+        if (this.kind == 2) {
+            str = "摇杆位置";
+        } else if (this.kind == 3) {
+            str = "视野中心";
+        } else {
+            str = this.kind == 1 ? "圆心位置" : z ? "起点 / 终点" : "屏幕位置";
+        }
+        col.addView(Ui.text(this, str, 13.0f, Ui.INK, true));
+        this.posText = Ui.text(this, "", 10.5f, Ui.SUB, false);
+        this.posText.setPadding(0, Ui.dp(this, 2.0f), 0, 0);
+        col.addView(this.posText);
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView text = Ui.text(this, z ? "定位起点" : "去定位", 12.5f, Ui.onGlass(Ui.ACCENT), true);
+        text.setGravity(17);
+        text.setBackground(Ui.ripple(this, Ui.accentGlassBg(this, 11.0f)));
+        text.setPadding(Ui.dp(this, 14.0f), Ui.dp(this, 9.0f), Ui.dp(this, 14.0f), Ui.dp(this, 9.0f));
+        row.addView(text);
         card.addView(row);
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { goPosition(); }
+        row.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.30
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.goPosition();
+            }
         });
-        go.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { goPosition(); }
+        text.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.31
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.goPosition();
+            }
         });
         return card;
     }
@@ -949,72 +1105,80 @@ public class EditActivity extends ZoomActivity {
         LinearLayout card = Ui.card(this);
         card.addView(fineRow("X 微调", true));
         card.addView(fineRow("Y 微调", false));
-        TextView reset = Ui.text(this, "重置", 11, Ui.ACCENT, true);
-        reset.setPadding(0, Ui.dp(this, 6), 0, 0);
-        reset.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                ox = 0;
-                oy = 0;
-                updateFine();
+        TextView text = Ui.text(this, "重置", 11.0f, Ui.ACCENT, true);
+        text.setPadding(0, Ui.dp(this, 6.0f), 0, 0);
+        text.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.32
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                EditActivity.this.ox = 0;
+                EditActivity.this.oy = 0;
+                EditActivity.this.updateFine();
             }
         });
-        card.addView(reset);
+        card.addView(text);
         return card;
     }
 
-    private View fineRow(String name, final boolean isX) {
+    private View fineRow(String str, final boolean z) {
         LinearLayout row = Ui.row(this);
-        row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        row.addView(Ui.text(this, name, 12.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1));
-        final TextView val = Ui.text(this, "", 12.5f, Ui.SUB, true);
-        val.setId(isX ? 1001 : 1002);
-        val.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
-        TextView minus = smallBtn("−");
-        TextView plus = smallBtn("＋");
-        row.addView(minus);
-        row.addView(val);
-        row.addView(plus);
-        minus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (isX) ox = Math.max(-120, ox - 1); else oy = Math.max(-120, oy - 1);
-                updateFine();
+        row.setPadding(0, Ui.dp(this, 4.0f), 0, Ui.dp(this, 4.0f));
+        row.addView(Ui.text(this, str, 12.5f, Ui.INK, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+        TextView text = Ui.text(this, "", 12.5f, Ui.SUB, true);
+        text.setId(z ? 1001 : 1002);
+        text.setPadding(Ui.dp(this, 10.0f), 0, Ui.dp(this, 10.0f), 0);
+        TextView smallBtn = smallBtn("−");
+        TextView smallBtn2 = smallBtn("＋");
+        row.addView(smallBtn);
+        row.addView(text);
+        row.addView(smallBtn2);
+        smallBtn.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.33
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                if (z) {
+                    EditActivity.this.ox = Math.max(-120, EditActivity.this.ox - 1);
+                } else {
+                    EditActivity.this.oy = Math.max(-120, EditActivity.this.oy - 1);
+                }
+                EditActivity.this.updateFine();
             }
         });
-        plus.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (isX) ox = Math.min(120, ox + 1); else oy = Math.min(120, oy + 1);
-                updateFine();
+        smallBtn2.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.34
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                if (z) {
+                    EditActivity.this.ox = Math.min(120, EditActivity.this.ox + 1);
+                } else {
+                    EditActivity.this.oy = Math.min(120, EditActivity.this.oy + 1);
+                }
+                EditActivity.this.updateFine();
             }
         });
         return row;
     }
 
     private View bottomBar() {
-        android.widget.FrameLayout bar = new android.widget.FrameLayout(this);
-        bar.setBackgroundColor(Color.TRANSPARENT);
-        bar.setPadding(Ui.dp(this, 24), 0, Ui.dp(this, 24), Ui.dp(this, 16));
-        TextView save = Ui.button(this, "保存", true, 54);
-        save.setTextColor(Ui.ACCENT_DEEP);
-        save.setBackground(Ui.ripple(this, Ui.dockBg(this, 27)));
-        Ui.caustic(save, Ui.dark ? 0xFF0B3D6B : 0x553C8BFF, 7);
-        save.setElevation(Ui.dp(this, 8));
-        save.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (kind == MapItem.KIND_KEY && item.keyCode == -1) {
+        FrameLayout frameLayout = new FrameLayout(this);
+        frameLayout.setBackgroundColor(0);
+        frameLayout.setPadding(Ui.dp(this, 24.0f), 0, Ui.dp(this, 24.0f), Ui.dp(this, 16.0f));
+        TextView button = Ui.button(this, "保存", true, 54);
+        button.setTextColor(Ui.ACCENT_DEEP);
+        button.setBackground(Ui.ripple(this, Ui.dockBg(this, 27.0f)));
+        Ui.caustic(button, Ui.dark ? -16040597 : 1430031359, 7.0f);
+        button.setElevation(Ui.dp(this, 8.0f));
+        button.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.35
+            @Override // android.view.View.OnClickListener
+            public void onClick(View view) {
+                if (EditActivity.this.kind != 0 || EditActivity.this.item.keyCode != -1) {
+                    EditActivity.this.persist();
+                    EditActivity.this.finish();
+                } else {
                     Notif.toast(EditActivity.this, "先按一个键");
-                    captureKey();
-                    return;
+                    EditActivity.this.captureKey();
                 }
-                persist();
-                finish();
             }
         });
-        int sw2 = getResources().getDisplayMetrics().widthPixels;
-        int w2 = Math.min(Ui.dp(this, 420), sw2 - Ui.dp(this, 48));
-        android.widget.FrameLayout.LayoutParams slp2 = new android.widget.FrameLayout.LayoutParams(
-                w2, Ui.dp(this, 54), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        bar.addView(save, slp2);
-        return bar;
+        frameLayout.addView(button, new FrameLayout.LayoutParams(Math.min(Ui.dp(this, 420.0f), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 48.0f)), Ui.dp(this, 54.0f), 81));
+        return frameLayout;
     }
 
     private void updateAll() {
@@ -1029,232 +1193,291 @@ public class EditActivity extends ZoomActivity {
         refreshDirStatus();
     }
 
-    private TextView comboLine;
-
-    private void updateKey() {
-        if (keyText != null) {
-            String txt = item.keyCode == -1 ? "—" : Keys.name(item.keyCode);
-            keyText.setText(txt);
-            keyText.setTextSize(txt.length() > 3 ? 12 : 20);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateKey() {
+        if (this.keyText != null) {
+            String name = this.item.keyCode == -1 ? "—" : Keys.name(this.item.keyCode);
+            this.keyText.setText(name);
+            this.keyText.setTextSize(name.length() > 3 ? 12.0f : 20.0f);
         }
-        if (comboLine != null) {
-            if (item.hasCombo()) {
-                comboLine.setVisibility(View.VISIBLE);
-                comboLine.setText("组合：" + item.comboText(" → ") + " · " + item.comboModeName());
+        if (this.comboLine != null) {
+            if (this.item.hasCombo()) {
+                this.comboLine.setVisibility(0);
+                this.comboLine.setText("组合：" + this.item.comboText(" → ") + " · " + this.item.comboModeName());
             } else {
-                comboLine.setVisibility(View.GONE);
+                this.comboLine.setVisibility(8);
             }
         }
         updateCombo();
     }
 
-    private LinearLayout comboCardBox;
-    private final TextView[] comboChips = new TextView[2];
-    private TextView comboHint;
-
     private View comboCard() {
-        comboCardBox = Ui.card(this);
-        comboCardBox.addView(Ui.text(this, "组合触发", 13, Ui.INK, true));
-        comboHint = Ui.text(this, "", 10.5f, Ui.FAINT, false);
-        comboHint.setLineSpacing(Ui.dp(this, 3), 1f);
-        comboHint.setPadding(0, Ui.dp(this, 2), 0, Ui.dp(this, 10));
-        comboCardBox.addView(comboHint);
+        this.comboCardBox = Ui.card(this);
+        this.comboCardBox.addView(Ui.text(this, "组合触发", 13.0f, Ui.INK, true));
+        this.comboHint = Ui.text(this, "", 10.5f, Ui.FAINT, false);
+        this.comboHint.setLineSpacing(Ui.dp(this, 3.0f), 1.0f);
+        this.comboHint.setPadding(0, Ui.dp(this, 2.0f), 0, Ui.dp(this, 10.0f));
+        this.comboCardBox.addView(this.comboHint);
         LinearLayout row = Ui.row(this);
-        String[] names = {"同时按", "顺序按"};
+        String[] strArr = {"同时按", "顺序按"};
         for (int i = 0; i < 2; i++) {
-            final int c = i;
-            TextView t = Ui.text(this, names[i], 13, Ui.SUB, true);
-            t.setGravity(Gravity.CENTER);
-            t.setBackground(Ui.round(Ui.LAV, 12, this, 0, 0));
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1);
-            if (i > 0) p.leftMargin = Ui.dp(this, 8);
-            t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    item.combo = c;
-                    updateCombo();
+            final int idxC = i;
+            TextView text = Ui.text(this, strArr[i], 13.0f, Ui.SUB, true);
+            text.setGravity(17);
+            text.setBackground(Ui.round(Ui.LAV, 12.0f, this, 0, 0.0f));
+            LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, Ui.dp(this, 42.0f), 1.0f);
+            if (i > 0) {
+                layoutParams.leftMargin = Ui.dp(this, 8.0f);
+            }
+            text.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.36
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    EditActivity.this.item.combo = idxC;
+                    EditActivity.this.updateCombo();
                 }
             });
-            comboChips[i] = t;
-            row.addView(t, p);
+            this.comboChips[i] = text;
+            row.addView(text, layoutParams);
         }
-        comboCardBox.addView(row);
-        TextView tip = Ui.text(this, "长按 / 短按由下面的「模式」决定：按住 = 长按，点击 = 短按。", 10, Ui.FAINT, false);
-        tip.setPadding(0, Ui.dp(this, 8), 0, 0);
-        comboCardBox.addView(tip);
-        return comboCardBox;
+        this.comboCardBox.addView(row);
+        TextView text2 = Ui.text(this, "长按 / 短按由下面的「模式」决定：按住 = 长按，点击 = 短按。", 10.0f, Ui.FAINT, false);
+        text2.setPadding(0, Ui.dp(this, 8.0f), 0, 0);
+        this.comboCardBox.addView(text2);
+        return this.comboCardBox;
     }
 
-    private void updateCombo() {
-        if (comboCardBox == null) return;
-        boolean on = item.hasCombo();
-        comboCardBox.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (!on) return;
-        if (comboHint != null) {
-            comboHint.setText(item.comboText(" → ") + " · 共 " + item.comboKeys.length + " 个键");
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateCombo() {
+        if (this.comboCardBox == null) {
+            return;
         }
-        for (int i = 0; i < comboChips.length; i++) {
-            boolean sel = i == item.combo;
-            comboChips[i].setTextColor(sel ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
-            comboChips[i].setBackground(sel ? Ui.accentGlassBg(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
+        boolean hasCombo = this.item.hasCombo();
+        this.comboCardBox.setVisibility(hasCombo ? 0 : 8);
+        if (hasCombo) {
+            if (this.comboHint != null) {
+                this.comboHint.setText(this.item.comboText(" → ") + " · 共 " + this.item.comboKeys.length + " 个键");
+            }
+            int i = 0;
+            while (i < this.comboChips.length) {
+                boolean z = i == this.item.combo;
+                this.comboChips[i].setTextColor(z ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+                this.comboChips[i].setBackground(z ? Ui.accentGlassBg(this, 12.0f) : Ui.round(Ui.LAV, 12.0f, this, 0, 0.0f));
+                i++;
+            }
         }
     }
 
-    private void updateMode() {
-        if (chips[0] == null) return;
-        if (dir > 0) mode = MapItem.MODE_HOLD;
-        for (int i = 0; i < chips.length; i++) {
-            boolean on = i == mode;
-            chips[i].setTextColor(on ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
-            chips[i].setBackground(on ? Ui.accentGlassBg(this, 12) : Ui.round(Ui.LAV, 12, this, 0, 0));
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateMode() {
+        if (this.chips[0] == null) {
+            return;
         }
-        TextView desc = findViewById(android.R.id.text1);
-        if (desc != null) {
-            if (mode == MapItem.MODE_TAP) desc.setText("点击：按下时发一次短按（" + Cfg.tapMs(this) + "ms），松开不再动作。适合开火、跳。");
-            else if (mode == MapItem.MODE_REPEAT) desc.setText("连点：按住期间按固定间隔连续点击，松开立刻停。适合连续射击。");
-            else if (mode == MapItem.MODE_DRAG) desc.setText("拖动：按一下，等设定的延迟后从起点滑到终点再抬起。适合拖技能、翻页、滑动视角。");
-            else desc.setText("按住：按下 = 手指按住屏幕，松开 = 立刻抬起。适合移动、瞄准、技能蓄力。");
+        if (this.dir > 0) {
+            this.mode = 1;
         }
-        if (repeatBox != null) repeatBox.setVisibility(mode == MapItem.MODE_REPEAT ? View.VISIBLE : View.GONE);
-        if (dragBox != null) dragBox.setVisibility(mode == MapItem.MODE_DRAG ? View.VISIBLE : View.GONE);
+        int i = 0;
+        while (i < this.chips.length) {
+            boolean z = i == this.mode;
+            this.chips[i].setTextColor(z ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+            this.chips[i].setBackground(z ? Ui.accentGlassBg(this, 12.0f) : Ui.round(Ui.LAV, 12.0f, this, 0, 0.0f));
+            i++;
+        }
+        TextView textView = (TextView) findViewById(R.id.text1);
+        if (textView != null) {
+            if (this.mode == 0) {
+                textView.setText("点击：按下时发一次短按（" + Cfg.tapMs(this) + "ms），松开不再动作。适合开火、跳。");
+            } else if (this.mode == 2) {
+                textView.setText("连点：按住期间按固定间隔连续点击，松开立刻停。适合连续射击。");
+            } else if (this.mode == 3) {
+                textView.setText("拖动：按一下，等设定的延迟后从起点滑到终点再抬起。适合拖技能、翻页、滑动视角。");
+            } else {
+                textView.setText("按住：按下 = 手指按住屏幕，松开 = 立刻抬起。适合移动、瞄准、技能蓄力。");
+            }
+        }
+        if (this.repeatBox != null) {
+            this.repeatBox.setVisibility(this.mode == 2 ? 0 : 8);
+        }
+        if (this.dragBox != null) {
+            this.dragBox.setVisibility(this.mode == 3 ? 0 : 8);
+        }
         updateJitter();
-        // 「拖动」是整段滑动，没有"按住方向"这回事
-        if (dirSection != null) {
-            int vis = mode == MapItem.MODE_DRAG ? View.GONE : View.VISIBLE;
-            dirSection.setVisibility(vis);
-            if (dirCardBox != null) dirCardBox.setVisibility(vis);
+        if (this.dirSection != null) {
+            int i2 = this.mode == 3 ? 8 : 0;
+            this.dirSection.setVisibility(i2);
+            if (this.dirCardBox != null) {
+                this.dirCardBox.setVisibility(i2);
+            }
         }
     }
 
-    private void updateRepeat() {
-        if (repeatValue != null) repeatValue.setText(repeatMs + " ms");
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateRepeat() {
+        if (this.repeatValue != null) {
+            this.repeatValue.setText(this.repeatMs + " ms");
+        }
     }
 
-    private void updateJitter() {
-        boolean on = item.jitter > 0;
-        if (jitterSwitch != null && jitterSwitch.isChecked() != on) jitterSwitch.setChecked(on);
-        if (jitterRange != null) jitterRange.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (jitterValue != null) jitterValue.setText("±" + item.jitter + " px");
-        if (jitterBox != null) {
-            jitterBox.setVisibility(mode == MapItem.MODE_DRAG ? View.GONE : View.VISIBLE);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateJitter() {
+        boolean z = this.item.jitter > 0;
+        if (this.jitterSwitch != null && this.jitterSwitch.isChecked() != z) {
+            this.jitterSwitch.setChecked(z);
+        }
+        if (this.jitterRange != null) {
+            this.jitterRange.setVisibility(z ? 0 : 8);
+        }
+        if (this.jitterValue != null) {
+            this.jitterValue.setText("±" + this.item.jitter + " px");
+        }
+        if (this.jitterBox != null) {
+            this.jitterBox.setVisibility(this.mode == 3 ? 8 : 0);
         }
     }
 
     private void updateTarget() {
-        if (targetText == null) return;
-        if (item.pkgCount() == 0) targetText.setText("全部应用");
-        else {
-            String[] ps = item.pkgs.split(",");
-            String first = ps[0].trim();
-            String name = first;
-            try {
-                android.content.pm.PackageManager pm = getPackageManager();
-                name = pm.getApplicationLabel(pm.getApplicationInfo(first, 0)).toString();
-            } catch (Throwable ignored) {}
-            targetText.setText(item.pkgCount() == 1 ? name : name + " 等 " + item.pkgCount() + " 个应用");
+        if (this.targetText == null) {
+            return;
         }
+        if (this.item.pkgCount() != 0) {
+            String trim = this.item.pkgs.split(",")[0].trim();
+            try {
+                PackageManager packageManager = getPackageManager();
+                trim = packageManager.getApplicationLabel(packageManager.getApplicationInfo(trim, 0)).toString();
+            } catch (Throwable th) {
+            }
+            TextView textView = this.targetText;
+            if (this.item.pkgCount() != 1) {
+                trim = trim + " 等 " + this.item.pkgCount() + " 个应用";
+            }
+            textView.setText(trim);
+            return;
+        }
+        this.targetText.setText("全部应用");
     }
 
     private void updatePos() {
-        if (posText == null) return;
-        if (mode == MapItem.MODE_DRAG) {
-            boolean hasS = item.sx >= 0 && item.sy >= 0;
-            boolean hasE = item.positioned();
-            if (hasS && hasE) {
-                posText.setText("起 " + item.sx + "," + item.sy + "  →  终 " + item.x + "," + item.y);
-                posText.setTextColor(Ui.SUB);
-            } else if (hasS) {
-                posText.setText("起点 " + item.sx + "," + item.sy + " · 还差终点");
-                posText.setTextColor(Ui.AMBER);
-            } else if (hasE) {
-                posText.setText("终点 " + item.x + "," + item.y + " · 还差起点");
-                posText.setTextColor(Ui.AMBER);
-            } else {
-                posText.setText("还没定位：先定起点（起），再定终点（终）");
-                posText.setTextColor(Ui.AMBER);
-            }
+        if (this.posText == null) {
             return;
         }
-        if (item.positioned()) {
-            posText.setText(item.x + ", " + item.y + " px");
-            posText.setTextColor(Ui.SUB);
+        if (this.mode == 3) {
+            boolean z = this.item.sx >= 0 && this.item.sy >= 0;
+            boolean positioned = this.item.positioned();
+            if (z && positioned) {
+                this.posText.setText("起 " + this.item.sx + "," + this.item.sy + "  →  终 " + this.item.x + "," + this.item.y);
+                this.posText.setTextColor(Ui.SUB);
+                return;
+            } else if (z) {
+                this.posText.setText("起点 " + this.item.sx + "," + this.item.sy + " · 还差终点");
+                this.posText.setTextColor(Ui.AMBER);
+                return;
+            } else if (positioned) {
+                this.posText.setText("终点 " + this.item.x + "," + this.item.y + " · 还差起点");
+                this.posText.setTextColor(Ui.AMBER);
+                return;
+            } else {
+                this.posText.setText("还没定位：先定起点（起），再定终点（终）");
+                this.posText.setTextColor(Ui.AMBER);
+                return;
+            }
+        }
+        if (this.item.positioned()) {
+            this.posText.setText(this.item.x + ", " + this.item.y + " px");
+            this.posText.setTextColor(Ui.SUB);
         } else {
-            posText.setText("还没定位，点右边去游戏里定位");
-            posText.setTextColor(Ui.AMBER);
+            this.posText.setText("还没定位，点右边去游戏里定位");
+            this.posText.setTextColor(Ui.AMBER);
         }
     }
 
-    private void updateFine() {
-        TextView x = findViewById(1001);
-        TextView y = findViewById(1002);
-        if (x != null) x.setText(ox + " px");
-        if (y != null) y.setText(oy + " px");
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateFine() {
+        TextView textView = (TextView) findViewById(1001);
+        TextView textView2 = (TextView) findViewById(1002);
+        if (textView != null) {
+            textView.setText(this.ox + " px");
+        }
+        if (textView2 != null) {
+            textView2.setText(this.oy + " px");
+        }
     }
 
-    private void captureKey() {
-        final KeyDialog d = new KeyDialog(this);
-        d.l = new KeyDialog.Listener() {
-            @Override public void onKeys(int[] keys, int combo, int md, int th) {
-                if (keys == null || keys.length == 0) return;
-                item.keyCode = keys[0];
-                item.deviceId = MapService.lastKeyDeviceId;
-                item.deviceName = MapService.lastKeyDeviceName;
-                item.deviceIsMouse = MapService.lastKeyDeviceIsMouse;
-                mode = md;
-                item.trigHold = th;
-                if (keys.length >= 2) {
-                    item.comboKeys = keys;
-                    item.combo = combo;
-                    item.dir = 0;      // 组合键不做摇杆方向
-                    dir = 0;
-                    updateDir();
-                } else {
-                    item.comboKeys = null;
-                    item.combo = 0;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void captureKey() {
+        KeyDialog keyDialog = new KeyDialog(this);
+        keyDialog.l = new KeyDialog.Listener() { // from class: com.keyflow.EditActivity.37
+            @Override // com.keyflow.EditActivity.KeyDialog.Listener
+            public void onKeys(int[] iArr, int i, int i2, int i3) {
+                if (iArr != null && iArr.length != 0) {
+                    EditActivity.this.item.keyCode = iArr[0];
+                    EditActivity.this.item.deviceId = MapService.lastKeyDeviceId;
+                    EditActivity.this.item.deviceName = MapService.lastKeyDeviceName;
+                    EditActivity.this.item.deviceIsMouse = MapService.lastKeyDeviceIsMouse;
+                    EditActivity.this.mode = i2;
+                    EditActivity.this.item.trigHold = i3;
+                    if (iArr.length >= 2) {
+                        EditActivity.this.item.comboKeys = iArr;
+                        EditActivity.this.item.combo = i;
+                        EditActivity.this.item.dir = 0;
+                        EditActivity.this.dir = 0;
+                        EditActivity.this.updateDir();
+                    } else {
+                        EditActivity.this.item.comboKeys = null;
+                        EditActivity.this.item.combo = 0;
+                    }
+                    EditActivity.this.item.mode = EditActivity.this.mode;
+                    EditActivity.this.updateKey();
+                    EditActivity.this.updateMode();
                 }
-                item.mode = mode;
-                updateKey();
-                updateMode();
             }
         };
-        d.show();
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(0x00000000));
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
-            w.setDimAmount(0.45f);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        keyDialog.show();
+        Window window = keyDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(0));
+            window.setLayout(-1, -2);
+            window.setDimAmount(0.45f);
+            window.addFlags(2);
         }
     }
 
-    private void goPosition() {
-        if (kind == MapItem.KIND_KEY && item.keyCode == -1) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public void goPosition() {
+        if (this.kind == 0 && this.item.keyCode == -1) {
             Notif.toast(this, "先按一个键");
             return;
         }
         if (!Settings.canDrawOverlays(this)) {
             Notif.toast(this, "先给悬浮窗权限");
-            try { startActivity(Notif.overlayPermissionIntent(this)); } catch (Throwable ignored) {}
-            return;
+            try {
+                startActivity(Notif.overlayPermissionIntent(this));
+                return;
+            } catch (Throwable th) {
+                return;
+            }
         }
         persist();
-        String pkg = firstPkg();
-        if (pkg != null) {
+        String firstPkg = firstPkg();
+        if (firstPkg != null) {
             try {
-                Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
-                if (launch != null) {
-                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-                            | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                Intent launchIntentForPackage = getPackageManager().getLaunchIntentForPackage(firstPkg);
+                if (launchIntentForPackage != null) {
+                    launchIntentForPackage.addFlags(270532608);
+                    int i = 1;
                     if (!Cfg.overlayOn(this)) {
                         OverlayService.start(this);
                         Cfg.setBool(this, "overlay_on", true);
                     }
-                    OverlayService.position(this, item.id, 1600,
-                            mode == MapItem.MODE_DRAG ? 1 : 0);
-                    startActivity(launch);
+                    int i2 = this.item.id;
+                    if (this.mode != 3) {
+                        i = 0;
+                    }
+                    OverlayService.position(this, i2, 1600L, i);
+                    startActivity(launchIntentForPackage);
                     finish();
                     return;
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable th2) {
+            }
         }
         OverlayService.start(this);
         Notif.toast(this, "已保存。切到游戏后点悬浮球，选这个键位定位");
@@ -1262,348 +1485,398 @@ public class EditActivity extends ZoomActivity {
     }
 
     private String firstPkg() {
-        if (item.pkgs == null || item.pkgs.trim().length() == 0) return null;
-        for (String s : item.pkgs.split(",")) {
-            if (s.trim().length() > 0) return s.trim();
+        if (this.item.pkgs == null || this.item.pkgs.trim().length() == 0) {
+            return null;
+        }
+        for (String str : this.item.pkgs.split(",")) {
+            if (str.trim().length() > 0) {
+                return str.trim();
+            }
         }
         return null;
     }
 
-    private void persist() {
-        item.kind = kind;
-        item.radius = radius;
-        if (kind == MapItem.KIND_WHEEL) {
-            item.keyCode = -1;
-            item.dir = 0;
-            item.mode = MapItem.MODE_HOLD;
-        } else if (kind == MapItem.KIND_VIEW) {
-            item.keyCode = -1;
-            item.dir = 0;
-            item.mode = MapItem.MODE_HOLD;
-            item.viewMode = 0;   // 只留平滑移动，间隔移动的入口已删除
-        } else if (kind == MapItem.KIND_JOY) {
-            item.keyCode = -1;
-            item.dir = 0;
-            item.mode = MapItem.MODE_HOLD;
+    /* JADX INFO: Access modifiers changed from: private */
+    public void persist() {
+        this.item.kind = this.kind;
+        this.item.radius = this.radius;
+        if (this.kind == 2) {
+            this.item.keyCode = -1;
+            this.item.dir = 0;
+            this.item.mode = 1;
+        } else if (this.kind == 3) {
+            this.item.keyCode = -1;
+            this.item.dir = 0;
+            this.item.mode = 1;
+            this.item.viewMode = 0;
+        } else if (this.kind == 1) {
+            this.item.keyCode = -1;
+            this.item.dir = 0;
+            this.item.mode = 1;
         } else {
-            item.mode = mode;
-            item.dir = dir;
+            this.item.mode = this.mode;
+            this.item.dir = this.dir;
         }
-        if (kind != MapItem.KIND_KEY) {
-            item.comboKeys = null;
-            item.combo = 0;
+        if (this.kind != 0) {
+            this.item.comboKeys = null;
+            this.item.combo = 0;
         }
-        if (dir > 0) {
-            item.comboKeys = null;
-            item.combo = 0;
+        if (this.dir > 0) {
+            this.item.comboKeys = null;
+            this.item.combo = 0;
         }
-        item.repeatMs = repeatMs;
-        item.ox = ox;
-        item.oy = oy;
+        this.item.repeatMs = this.repeatMs;
+        this.item.ox = this.ox;
+        this.item.oy = this.oy;
         ensureLayout();
-        Cfg.upsert(this, item);
-        if (MapService.I != null) MapService.I.reload();
-        if (OverlayService.I != null) OverlayService.I.refreshAll();
-    }
-
-    /** 新摇杆还没保存过时，先把它归到当前方案，后面同步补的键位才会落在同一个方案里。 */
-    private void ensureLayout() {
-        if (isNew || item.layout == null || item.layout.length() == 0) {
-            String bucket = item.pkgs == null ? "" : item.pkgs.trim();
-            item.layout = Cfg.activeLayout(this, bucket);
+        Cfg.upsert(this, this.item);
+        if (MapService.I != null) {
+            MapService.I.reload();
+        }
+        if (OverlayService.I != null) {
+            OverlayService.I.refreshAll();
         }
     }
 
-    private void askDelete() {
-        KfDialog.message(this, false, "删除「" + item.title() + "」？", null,
-                "删除", new KfDialog.Action() {
-                    @Override public void run() {
-                        Cfg.remove(EditActivity.this, item.id);
-                        if (MapService.I != null) MapService.I.reload();
-                        finish();
-                    }
-                }, "取消", null);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void ensureLayout() {
+        if (this.isNew || this.item.layout == null || this.item.layout.length() == 0) {
+            this.item.layout = Cfg.activeLayout(this, this.item.pkgs == null ? "" : this.item.pkgs.trim());
+        }
     }
 
-    @Override protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (req == REQ_APP && res == RESULT_OK && data != null) {
-            item.pkgs = data.getStringExtra(AppPickerActivity.EXTRA_PKGS);
-            if (isNew) {
-                String bucket = item.pkgs == null ? "" : item.pkgs.trim();
-                item.layout = Cfg.activeLayout(this, bucket);
+    /* JADX INFO: Access modifiers changed from: private */
+    public void askDelete() {
+        KfDialog.message(this, false, "删除「" + this.item.title() + "」？", null, "删除", new KfDialog.Action() { // from class: com.keyflow.EditActivity.38
+            @Override // com.keyflow.KfDialog.Action
+            public void run() {
+                Cfg.remove(EditActivity.this, EditActivity.this.item.id);
+                if (MapService.I != null) {
+                    MapService.I.reload();
+                }
+                EditActivity.this.finish();
+            }
+        }, "取消", null);
+    }
+
+    @Override // android.app.Activity
+    protected void onActivityResult(int i, int i2, Intent intent) {
+        super.onActivityResult(i, i2, intent);
+        if (i == REQ_APP && i2 == -1 && intent != null) {
+            this.item.pkgs = intent.getStringExtra(AppPickerActivity.EXTRA_PKGS);
+            if (this.isNew) {
+                this.item.layout = Cfg.activeLayout(this, this.item.pkgs == null ? "" : this.item.pkgs.trim());
             }
             updateTarget();
         }
     }
 
-    /** 录制物理按键的对话框：可一次录多个键，点「确定」才结束。 */
     static class KeyDialog extends Dialog {
-        interface Listener {
-            /** keys 按录制顺序；combo 0 同时按 / 1 顺序按（只有一个键时忽略）；mode 短按 / 长按。 */
-            void onKeys(int[] keys, int combo, int mode, int trigHold);
-        }
-        Listener l;
-
-        private final ArrayList<Integer> rec = new ArrayList<>();
-        private int combo = 0;
-        private int mode = MapItem.MODE_HOLD;
-        /** 0 = 短按（按下即触发）；350 = 长按。和屏幕模式互不影响。 */
-        private int trigHold = 0;
-        private LinearLayout trigBox;
-        private TextView trigValue;
-        private android.widget.SeekBar trigBar;
-        private TextView listText;
-        private TextView hintText;
-        private LinearLayout comboRow;
         private TextView arrowView;
-        private final TextView[] comboChips = new TextView[2];
-        private final TextView[] modeChips = new TextView[2];
+        private int combo;
+        private final TextView[] comboChips;
+        private LinearLayout comboRow;
+        private TextView hintText;
+        Listener l;
+        private TextView listText;
+        private int mode;
+        private final TextView[] modeChips;
         private TextView ok;
+        private final ArrayList<Integer> rec;
+        private SeekBar trigBar;
+        private LinearLayout trigBox;
+        private int trigHold;
+        private TextView trigValue;
 
-        KeyDialog(Activity a) {
-            super(a);
-            LinearLayout box = Ui.col(a);
-            box.setBackground(Ui.sheet(a, 24));      // 原来是死白，暗色下一整块白板
-            box.setPadding(Ui.dp(a, 24), Ui.dp(a, 24), Ui.dp(a, 24), Ui.dp(a, 18));
+        interface Listener {
+            void onKeys(int[] iArr, int i, int i2, int i3);
+        }
 
-            TextView t = Ui.text(a, "按下键盘上的按键", 18, Ui.INK, true);
-            t.setGravity(Gravity.CENTER);
-            TextView s = Ui.text(a, "可以连续按多个键，不点「确定」就一直录", 11, Ui.FAINT, false);
-            s.setGravity(Gravity.CENTER);
-            s.setPadding(0, Ui.dp(a, 6), 0, Ui.dp(a, 12));
-
-            listText = Ui.text(a, "等待输入…", 22, Ui.ACCENT, true);
-            listText.setGravity(Gravity.CENTER);
-            TextView mouseTip = Ui.text(a, "（鼠标可点击此区域进行配置）", 10.5f, Ui.FAINT, false);
-            mouseTip.setGravity(Gravity.CENTER);
-            mouseTip.setPadding(0, Ui.dp(a, 6), 0, 0);
-            final LinearLayout keyBox = Ui.col(a);
-            keyBox.setGravity(Gravity.CENTER);
-            keyBox.setBackground(Ui.chip(a, 14));
-            keyBox.setPadding(Ui.dp(a, 16), Ui.dp(a, 28), Ui.dp(a, 16), Ui.dp(a, 26));
-            keyBox.addView(listText);
-            keyBox.addView(mouseTip);
-
-            hintText = Ui.text(a, "", 10, Ui.FAINT, false);
-            hintText.setGravity(Gravity.CENTER);
-            hintText.setLineSpacing(Ui.dp(a, 2), 1f);
-            hintText.setPadding(0, Ui.dp(a, 8), 0, Ui.dp(a, 2));
-
-            TextView trigLabel = Ui.text(a, "按键触发方式", 10, Ui.FAINT, false);
-            trigLabel.setPadding(0, Ui.dp(a, 14), 0, 0);
-
-            // 长按 / 短按 和 同时按 / 顺序按 是两回事，可以同时选
-            LinearLayout modeRow = Ui.row(a);
-            modeRow.setPadding(0, Ui.dp(a, 8), 0, 0);
-            String[] mn = {"短按", "长按"};
+        KeyDialog(final Activity activity) {
+            super(activity);
+            this.rec = new ArrayList<>();
+            this.combo = 0;
+            this.mode = 1;
+            this.trigHold = 0;
+            this.comboChips = new TextView[2];
+            this.modeChips = new TextView[2];
+            LinearLayout col = Ui.col(activity);
+            col.setBackground(Ui.sheet(activity, 24.0f));
+            col.setPadding(Ui.dp(activity, 24.0f), Ui.dp(activity, 24.0f), Ui.dp(activity, 24.0f), Ui.dp(activity, 18.0f));
+            TextView text = Ui.text(activity, "按下键盘上的按键", 18.0f, Ui.INK, true);
+            text.setGravity(17);
+            TextView text2 = Ui.text(activity, "可以连续按多个键，不点「确定」就一直录", 11.0f, Ui.FAINT, false);
+            text2.setGravity(17);
+            text2.setPadding(0, Ui.dp(activity, 6.0f), 0, Ui.dp(activity, 12.0f));
+            this.listText = Ui.text(activity, "等待输入…", 22.0f, Ui.ACCENT, true);
+            this.listText.setGravity(17);
+            TextView text3 = Ui.text(activity, "（鼠标可点击此区域进行配置）", 10.5f, Ui.FAINT, false);
+            text3.setGravity(17);
+            text3.setPadding(0, Ui.dp(activity, 6.0f), 0, 0);
+            LinearLayout col2 = Ui.col(activity);
+            col2.setGravity(17);
+            col2.setBackground(Ui.chip(activity, 14.0f));
+            col2.setPadding(Ui.dp(activity, 16.0f), Ui.dp(activity, 28.0f), Ui.dp(activity, 16.0f), Ui.dp(activity, 26.0f));
+            col2.addView(this.listText);
+            col2.addView(text3);
+            this.hintText = Ui.text(activity, "", 10.0f, Ui.FAINT, false);
+            this.hintText.setGravity(17);
+            this.hintText.setLineSpacing(Ui.dp(activity, 2.0f), 1.0f);
+            this.hintText.setPadding(0, Ui.dp(activity, 8.0f), 0, Ui.dp(activity, 2.0f));
+            TextView text4 = Ui.text(activity, "按键触发方式", 10.0f, Ui.FAINT, false);
+            text4.setPadding(0, Ui.dp(activity, 14.0f), 0, 0);
+            LinearLayout row = Ui.row(activity);
+            row.setPadding(0, Ui.dp(activity, 8.0f), 0, 0);
+            String[] strArr = {"短按", "长按"};
             for (int i = 0; i < 2; i++) {
-                final int mi = i;
-                TextView chip = Ui.text(a, mn[i], 13, Ui.SUB, true);
-                chip.setGravity(Gravity.CENTER);
-                chip.setBackground(Ui.chip(a, 12));
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1);
-                if (i > 0) p.leftMargin = Ui.dp(a, 8);
-                chip.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        trigHold = mi == 0 ? 0 : Cfg.trigHoldMs(a);
-                        refresh();
+                final int idxT = i;
+                TextView text5 = Ui.text(activity, strArr[i], 13.0f, Ui.SUB, true);
+                text5.setGravity(17);
+                text5.setBackground(Ui.chip(activity, 12.0f));
+                LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(0, Ui.dp(activity, 40.0f), 1.0f);
+                if (i > 0) {
+                    layoutParams.leftMargin = Ui.dp(activity, 8.0f);
+                }
+                text5.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.KeyDialog.1
+                    @Override // android.view.View.OnClickListener
+                    public void onClick(View view) {
+                        KeyDialog.this.trigHold = idxT == 0 ? 0 : Cfg.trigHoldMs(activity);
+                        KeyDialog.this.refresh();
                     }
                 });
-                modeChips[i] = chip;
-                modeRow.addView(chip, p);
+                this.modeChips[i] = text5;
+                row.addView(text5, layoutParams);
+                i++;
             }
-
-            trigBox = Ui.col(a);
-            trigBox.setPadding(0, Ui.dp(a, 6), 0, 0);
-            trigBox.setVisibility(View.GONE);
-            LinearLayout trigHead = Ui.row(a);
-            trigHead.addView(Ui.text(a, "长按要按住多久", 10.5f, Ui.SUB, true),
-                    new LinearLayout.LayoutParams(0, -2, 1));
-            trigValue = Ui.text(a, "", 10.5f, Ui.ACCENT, true);
-            trigHead.addView(trigValue);
-            trigBox.addView(trigHead);
-            trigBar = Ui.slider(a);
-            trigBar.setMax(22);
-            trigBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-            trigBar.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
-            trigBar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
-                @Override public void onProgressChanged(android.widget.SeekBar bar, int progress, boolean fromUser) {
-                    if (!fromUser) return;
-                    trigHold = 100 + progress * 50;
-                    Cfg.setInt(a, "trig_hold_ms", trigHold);   // 记住，下次长按默认用这个
-                    refresh();
+            this.trigBox = Ui.col(activity);
+            this.trigBox.setPadding(0, Ui.dp(activity, 6.0f), 0, 0);
+            this.trigBox.setVisibility(8);
+            LinearLayout row2 = Ui.row(activity);
+            row2.addView(Ui.text(activity, "长按要按住多久", 10.5f, Ui.SUB, true), new LinearLayout.LayoutParams(0, -2, 1.0f));
+            this.trigValue = Ui.text(activity, "", 10.5f, Ui.ACCENT, true);
+            row2.addView(this.trigValue);
+            this.trigBox.addView(row2);
+            this.trigBar = Ui.slider(activity);
+            this.trigBar.setMax(22);
+            this.trigBar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+            this.trigBar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
+            this.trigBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { // from class: com.keyflow.EditActivity.KeyDialog.2
+                @Override // android.widget.SeekBar.OnSeekBarChangeListener
+                public void onProgressChanged(SeekBar seekBar, int i3, boolean z) {
+                    if (z) {
+                        KeyDialog.this.trigHold = (i3 * 50) + 100;
+                        Cfg.setInt(activity, "trig_hold_ms", KeyDialog.this.trigHold);
+                        KeyDialog.this.refresh();
+                    }
                 }
-                @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
-                @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
-            });
-            trigBox.addView(trigBar);
 
-            comboRow = Ui.row(a);
-            comboRow.setPadding(0, Ui.dp(a, 6), 0, 0);
-            String[] cn = {"同时按", "顺序按"};
-            for (int i = 0; i < 2; i++) {
-                final int c = i;
-                TextView chip = Ui.text(a, cn[i], 13, Ui.SUB, true);
-                chip.setGravity(Gravity.CENTER);
-                chip.setBackground(Ui.chip(a, 12));
-                LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, Ui.dp(a, 40), 1);
-                if (i > 0) p.leftMargin = Ui.dp(a, 8);
-                chip.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        combo = c;
-                        refresh();
+                @Override // android.widget.SeekBar.OnSeekBarChangeListener
+                public void onStartTrackingTouch(SeekBar seekBar) {
+                }
+
+                @Override // android.widget.SeekBar.OnSeekBarChangeListener
+                public void onStopTrackingTouch(SeekBar seekBar) {
+                }
+            });
+            this.trigBox.addView(this.trigBar);
+            this.comboRow = Ui.row(activity);
+            this.comboRow.setPadding(0, Ui.dp(activity, 6.0f), 0, 0);
+            String[] strArr2 = {"同时按", "顺序按"};
+            for (int i3 = 0; i3 < 2; i3++) {
+                final int idxK = i3;
+                TextView text6 = Ui.text(activity, strArr2[i3], 13.0f, Ui.SUB, true);
+                text6.setGravity(17);
+                text6.setBackground(Ui.chip(activity, 12.0f));
+                LinearLayout.LayoutParams layoutParams2 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 40.0f), 1.0f);
+                if (i3 > 0) {
+                    layoutParams2.leftMargin = Ui.dp(activity, 8.0f);
+                }
+                text6.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.KeyDialog.3
+                    @Override // android.view.View.OnClickListener
+                    public void onClick(View view) {
+                        KeyDialog.this.combo = idxK;
+                        KeyDialog.this.refresh();
                     }
                 });
-                comboChips[i] = chip;
-                comboRow.addView(chip, p);
+                this.comboChips[i3] = text6;
+                this.comboRow.addView(text6, layoutParams2);
             }
-
-            LinearLayout btns = Ui.row(a);
-            TextView again = Ui.text(a, "重录", 12, Ui.SUB, true);
-            again.setGravity(Gravity.CENTER);
-            again.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    rec.clear();
-                    combo = 0;
-                    mode = MapItem.MODE_HOLD;
-                    refresh();
+            LinearLayout row3 = Ui.row(activity);
+            TextView text7 = Ui.text(activity, "重录", 12.0f, Ui.SUB, true);
+            text7.setGravity(17);
+            text7.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.KeyDialog.4
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    KeyDialog.this.rec.clear();
+                    KeyDialog.this.combo = 0;
+                    KeyDialog.this.mode = 1;
+                    KeyDialog.this.refresh();
                 }
             });
-            TextView cancel = Ui.text(a, "取消", 12, Ui.SUB, true);
-            cancel.setGravity(Gravity.CENTER);
-            cancel.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { dismiss(); }
+            TextView text8 = Ui.text(activity, "取消", 12.0f, Ui.SUB, true);
+            text8.setGravity(17);
+            text8.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.KeyDialog.5
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    KeyDialog.this.dismiss();
+                }
             });
-            ok = Ui.text(a, "确定", 14, Ui.onGlass(Ui.ACCENT), true);
-            ok.setGravity(Gravity.CENTER);
-            ok.setBackground(Ui.accentGlassBg(a, 13));
-            ok.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { submit(); }
+            this.ok = Ui.text(activity, "确定", 14.0f, Ui.onGlass(Ui.ACCENT), true);
+            this.ok.setGravity(17);
+            this.ok.setBackground(Ui.accentGlassBg(activity, 13.0f));
+            this.ok.setOnClickListener(new View.OnClickListener() { // from class: com.keyflow.EditActivity.KeyDialog.6
+                @Override // android.view.View.OnClickListener
+                public void onClick(View view) {
+                    KeyDialog.this.submit();
+                }
             });
-            LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1);
-            LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 1);
-            LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(0, Ui.dp(a, 46), 2);
-            p2.leftMargin = Ui.dp(a, 6);
-            p3.leftMargin = Ui.dp(a, 8);
-            btns.addView(again, p1);
-            btns.addView(cancel, p2);
-            btns.addView(ok, p3);
-
-            box.addView(t);
-            box.addView(s);
-            // 用鼠标点一下输入框就能识别鼠标键，和键盘按键一个感觉
-            keyBox.setOnTouchListener(new View.OnTouchListener() {
-                @Override public boolean onTouch(View v, MotionEvent e) {
-                    if (e.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
-                    int code = Keys.codeOfEvent(e);
-                    if (code != 0 && !rec.contains(code)) {
-                        rec.add(code);
-                        refresh();
+            LinearLayout.LayoutParams layoutParams3 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 46.0f), 1.0f);
+            LinearLayout.LayoutParams layoutParams4 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 46.0f), 1.0f);
+            LinearLayout.LayoutParams layoutParams5 = new LinearLayout.LayoutParams(0, Ui.dp(activity, 46.0f), 2.0f);
+            layoutParams4.leftMargin = Ui.dp(activity, 6.0f);
+            layoutParams5.leftMargin = Ui.dp(activity, 8.0f);
+            row3.addView(text7, layoutParams3);
+            row3.addView(text8, layoutParams4);
+            row3.addView(this.ok, layoutParams5);
+            col.addView(text);
+            col.addView(text2);
+            col2.setOnTouchListener(new View.OnTouchListener() { // from class: com.keyflow.EditActivity.KeyDialog.7
+                @Override // android.view.View.OnTouchListener
+                public boolean onTouch(View view, MotionEvent motionEvent) {
+                    int codeOfEvent;
+                    if (motionEvent.getActionMasked() == 0 && (codeOfEvent = Keys.codeOfEvent(motionEvent)) != 0 && !KeyDialog.this.rec.contains(Integer.valueOf(codeOfEvent))) {
+                        KeyDialog.this.rec.add(Integer.valueOf(codeOfEvent));
+                        KeyDialog.this.refresh();
                     }
                     return true;
                 }
             });
-
-            arrowView = Ui.text(a, "↓", 13, Ui.FAINT, true);
-            arrowView.setGravity(Gravity.CENTER);
-            arrowView.setPadding(0, Ui.dp(a, 4), 0, 0);
-
-            box.addView(keyBox);
-            box.addView(hintText);
-            box.addView(trigLabel);
-            box.addView(modeRow);
-            box.addView(trigBox);
-            box.addView(arrowView);
-            box.addView(comboRow);
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
-            bp.topMargin = Ui.dp(a, 14);
-            box.addView(btns, bp);
-            setContentView(box);
+            this.arrowView = Ui.text(activity, "↓", 13.0f, Ui.FAINT, true);
+            this.arrowView.setGravity(17);
+            this.arrowView.setPadding(0, Ui.dp(activity, 4.0f), 0, 0);
+            col.addView(col2);
+            col.addView(this.hintText);
+            col.addView(text4);
+            col.addView(row);
+            col.addView(this.trigBox);
+            col.addView(this.arrowView);
+            col.addView(this.comboRow);
+            LinearLayout.LayoutParams layoutParams6 = new LinearLayout.LayoutParams(-1, -2);
+            layoutParams6.topMargin = Ui.dp(activity, 14.0f);
+            col.addView(row3, layoutParams6);
+            setContentView(col);
             setCanceledOnTouchOutside(true);
         }
 
-        @Override protected void onStart() {
+        @Override // android.app.Dialog
+        protected void onStart() {
             super.onStart();
-            // 面板自己带圆角和材质，窗口底必须透明，否则暗色下四周会留一圈系统白边
-            Window w = getWindow();
-            if (w != null) w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            Window window = getWindow();
+            if (window != null) {
+                window.setBackgroundDrawable(new ColorDrawable(0));
+            }
         }
 
-        private void refresh() {
-            if (rec.isEmpty()) {
-                listText.setText("等待输入…");
-                listText.setTextSize(22);
-                hintText.setText("单键 = 普通键位；按两个以上就能当组合键\n长按：按住 350ms 才会触发");
+        /* JADX INFO: Access modifiers changed from: private */
+        public void refresh() {
+            String str;
+            int i;
+            if (this.rec.isEmpty()) {
+                this.listText.setText("等待输入…");
+                this.listText.setTextSize(22.0f);
+                this.hintText.setText("单键 = 普通键位；按两个以上就能当组合键\n长按：按住 350ms 才会触发");
             } else {
-                StringBuilder b = new StringBuilder();
-                for (int i = 0; i < rec.size(); i++) {
-                    if (i > 0) b.append(" + ");
-                    b.append(Keys.name(rec.get(i)));
+                StringBuilder sb = new StringBuilder();
+                for (int i2 = 0; i2 < this.rec.size(); i2++) {
+                    if (i2 > 0) {
+                        sb.append(" + ");
+                    }
+                    sb.append(Keys.name(this.rec.get(i2).intValue()));
                 }
-                listText.setText(b.toString());
-                listText.setTextSize(rec.size() > 3 ? 12 : (rec.size() > 1 ? 16 : 22));
-                hintText.setText(rec.size() >= 2
-                        ? "同时按：几个键一起按住才生效\n顺序按：按这个先后依次按下（1.5 秒内）"
-                        : "只有一个键：普通键位，不用选组合");
+                this.listText.setText(sb.toString());
+                this.listText.setTextSize(this.rec.size() > 3 ? 12.0f : this.rec.size() > 1 ? 16 : 22);
+                TextView textView = this.hintText;
+                if (this.rec.size() >= 2) {
+                    str = "同时按：几个键一起按住才生效\n顺序按：按这个先后依次按下（1.5 秒内）";
+                } else {
+                    str = "只有一个键：普通键位，不用选组合";
+                }
+                textView.setText(str);
             }
-            boolean multi = rec.size() >= 2;
-            comboRow.setVisibility(multi ? View.VISIBLE : View.GONE);
-            if (arrowView != null) arrowView.setVisibility(multi ? View.VISIBLE : View.GONE);
-            for (int i = 0; i < comboChips.length; i++) {
-                boolean sel = multi && i == combo;
-                comboChips[i].setTextColor(sel ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
-                comboChips[i].setBackground(sel ? Ui.accentGlassBg(getContext(), 12)
-                        : Ui.chip(getContext(), 12));
+            boolean z = this.rec.size() >= 2;
+            this.comboRow.setVisibility(z ? 0 : 8);
+            if (this.arrowView != null) {
+                this.arrowView.setVisibility(z ? 0 : 8);
             }
-            if (trigBox != null) trigBox.setVisibility(trigHold > 0 ? View.VISIBLE : View.GONE);
-            if (trigValue != null) trigValue.setText(trigHold + " ms");
-            if (trigBar != null && trigHold > 0) {
-                int p = (trigHold - 100) / 50;
-                if (trigBar.getProgress() != p) trigBar.setProgress(p);
+            int i3 = 0;
+            while (i3 < this.comboChips.length) {
+                boolean z2 = z && i3 == this.combo;
+                this.comboChips[i3].setTextColor(z2 ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+                this.comboChips[i3].setBackground(z2 ? Ui.accentGlassBg(getContext(), 12.0f) : Ui.chip(getContext(), 12.0f));
+                i3++;
             }
-            for (int i = 0; i < modeChips.length; i++) {
-                if (modeChips[i] == null) continue;
-                boolean sel = (i == 0) == (trigHold == 0);
-                modeChips[i].setTextColor(sel ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
-                modeChips[i].setBackground(sel ? Ui.accentGlassBg(getContext(), 12)
-                        : Ui.chip(getContext(), 12));
+            if (this.trigBox != null) {
+                this.trigBox.setVisibility(this.trigHold > 0 ? 0 : 8);
             }
-            ok.setAlpha(rec.isEmpty() ? 0.4f : 1f);
+            if (this.trigValue != null) {
+                this.trigValue.setText(this.trigHold + " ms");
+            }
+            if (this.trigBar != null && this.trigHold > 0 && this.trigBar.getProgress() != (i = (this.trigHold - 100) / 50)) {
+                this.trigBar.setProgress(i);
+            }
+            int i4 = 0;
+            while (i4 < this.modeChips.length) {
+                if (this.modeChips[i4] != null) {
+                    boolean z3 = (i4 == 0) == (this.trigHold == 0);
+                    this.modeChips[i4].setTextColor(z3 ? Ui.onGlass(Ui.ACCENT) : Ui.SUB);
+                    this.modeChips[i4].setBackground(z3 ? Ui.accentGlassBg(getContext(), 12.0f) : Ui.chip(getContext(), 12.0f));
+                }
+                i4++;
+            }
+            this.ok.setAlpha(this.rec.isEmpty() ? 0.4f : 1.0f);
         }
 
-        private void submit() {
-            if (rec.isEmpty()) {
+        /* JADX INFO: Access modifiers changed from: private */
+        public void submit() {
+            if (this.rec.isEmpty()) {
                 Notif.toast(getContext(), "先按一个键");
                 return;
             }
-            int[] keys = new int[rec.size()];
-            for (int i = 0; i < keys.length; i++) keys[i] = rec.get(i);
-            Listener ll = l;
-            int md = mode;
-            int th = trigHold;
+            int size = this.rec.size();
+            int[] iArr = new int[size];
+            for (int i = 0; i < size; i++) {
+                iArr[i] = this.rec.get(i).intValue();
+            }
+            Listener listener = this.l;
+            int i2 = this.mode;
+            int i3 = this.trigHold;
             dismiss();
-            if (ll != null) ll.onKeys(keys, combo, md, th);
+            if (listener != null) {
+                listener.onKeys(iArr, this.combo, i2, i3);
+            }
         }
 
-        @Override public boolean dispatchKeyEvent(KeyEvent e) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-                MapService.noteKeyDevice(e);
-                int code = e.getKeyCode();
-                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
-                    dismiss();
-                    return true;
-                }
-                if (!rec.contains(code)) {
-                    rec.add(code);
-                    refresh();
-                }
+        @Override // android.app.Dialog, android.view.Window.Callback
+        public boolean dispatchKeyEvent(KeyEvent keyEvent) {
+            if (keyEvent.getAction() != 0 || keyEvent.getRepeatCount() != 0) {
                 return true;
+            }
+            MapService.noteKeyDevice(keyEvent);
+            int keyCode = keyEvent.getKeyCode();
+            if (keyCode == 4 || keyCode == 111) {
+                dismiss();
+                return true;
+            }
+            if (!this.rec.contains(Integer.valueOf(keyCode))) {
+                this.rec.add(Integer.valueOf(keyCode));
+                refresh();
             }
             return true;
         }
 
-        @Override public void onBackPressed() { dismiss(); }
+        @Override // android.app.Dialog
+        public void onBackPressed() {
+            dismiss();
+        }
     }
-
 }

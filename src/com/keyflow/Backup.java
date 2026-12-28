@@ -2,163 +2,198 @@ package com.keyflow;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Iterator;
 import java.util.Map;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/** 自动备份：内部存储 last_backup.json，保存全部键位、方案名和当前方案。 */
+/* loaded from: classes.dex */
 public final class Backup {
     public static final String FILE = "last_backup.json";
-    private Backup() {}
-
-    public static File file(Context c) {
-        return new File(c.getFilesDir(), FILE);
-    }
-
-    /** 写备份到内部存储。失败不抛异常，不影响配置保存。 */
-    public static synchronized void save(Context c) {
-        if (c == null) return;
-        try {
-            JSONObject root = new JSONObject();
-            root.put("v", 1);
-            root.put("time", System.currentTimeMillis());
-            JSONArray items = new JSONArray();
-            for (MapItem m : Cfg.items(c)) items.put(m.toJson());
-            root.put("items", items);
-            JSONObject layouts = new JSONObject();
-            JSONObject active = new JSONObject();
-            Map<String, ?> all = Cfg.sp(c).getAll();
-            for (Map.Entry<String, ?> e : all.entrySet()) {
-                String k = e.getKey();
-                if (k == null || !(e.getValue() instanceof String)) continue;
-                if (k.startsWith("ly_")) layouts.put(k.substring(3), e.getValue());
-                else if (k.startsWith("lya_")) active.put(k.substring(4), e.getValue());
-            }
-            root.put("layouts", layouts);
-            root.put("active", active);
-            JSONArray known = new JSONArray();
-            for (String p : Cfg.knownPkgs(c)) known.put(p);
-            root.put("known", known);
-            File f = file(c);
-            File tmp = new File(c.getFilesDir(), FILE + ".tmp");
-            FileOutputStream out = new FileOutputStream(tmp);
-            try {
-                out.write(root.toString().getBytes(StandardCharsets.UTF_8));
-                out.flush();
-            } finally {
-                out.close();
-            }
-            if (f.exists() && !f.delete()) {
-                // 某些文件系统不能直接 rename 覆盖，先删旧文件；失败也继续尝试。
-            }
-            tmp.renameTo(f);
-        } catch (Throwable ignored) {}
-    }
 
     public static final class Info {
         public int count;
-        public long time;
         public String layouts;
+        public long time;
     }
 
-    public static Info info(Context c) {
+    private Backup() {
+    }
+
+    public static File file(Context context) {
+        return new File(context.getFilesDir(), FILE);
+    }
+
+    public static synchronized void save(Context context) {
+        synchronized (Backup.class) {
+            if (context == null) {
+                return;
+            }
+            try {
+                JSONObject jSONObject = new JSONObject();
+                jSONObject.put("v", 1);
+                jSONObject.put("time", System.currentTimeMillis());
+                JSONArray jSONArray = new JSONArray();
+                Iterator<MapItem> it = Cfg.items(context).iterator();
+                while (it.hasNext()) {
+                    jSONArray.put(it.next().toJson());
+                }
+                jSONObject.put("items", jSONArray);
+                JSONObject jSONObject2 = new JSONObject();
+                JSONObject jSONObject3 = new JSONObject();
+                for (Map.Entry<String, ?> entry : Cfg.sp(context).getAll().entrySet()) {
+                    String key = entry.getKey();
+                    if (key != null && (entry.getValue() instanceof String)) {
+                        if (key.startsWith("ly_")) {
+                            jSONObject2.put(key.substring(3), entry.getValue());
+                        } else if (key.startsWith("lya_")) {
+                            jSONObject3.put(key.substring(4), entry.getValue());
+                        }
+                    }
+                }
+                jSONObject.put("layouts", jSONObject2);
+                jSONObject.put("active", jSONObject3);
+                JSONArray jSONArray2 = new JSONArray();
+                Iterator<String> it2 = Cfg.knownPkgs(context).iterator();
+                while (it2.hasNext()) {
+                    jSONArray2.put(it2.next());
+                }
+                jSONObject.put("known", jSONArray2);
+                File file = file(context);
+                File file2 = new File(context.getFilesDir(), "last_backup.json.tmp");
+                FileOutputStream fileOutputStream = new FileOutputStream(file2);
+                try {
+                    fileOutputStream.write(jSONObject.toString().getBytes(StandardCharsets.UTF_8));
+                    fileOutputStream.flush();
+                    fileOutputStream.close();
+                    if (file.exists()) {
+                        file.delete();
+                    }
+                    file2.renameTo(file);
+                } catch (Throwable th) {
+                    fileOutputStream.close();
+                    throw th;
+                }
+            } catch (Throwable th2) {
+            }
+        }
+    }
+
+    public static Info info(Context context) {
+        JSONObject parse;
         try {
-            File f = file(c);
-            if (!f.isFile() || f.length() == 0) return null;
-            JSONObject o = parse(c);
-            if (o == null) return null;
-            Info i = new Info();
-            JSONArray items = o.optJSONArray("items");
-            i.count = items == null ? 0 : items.length();
-            i.time = o.optLong("time", 0L);
-            JSONObject layouts = o.optJSONObject("layouts");
-            i.layouts = layouts == null ? "" : layouts.toString();
-            return i;
-        } catch (Throwable t) {
+            File file = file(context);
+            if (!file.isFile() || file.length() == 0 || (parse = parse(context)) == null) {
+                return null;
+            }
+            Info info = new Info();
+            JSONArray optJSONArray = parse.optJSONArray("items");
+            info.count = optJSONArray == null ? 0 : optJSONArray.length();
+            info.time = parse.optLong("time", 0L);
+            JSONObject optJSONObject = parse.optJSONObject("layouts");
+            info.layouts = optJSONObject == null ? "" : optJSONObject.toString();
+            return info;
+        } catch (Throwable th) {
             return null;
         }
     }
 
-    public static boolean exists(Context c) {
+    public static boolean exists(Context context) {
         try {
-            File f = file(c);
-            return f.isFile() && f.length() > 0;
-        } catch (Throwable t) {
+            File file = file(context);
+            if (file.isFile()) {
+                return file.length() > 0;
+            }
+            return false;
+        } catch (Throwable th) {
             return false;
         }
     }
 
-    public static int restore(Context c) throws Exception {
-        JSONObject o = parse(c);
-        if (o == null) throw new Exception("没有可恢复的备份");
-        int v = o.optInt("v", 0);
-        if (v != 1) throw new Exception("备份版本不兼容");
-        JSONArray items = o.optJSONArray("items");
-        if (items == null) throw new Exception("备份文件损坏");
-        JSONObject layouts = o.optJSONObject("layouts");
-        JSONObject active = o.optJSONObject("active");
-        // 校验 items 都能解析，避免恢复一半。
-        for (int i = 0; i < items.length(); i++) {
-            if (MapItem.from(items.optJSONObject(i)) == null) throw new Exception("备份文件损坏");
+    public static int restore(Context context) throws Exception {
+        JSONObject parse = parse(context);
+        if (parse == null) {
+            throw new Exception("没有可恢复的备份");
         }
-        SharedPreferences.Editor ed = Cfg.sp(c).edit();
-        ed.putString("items", items.toString());
-        Map<String, ?> all = Cfg.sp(c).getAll();
-        for (String k : all.keySet()) {
-            if (k != null && (k.startsWith("ly_") || k.startsWith("lya_"))) ed.remove(k);
+        if (parse.optInt("v", 0) != 1) {
+            throw new Exception("备份版本不兼容");
         }
-        if (layouts != null) {
-            for (java.util.Iterator<String> it = layouts.keys(); it.hasNext(); ) {
-                String k = it.next();
-                ed.putString("ly_" + k, layouts.optString(k, "[]"));
+        JSONArray optJSONArray = parse.optJSONArray("items");
+        if (optJSONArray == null) {
+            throw new Exception("备份文件损坏");
+        }
+        JSONObject optJSONObject = parse.optJSONObject("layouts");
+        JSONObject optJSONObject2 = parse.optJSONObject("active");
+        for (int i = 0; i < optJSONArray.length(); i++) {
+            if (MapItem.from(optJSONArray.optJSONObject(i)) == null) {
+                throw new Exception("备份文件损坏");
             }
         }
-        if (active != null) {
-            for (java.util.Iterator<String> it = active.keys(); it.hasNext(); ) {
-                String k = it.next();
-                ed.putString("lya_" + k, active.optString(k, Cfg.DEFAULT_LAYOUT));
+        SharedPreferences.Editor edit = Cfg.sp(context).edit();
+        edit.putString("items", optJSONArray.toString());
+        for (String str : Cfg.sp(context).getAll().keySet()) {
+            if (str != null && (str.startsWith("ly_") || str.startsWith("lya_"))) {
+                edit.remove(str);
             }
         }
-        JSONArray known = o.optJSONArray("known");
-        if (known != null) {
-            StringBuilder b = new StringBuilder();
-            for (int i = 0; i < known.length(); i++) {
-                String p = known.optString(i, "").trim();
-                if (p.length() == 0) continue;
-                if (b.length() > 0) b.append(',');
-                b.append(p);
+        if (optJSONObject != null) {
+            Iterator<String> keys = optJSONObject.keys();
+            while (keys.hasNext()) {
+                String next = keys.next();
+                edit.putString("ly_" + next, optJSONObject.optString(next, "[]"));
             }
-            ed.putString("known_pkgs", b.toString());
         }
-        ed.apply();
-        // 恢复后重新载入服务；不调用 Cfg.saveItems，避免把旧备份覆盖成当前状态。
+        if (optJSONObject2 != null) {
+            Iterator<String> keys2 = optJSONObject2.keys();
+            while (keys2.hasNext()) {
+                String next2 = keys2.next();
+                edit.putString("lya_" + next2, optJSONObject2.optString(next2, Cfg.DEFAULT_LAYOUT));
+            }
+        }
+        JSONArray optJSONArray2 = parse.optJSONArray("known");
+        if (optJSONArray2 != null) {
+            StringBuilder sb = new StringBuilder();
+            for (int i2 = 0; i2 < optJSONArray2.length(); i2++) {
+                String trim = optJSONArray2.optString(i2, "").trim();
+                if (trim.length() != 0) {
+                    if (sb.length() > 0) {
+                        sb.append(',');
+                    }
+                    sb.append(trim);
+                }
+            }
+            edit.putString("known_pkgs", sb.toString());
+        }
+        edit.apply();
         if (MapService.I != null) {
             MapService.I.releaseAll();
             MapService.I.reload();
         }
-        if (OverlayService.I != null) OverlayService.I.refreshAll();
-        return items.length();
+        if (OverlayService.I != null) {
+            OverlayService.I.refreshAll();
+        }
+        return optJSONArray.length();
     }
 
-    private static JSONObject parse(Context c) throws Exception {
-        File f = file(c);
-        FileInputStream in = new FileInputStream(f);
+    private static JSONObject parse(Context context) throws Exception {
+        FileInputStream fileInputStream = new FileInputStream(file(context));
         try {
-            byte[] buf = new byte[1024];
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            return new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            byte[] bArr = new byte[1024];
+            ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
+            while (true) {
+                int read = fileInputStream.read(bArr);
+                if (read <= 0) {
+                    return new JSONObject(new String(byteArrayOutputStream.toByteArray(), StandardCharsets.UTF_8));
+                }
+                byteArrayOutputStream.write(bArr, 0, read);
+            }
         } finally {
-            in.close();
+            fileInputStream.close();
         }
     }
 }

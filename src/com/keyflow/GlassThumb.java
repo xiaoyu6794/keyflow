@@ -16,770 +16,966 @@ import android.graphics.RectF;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
 import android.os.Build;
-import android.view.View;
 import android.widget.FrameLayout;
 
-/**
- * 底部导航滑块：纯 Java / 纯 View 的液态玻璃胶囊（Kyant0/AndroidLiquidGlass 风格，不引任何依赖）。
- *
- * 三层采样（都在「导航条坐标系」里画，都不含滑块自身 → 不递归、不重影）：
- *   bg  = 页面柔光底 + 滚动内容：1/2 分辨率局部捕获 → 可分离盒式预模糊 → 双线性采样（磨砂且无像素格）
- *   bar = 导航条胶囊底（nav_glass_*）：1:1 高清捕获 → 圆角/描边放大后仍平滑，不靠低分辨率纹理重采样
- *   row = 导航图标/文字：1:1 高清捕获（透明底）
- *
- * 光学（AGSL，API 33+；低版本走软件降级）：
- *  - bg/bar 走平滑 SDF 折射（bevel 带宽 = 当前半高）+ RGB 三通道位移色散 + 提饱和 1.4；
- *  - row 只做 R/G/B 微小通道错位（R +dx、G 0、B −dx），**不做任何几何折射 / 放大 / 模糊** → 字形保持清晰原位；
- *  - 表面：顶部高光（法线·光照方向）、底部冷色内阴影、细亮描边、染色（只染背景层）；
- *  - 所有强度（disp/ab）由 grow（鼓出量）+ speed（手指速度）驱动并低通平滑（τ≈0.12s），常态恒为 0。
- *
- * 物理（酷安同款低刚度欠阻尼）：
- *  - 按压/回落：k=300、ζ≈0.52 → 鼓出可见过冲到 ≈1.45 倍再回摆稳定 1.4，松手回落也带轻微回弹；
- *  - 拖动跟手：k=250、ζ≈0.65 + 速度前馈 0.35 → 视觉滞后 ≈50ms，慢拖贴手、急停/反向会甩一下；
- *  - 松手吸附：k=900、ζ≈0.95（快甩 0.77）→ 快速稳定；
- *  - 形变：独立欠阻尼弹簧（k=190、ζ≈0.38），速度→沿运动方向拉伸/垂直压扁，急停回弹；
- *  - 松手落点：target = round(position + velocity * 0.22s)。
- */
+/* loaded from: classes.dex */
 public class GlassThumb extends FrameLayout {
-
-    // ---------------- 物理参数 ----------------
-    private static final float K_S = 300f;          // 按压/回落弹簧刚度（280~320）
-    private static final float C_S = 18f;           // ζ = 18 / (2*√300) ≈ 0.52 → 过冲 ≈ +13%（1.4 → ≈1.45）
-    private static final float K_SNAP = 900f;       // 松手吸附：高阻尼快收敛
-    private static final float C_SNAP_SLOW = 57f;   // ζ ≈ 0.95
-    private static final float C_SNAP_FAST = 46f;   // 快甩：ζ ≈ 0.77，轻微回弹
-    private static final float K_DRAG = 250f;       // 拖动跟手：低刚度（240~260）
-    private static final float C_DRAG = 20.5f;      // ζ ≈ 0.65
-    private static final float DRAG_FF = 0.35f;     // 速度前馈系数 → 视觉滞后 ≈ C*(1-FF)/K ≈ 53ms
-    private static final float K_SHAPE = 190f;      // 形变弹簧（欠阻尼）
-    private static final float C_SHAPE_DRAG = 10.5f;// ζ ≈ 0.38：急停/反向明显过冲再回弹
-    private static final float C_SHAPE_REST = 22f;
-
-    private static final float SCALE_PRESS = 1.40f;
-    private static final float GROW_SPAN = SCALE_PRESS - 1f;
+    private static final float AB_MAX = 1.3f;
+    private static final String AGSL = "uniform shader bg;\nuniform shader bar;\nuniform shader fg;\nuniform shader edge;\nuniform float2 center;\nuniform float2 halfSize;\nuniform float refractionHeight;\nuniform float refractionFalloff;\nuniform float refractionDir;\nuniform float dispersionStrength;\nuniform float bevelWidth;\nuniform float mag;\nuniform float rowMag;\nuniform float rowOn;\nuniform float edgeMix;\nuniform float edgeScale;\nuniform float diagHi;\nuniform float barW;\nuniform float2 winOrigin;\nuniform float bgK;\nuniform float spec;\nuniform float rimW;\nuniform float sat;\nuniform float sheen;\nuniform float thick;\nuniform float3 tintCol;\nuniform float tintA;\nuniform float3 rimCol;\nuniform float rimA;\nfloat sdRoundRect(float2 p, float2 size, float radius) {\n    float2 q = abs(p) - size + radius;\n    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;\n}\nfloat4 bilinBg(float2 p) {\n    float2 t = (p - winOrigin) * bgK - 0.5;\n    float2 i = floor(t);\n    float2 f = t - i;\n    float4 a = bg.eval(i + float2(0.5, 0.5));\n    float4 b = bg.eval(i + float2(1.5, 0.5));\n    float4 c = bg.eval(i + float2(0.5, 1.5));\n    float4 d = bg.eval(i + float2(1.5, 1.5));\n    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n}\nfloat4 bilinBar(float2 p) {\n    float2 t = p - winOrigin - 0.5;\n    float2 i = floor(t);\n    float2 f = t - i;\n    float4 a = bar.eval(i + float2(0.5, 0.5));\n    float4 b = bar.eval(i + float2(1.5, 0.5));\n    float4 c = bar.eval(i + float2(0.5, 1.5));\n    float4 d = bar.eval(i + float2(1.5, 1.5));\n    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n}\nfloat4 bilinFg(float2 p) {\n    float2 t = p - winOrigin - 0.5;\n    float2 i = floor(t);\n    float2 f = t - i;\n    float4 a = fg.eval(i + float2(0.5, 0.5));\n    float4 b = fg.eval(i + float2(1.5, 0.5));\n    float4 c = fg.eval(i + float2(0.5, 1.5));\n    float4 d = fg.eval(i + float2(1.5, 1.5));\n    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n}\nfloat4 bilinEdge(float2 p) {\n    float2 t = p - winOrigin - 0.5;\n    float2 i = floor(t);\n    float2 f = t - i;\n    float4 a = edge.eval(i + float2(0.5, 0.5));\n    float4 b = edge.eval(i + float2(1.5, 0.5));\n    float4 c = edge.eval(i + float2(0.5, 1.5));\n    float4 d = edge.eval(i + float2(1.5, 1.5));\n    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n}\nfloat3 srcAt(float2 c) {\n    float4 b = bilinBg(c);\n    if (barW > 0.0001) {\n        float4 k = bilinBar(c);\n        float ka = k.a * barW;\n        return b.rgb * (1.0 - ka) + k.rgb * barW;\n    }\n    return b.rgb;\n}\nfloat4 main(float2 fragCoord) {\n    float2 p = fragCoord - center;\n    float2 b = halfSize;\n    float radius = min(b.x, b.y);\n    float d = sdRoundRect(p, b, radius);\n    float depth = max(-d, 0.0);\n    float hx = max(b.x - radius, 0.0);\n    float2 v = p - float2(clamp(p.x, -hx, hx), 0.0);\n    float2 normal = normalize(v / max(length(v), 0.0001));\n    float slope = clamp(1.0 - depth / max(bevelWidth, 1.0), 0.0, 1.0);\n    float bend = pow(slope, max(refractionFalloff, 0.001));\n    float2 baseP = p / max(mag, 1.0);\n    float2 dir = normal * (refractionHeight * bend * refractionDir);\n    float2 pR = baseP + dir * (1.0 - dispersionStrength);\n    float2 pG = baseP + dir;\n    float2 pB = baseP + dir * (1.0 + dispersionStrength);\n    float3 bG = srcAt(center + pG);\n    float3 bR = bG;\n    float3 bB = bG;\n    if (dispersionStrength > 0.0001) {\n        bR = srcAt(center + pR);\n        bB = srcAt(center + pB);\n    }\n    float3 col = float3(bR.r, bG.g, bB.b);\n    float lum = dot(col, float3(0.299, 0.587, 0.114));\n    col = clamp(mix(float3(lum), col, sat), 0.0, 1.0);\n    col = mix(col, tintCol, tintA);\n    float diag = (p.x / max(b.x, 1.0)) * (p.y / max(b.y, 1.0));\n    float diagMask = smoothstep(0.05, 0.80, diag);\n    float hiMask = mix(1.0, 0.10 + 0.90 * diagMask, diagHi);\n    float ef = 1.0 - smoothstep(0.0, max(bevelWidth, 1.0), depth);\n    col = mix(col, float3(0.94, 0.975, 1.0), ef * thick * hiMask);\n    float bot = max(normal.y, 0.0) * ef;\n    col = col * (1.0 - 0.18 * bot);\n    float ny = clamp(p.y / max(b.y, 1.0), -1.0, 1.0);\n    float topBand = smoothstep(-0.30, -0.98, ny);\n    float topEdge = max(-normal.y, 0.0) * ef;\n    col = col + float3(1.0) * (0.45 * topBand * sheen + 0.55 * topEdge * sheen) * hiMask;\n    if (edgeMix > 0.0001) {\n        float2 eBase = center + p * edgeScale - normal * (refractionHeight * 0.12 * bend);\n        float2 eOff = normal * (refractionHeight * 0.18 * bend * dispersionStrength);\n        float4 eR = bilinEdge(eBase + eOff);\n        float4 eG = bilinEdge(eBase);\n        float4 eB = bilinEdge(eBase - eOff);\n        float3 edgeCol = float3(eR.r, eG.g, eB.b);\n        float3 edgeA = float3(eR.a, eG.a, eB.a) * edgeMix;\n        col = col * (1.0 - edgeA) + edgeCol * edgeMix;\n    }\n    if (rowOn > 0.0001) {\n        float2 fgBase = p / max(rowMag, 1.0);\n        float fgBand = clamp(1.0 - depth / max(bevelWidth * 1.8, 1.0), 0.0, 1.0);\n        float fgBend = pow(fgBand, max(refractionFalloff, 0.001));\n        float2 fgDir = -normal * (refractionHeight * fgBend * 0.35);\n        float4 fG = bilinFg(center + fgBase + fgDir);\n        float4 fR = fG;\n        float4 fB = fG;\n        if (dispersionStrength > 0.0001) {\n            fR = bilinFg(center + fgBase + fgDir * (1.0 - dispersionStrength));\n            fB = bilinFg(center + fgBase + fgDir * (1.0 + dispersionStrength));\n        }\n        float3 rowCol = float3(fR.r, fG.g, fB.b);\n        float3 rowA = float3(fR.a, fG.a, fB.a);\n        col = col * (1.0 - rowA) + rowCol;\n    }\n    float2 L = normalize(float2(-0.35, -1.0));\n    float ndl = max(dot(normal, L), 0.0);\n    float specEdge = 1.0 - smoothstep(0.0, rimW * 2.4, depth);\n    col = col + float3(1.0) * (pow(ndl, 2.0) * specEdge * spec * hiMask);\n    float band = 1.0 - smoothstep(0.0, rimW * 1.15, depth);\n    col = mix(col, rimCol, band * rimA * (0.55 + 0.45 * ndl) * hiMask);\n    return float4(clamp(col, 0.0, 1.0), 1.0);\n}\n";
+    private static final float BAR_DISP = 0.16f;
+    private static final float BEVEL_DP = 12.0f;
+    private static final float BLUR_DP = 5.0f;
+    private static final float C_DRAG = 20.5f;
+    private static final float C_S = 18.0f;
+    private static final float C_SHAPE_DRAG = 10.5f;
+    private static final float C_SHAPE_REST = 22.0f;
+    private static final float C_SNAP_FAST = 46.0f;
+    private static final float C_SNAP_SLOW = 57.0f;
+    private static final float DEFAULT_SAT = 1.4f;
+    private static final float DISP_MAX = 1.3f;
+    private static final float DRAG_FF = 0.35f;
+    private static final float DS_BG = 0.5f;
+    private static final float GROW_SPAN = 0.39999998f;
+    private static final float K_DRAG = 250.0f;
+    private static final float K_S = 300.0f;
+    private static final float K_SHAPE = 190.0f;
+    private static final float K_SNAP = 900.0f;
+    private static final float LENS_MAG = 0.2f;
     private static final float PROJECT_S = 0.22f;
-    private static final float STRETCH_V = 7800f;
-    private static final float TAU_V = 0.09f;
-    private static final float ST_MAX = 0.20f;
+    private static final float ROW_MAG = 0.1f;
+    private static final float SCALE_PRESS = 1.4f;
+    private static final float STRETCH_V = 7800.0f;
+    private static final float ST_MAX = 0.2f;
     private static final float ST_MIN = -0.15f;
-
-    // ---------------- 光学参数 ----------------
-    private static final float DS_BG = 1.0f;        // 背景层原生分辨率捕获（清晰背板进 Shader，模糊在 Shader 内做）
-    private static final float BLUR_DP = 5.0f;      // Shader 内磨砂模糊半径（dp）：把下方文字化成柔和色块
-    private static final float BEVEL_DP = 12f;      // bevelWidth：玻璃厚度带深度（dp），折射只沿这一圈
-    private static final float REFR_H_DP = 16f;     // refractionHeight：法线折射位移主控（dp，按压时）
-    private static final float REFR_FALL = 1.6f;    // refractionFalloff：>0 逆幂衰减（边缘最剧烈）
-    private static final float DISP_STR = 0.16f;    // dispersionStrength：0.08~0.20，过大会像彩虹
-    private static final float LENS_MAG = 0.20f;    // 按压时背景透镜放大 20%（1.0 → 1.20）
-    private static final float ROW_MAG = 0.10f;     // 图标/文字整体轻微放大 10%（不拆通道）
-    private static final float DEFAULT_SAT = 1.40f;// 提饱和 140%
-    private static final float DISP_MAX = 1.30f;
-    private static final float AB_MAX = 1.30f;
-    private static final float TAU_DISP = 0.12f;    // 色散/折射低通（0.10~0.15s）
-
-    private float x, vx, targetX;
-    private float s = 1f, vs, base = 1f;
-    private float vS, shapeS, shapeVS;
-    private float dispS = 0f;        // 色散（常态 0，grow/speed 驱动）
-    private float abS = 0f;          // 背景折射/像差（常态 0）
-    private float fingerV = 0f;
-    private float cX = C_SNAP_SLOW;
-    private boolean pendingRelease;    // 点击换页：滑到目标格后才回落 1.0 + 色散淡出
-    private long lastNs;
-    private boolean looping;
+    private static final float TAU_DISP = 0.12f;
+    private static final float TAU_V = 0.09f;
+    private static final float THUMB_DISP = 0.75f;
+    private float abS;
+    private Bitmap barBmp;
+    private Canvas barCv;
+    private float base;
+    private Bitmap bgBmp;
+    private Canvas bgCv;
+    private final Rect bgSrc;
+    private int[] blurA;
+    private int[] blurB;
+    private float cX;
+    private boolean darkTheme;
+    private boolean dirtyAll;
+    private boolean dirtyBg;
+    private float dispS;
     private boolean dragging;
-
-    private float itemW = 320f;
-    private float minX = Float.NEGATIVE_INFINITY;
-    private float maxX = Float.POSITIVE_INFINITY;
-
-    /** 主题烘焙：揭示动画期间新页仍按旧主题配色画滑块，由 MainActivity 写入。 */
-    public static boolean sDarkBake = false;
-
-    /** 采样源（都在「导航条坐标系 navBox 本地坐标」里画，且都不含滑块自身）。 */
-    public interface Source {
-        /** 页面柔光底 + 滚动内容（会被 1/2 捕获 + 预模糊 + 折射色散）。 */
-        void drawBackdrop(Canvas c);
-        /** 导航条胶囊底 nav_glass_*（1:1 高清捕获，单独参与平滑折射）。 */
-        void drawBar(Canvas c);
-        /** 导航图标/文字，透明底（1:1 高清；只做 RGB 通道错位，不折射不放大）。 */
-        void drawRow(Canvas c);
-        /** 导航条白色描边/高光边框：不进折射色散层，1:1 高清盖在滑块玻璃之上。 */
-        void drawBarStroke(Canvas c);
-    }
-
-    private Source source;
-
-    // AGSL 路径
-    private final Paint lensPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private Bitmap edgeBmp;
+    private Canvas edgeCv;
+    private final Paint fbBPaint;
+    private final Paint fbBarPaint;
+    private final Paint fbBgPaint;
+    private final Paint fbGPaint;
+    private final Paint fbRPaint;
+    private final Paint fbRimPaint;
+    private final Paint fbRowPaint;
+    private final Paint fbTintPaint;
+    private float fingerV;
+    private final Rect fullSrc;
     private Gl gl;
     private boolean glFailed;
+    private float itemW;
+    private long lastNs;
+    private final Paint lensPaint;
+    private boolean looping;
+    private float maxX;
+    private float minX;
+    private boolean pendingRelease;
+    private final Path pillPath;
+    private float restAb;
+    private float restDisp;
+    private Bitmap rowBmp;
+    private Canvas rowCv;
+    private final RectF rr;
+    private float s;
+    private float shapeS;
+    private float shapeVS;
+    private Source source;
+    private boolean staticGlass;
+    private final Runnable step;
+    private float targetX;
+    private float vS;
+    private float vs;
+    private float vx;
+    private float winB;
+    private final RectF winDst;
+    private float winL;
+    private float winR;
+    private float winT;
+    private float x;
 
-    // 软件降级路径
-    private final Paint fbBgPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final Paint fbBarPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final Paint fbRowPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final Paint fbRPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final Paint fbGPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final Paint fbBPaint = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-    private final Paint fbRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint fbTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    public interface Source {
+        void drawBackdrop(Canvas canvas);
 
-    private final RectF rr = new RectF();
-    private final Rect bgSrc = new Rect();
-    private final Rect fullSrc = new Rect();
-    private final RectF winDst = new RectF();
-    private final Path pillPath = new Path();
+        void drawBar(Canvas canvas);
 
-    private Bitmap bgBmp, barBmp, rowBmp;
-    private Canvas bgCv, barCv, rowCv;
-    private int[] blurA, blurB;
-    private float winL, winT, winR, winB;
+        void drawBarStroke(Canvas canvas);
 
-    /** 只在 API 33+ 才会被加载的 AGSL 容器。 */
+        void drawRow(Canvas canvas);
+    }
+
+    static /* synthetic */ float access$1216(GlassThumb glassThumb, float f) {
+        float f2 = glassThumb.vs + f;
+        glassThumb.vs = f2;
+        return f2;
+    }
+
+    static /* synthetic */ float access$1316(GlassThumb glassThumb, float f) {
+        float f2 = glassThumb.s + f;
+        glassThumb.s = f2;
+        return f2;
+    }
+
+    static /* synthetic */ float access$1716(GlassThumb glassThumb, float f) {
+        float f2 = glassThumb.shapeS + f;
+        glassThumb.shapeS = f2;
+        return f2;
+    }
+
+    static /* synthetic */ float access$1816(GlassThumb glassThumb, float f) {
+        float f2 = glassThumb.shapeVS + f;
+        glassThumb.shapeVS = f2;
+        return f2;
+    }
+
+    static /* synthetic */ float access$316(GlassThumb glassThumb, float f) {
+        float f2 = glassThumb.x + f;
+        glassThumb.x = f2;
+        return f2;
+    }
+
+    static /* synthetic */ float access$516(GlassThumb glassThumb, float f) {
+        float f2 = glassThumb.vx + f;
+        glassThumb.vx = f2;
+        return f2;
+    }
+
+    public void setDark(boolean z) {
+        this.darkTheme = z;
+        invalidate();
+    }
+
+    public void invalidateBackdrop() {
+        this.dirtyBg = true;
+        super.invalidate();
+    }
+
+    @Override // android.view.View
+    public void invalidate() {
+        this.dirtyAll = true;
+        this.dirtyBg = true;
+        super.invalidate();
+    }
+
     private static final class Gl {
-        final RuntimeShader shader;
-        BitmapShader bgShader;
         BitmapShader barShader;
+        BitmapShader bgShader;
         BitmapShader rowShader;
         final Matrix bgM = new Matrix();
         final Matrix hiM = new Matrix();
-        Gl() { shader = new RuntimeShader(AGSL); }
+        final RuntimeShader shader = new RuntimeShader(GlassThumb.AGSL);
+        final Bitmap emptyBmp = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        BitmapShader edgeShader = new BitmapShader(this.emptyBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+
+        Gl() {
+            GlassThumb.linear(this.edgeShader);
+        }
     }
 
-    // ---------------- AGSL ----------------
-    private static final String AGSL =
-            "uniform shader bg;\n" +          // 原生分辨率清晰页面内容
-            "uniform shader bar;\n" +         // 原生分辨率导航条填充层（无描边）
-            "uniform shader fg;\n" +          // 原生分辨率图标/文字（透明底）
-            "uniform float2 center;\n" +
-            "uniform float2 halfSize;\n" +
-            "uniform float refractionHeight;\n" +     // 主控：法线折射位移（px）
-            "uniform float refractionFalloff;\n" +    // 衰减曲线（>0 逆幂，边缘最剧烈）
-            "uniform float dispersionStrength;\n" +   // 色散强度 0.08~0.20
-            "uniform float bevelWidth;\n" +           // 玻璃厚度带深度（px）
-            "uniform float mag;\n" +                  // 背景透镜放大倍率（1.0 常态 → 1.2 按压）
-            "uniform float rowMag;\n" +               // 图标/文字整体轻微放大（1.0 → 1.1）
-            "uniform float barW;\n" +                 // 导航条填充层采样权重
-            "uniform float blurR;\n" +                // Shader 内磨砂模糊半径（px）
-            "uniform float spec;\n" +
-            "uniform float rimW;\n" +
-            "uniform float sat;\n" +
-            "uniform float sheen;\n" +                // 顶部反光强度
-            "uniform float thick;\n" +                // 边缘增厚（水滴表面张力）强度
-            "uniform float3 tintCol;\n" +
-            "uniform float tintA;\n" +
-            "uniform float3 rimCol;\n" +
-            "uniform float rimA;\n" +
-            // 回文角矩形 SDF（radius = 半高时即胶囊）
-            "float sdRoundRect(float2 p, float2 size, float radius) {\n" +
-            "    float2 q = abs(p) - size + radius;\n" +
-            "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - radius;\n" +
-            "}\n" +
-            // 背板 = 页面内容 + 导航条填充层（高清、双线性；barW 控制填充层权重）
-            "float3 srcAt(float2 c) {\n" +
-            "    float4 b = bg.eval(c);\n" +
-            "    float4 k = bar.eval(c);\n" +
-            "    float ka = k.a * barW;\n" +
-            "    return b.rgb * (1.0 - ka) + k.rgb * barW;\n" +
-            "}\n" +
-            // Shader 内 13 抽高斯磨砂：把后方文字/卡片化成均匀柔和色块（无条纹、无残影）
-            "float3 blurAt(float2 c) {\n" +
-            "    float3 s = srcAt(c) * 0.16;\n" +
-            "    float2 a1 = float2(blurR, 0.0);\n" +
-            "    float2 a2 = float2(0.0, blurR);\n" +
-            "    float2 a3 = float2(blurR * 0.5, 0.0);\n" +
-            "    float2 a4 = float2(0.0, blurR * 0.5);\n" +
-            "    float2 dg = float2(blurR * 0.7071, blurR * 0.7071);\n" +
-            "    s += (srcAt(c + a1) + srcAt(c - a1)) * 0.10;\n" +
-            "    s += (srcAt(c + a2) + srcAt(c - a2)) * 0.10;\n" +
-            "    s += (srcAt(c + a3) + srcAt(c - a3)) * 0.07;\n" +
-            "    s += (srcAt(c + a4) + srcAt(c - a4)) * 0.07;\n" +
-            "    s += (srcAt(c + dg) + srcAt(c + float2(dg.x, -dg.y))) * 0.04;\n" +
-            "    s += (srcAt(c + float2(-dg.x, dg.y)) + srcAt(c - dg)) * 0.04;\n" +
-            "    return s;\n" +
-            "}\n" +
-            "float4 main(float2 fragCoord) {\n" +
-            "    float2 p = fragCoord - center;\n" +
-            "    float2 b = halfSize;\n" +
-            "    float radius = min(b.x, b.y);\n" +
-            "    float d = sdRoundRect(p, b, radius);\n" +   // 胶囊 SDF：<0 内部
-            "    float depth = max(-d, 0.0);\n" +             // 内部深度
-            // 解析法线（sdRoundRect 梯度：圆角处径向、直边垂直向外，连续平滑）
-            "    float hx = max(b.x - radius, 0.0);\n" +
-            "    float2 v = p - float2(clamp(p.x, -hx, hx), 0.0);\n" +
-            "    float2 normal = normalize(v / max(length(v), 0.0001));\n" +
-            // 弯曲带权重：越靠近边缘斜率越大，bevelWidth 内平滑收 0，中心均匀通透
-            "    float slope = clamp(1.0 - depth / max(bevelWidth, 1.0), 0.0, 1.0);\n" +
-            "    float bend = pow(slope, max(refractionFalloff, 0.001));\n" +
-            // 物理色散：R/G/B 用不同折射强度，沿法线方向偏移采样
-            "    float2 baseP = p / max(mag, 1.0);\n" +     // 透镜放大
-            "    float2 dir = normal * (refractionHeight * bend);\n" +
-            "    float2 pR = baseP - dir * (1.0 - dispersionStrength);\n" +
-            "    float2 pG = baseP - dir;\n" +
-            "    float2 pB = baseP - dir * (1.0 + dispersionStrength);\n" +
-            "    float3 bR = blurAt(center + pR);\n" +
-            "    float3 bG = blurAt(center + pG);\n" +
-            "    float3 bB = blurAt(center + pB);\n" +
-            "    float3 col = float3(bR.r, bG.g, bB.b);\n" +
-            "    float lum = dot(col, float3(0.299, 0.587, 0.114));\n" +
-            "    col = clamp(mix(float3(lum), col, sat), 0.0, 1.0);\n" +
-            // 半透明冰蓝/冷白玻璃染色（低 alpha，中心通透）
-            "    col = mix(col, tintCol, tintA);\n" +
-            // 边缘权重：靠近边缘略微增厚（表面张力）+ 底部内阴影
-            "    float ef = 1.0 - smoothstep(0.0, max(bevelWidth, 1.0), depth);\n" +
-            "    col = mix(col, float3(0.94, 0.975, 1.0), ef * thick);\n" +
-            "    float bot = max(normal.y, 0.0) * ef;\n" +
-            "    col = col * (1.0 - 0.18 * bot);\n" +
-            // 顶部一条柔和反光（只在上沿附近，不整块发白）
-            "    float ny = clamp(p.y / max(b.y, 1.0), -1.0, 1.0);\n" +
-            "    float topBand = smoothstep(-0.30, -0.98, ny);\n" +
-            "    float topEdge = max(-normal.y, 0.0) * ef;\n" +
-            "    col = col + float3(1.0) * (0.45 * topBand * sheen + 0.55 * topEdge * sheen);\n" +
-            // 图标/文字：整层原样（不拆通道、不模糊、不垂直位移），只随 abS 整体轻微放大
-            "    float4 f = fg.eval(center + p / max(rowMag, 1.0));\n" +
-            "    col = col * (1.0 - f.a) + f.rgb;\n" +
-            // 表面：顶部法线高光 + 细亮描边（跟随滑块当前圆角）
-            "    float2 L = normalize(float2(-0.35, -1.0));\n" +
-            "    float ndl = max(dot(normal, L), 0.0);\n" +
-            "    float edge = 1.0 - smoothstep(0.0, rimW * 2.4, depth);\n" +
-            "    col = col + float3(1.0) * (pow(ndl, 2.0) * edge * spec);\n" +
-            "    float band = 1.0 - smoothstep(0.0, rimW * 1.15, depth);\n" +
-            "    col = mix(col, rimCol, band * rimA * (0.55 + 0.45 * ndl));\n" +
-            "    return float4(clamp(col, 0.0, 1.0), 1.0);\n" +
-            "}\n";
-
-    public GlassThumb(Context c) {
-        super(c);
+    public GlassThumb(Context context) {
+        super(context);
+        this.s = 1.0f;
+        this.base = 1.0f;
+        this.dispS = 0.0f;
+        this.abS = 0.0f;
+        this.restAb = 0.0f;
+        this.restDisp = 0.0f;
+        this.fingerV = 0.0f;
+        this.cX = C_SNAP_SLOW;
+        this.itemW = 320.0f;
+        this.minX = Float.NEGATIVE_INFINITY;
+        this.maxX = Float.POSITIVE_INFINITY;
+        this.darkTheme = false;
+        this.lensPaint = new Paint(7);
+        this.fbBgPaint = new Paint(6);
+        this.fbBarPaint = new Paint(6);
+        this.fbRowPaint = new Paint(6);
+        this.fbRPaint = new Paint(6);
+        this.fbGPaint = new Paint(6);
+        this.fbBPaint = new Paint(6);
+        this.fbRimPaint = new Paint(1);
+        this.fbTintPaint = new Paint(1);
+        this.rr = new RectF();
+        this.bgSrc = new Rect();
+        this.fullSrc = new Rect();
+        this.winDst = new RectF();
+        this.pillPath = new Path();
+        this.dirtyAll = true;
+        this.dirtyBg = true;
+        this.step = new Runnable() { // from class: com.keyflow.GlassThumb.1
+            @Override // java.lang.Runnable
+            public void run() {
+                long nanoTime = System.nanoTime();
+                if (GlassThumb.this.lastNs == 0) {
+                    GlassThumb.this.lastNs = nanoTime;
+                }
+                float f = (nanoTime - GlassThumb.this.lastNs) / 1.0E9f;
+                GlassThumb.this.lastNs = nanoTime;
+                if (f < 0.008f) {
+                    f = 0.008f;
+                }
+                if (f > 0.032f) {
+                    f = 0.032f;
+                }
+                if (GlassThumb.this.dragging) {
+                    GlassThumb.access$516(GlassThumb.this, (((GlassThumb.this.x - GlassThumb.this.targetX) * (-250.0f)) - ((GlassThumb.this.vx - (GlassThumb.this.fingerV * GlassThumb.DRAG_FF)) * GlassThumb.C_DRAG)) * f);
+                    GlassThumb.access$316(GlassThumb.this, GlassThumb.this.vx * f);
+                } else {
+                    GlassThumb.access$516(GlassThumb.this, (((GlassThumb.this.x - GlassThumb.this.targetX) * (-900.0f)) - (GlassThumb.this.cX * GlassThumb.this.vx)) * f);
+                    GlassThumb.access$316(GlassThumb.this, GlassThumb.this.vx * f);
+                }
+                if (GlassThumb.this.x < GlassThumb.this.minX) {
+                    GlassThumb.this.x = GlassThumb.this.minX;
+                    if (GlassThumb.this.vx < 0.0f) {
+                        GlassThumb.this.vx = 0.0f;
+                    }
+                }
+                if (GlassThumb.this.x > GlassThumb.this.maxX) {
+                    GlassThumb.this.x = GlassThumb.this.maxX;
+                    if (GlassThumb.this.vx > 0.0f) {
+                        GlassThumb.this.vx = 0.0f;
+                    }
+                }
+                if (GlassThumb.this.pendingRelease && !GlassThumb.this.dragging && Math.abs(GlassThumb.this.x - GlassThumb.this.targetX) < 0.6f && Math.abs(GlassThumb.this.vx) < 24.0f) {
+                    GlassThumb.this.pendingRelease = false;
+                    GlassThumb.this.base = 1.0f;
+                    GlassThumb.this.vs = 0.0f;
+                }
+                GlassThumb.access$1216(GlassThumb.this, (((GlassThumb.this.s - GlassThumb.this.base) * (-300.0f)) - (GlassThumb.this.vs * GlassThumb.C_S)) * f);
+                GlassThumb.access$1316(GlassThumb.this, GlassThumb.this.vs * f);
+                if (GlassThumb.this.s < 0.85f) {
+                    GlassThumb.this.s = 0.85f;
+                    GlassThumb.this.vs = 0.0f;
+                }
+                if (!GlassThumb.this.dragging) {
+                    GlassThumb.this.vS = GlassThumb.approach(GlassThumb.this.vS, GlassThumb.this.vx, f, GlassThumb.TAU_V);
+                }
+                GlassThumb.access$1816(GlassThumb.this, (((GlassThumb.this.shapeS - (GlassThumb.this.dragging ? GlassThumb.clamp(GlassThumb.this.vS / GlassThumb.STRETCH_V, GlassThumb.ST_MIN, 0.2f) : 0.0f)) * (-190.0f)) - ((GlassThumb.this.dragging ? GlassThumb.C_SHAPE_DRAG : GlassThumb.C_SHAPE_REST) * GlassThumb.this.shapeVS)) * f);
+                GlassThumb.access$1716(GlassThumb.this, GlassThumb.this.shapeVS * f);
+                float clamp = GlassThumb.clamp((GlassThumb.this.s - 1.0f) / GlassThumb.GROW_SPAN, 0.0f, 1.0f);
+                float clamp2 = GlassThumb.clamp(Math.abs(GlassThumb.this.vS) / 1800.0f, 0.0f, 1.0f);
+                float clamp3 = GlassThumb.clamp((1.5f * clamp) + (0.6f * clamp2), 0.0f, 1.3f);
+                float clamp4 = GlassThumb.clamp((clamp * 1.0f) + (clamp2 * GlassThumb.DS_BG), 0.0f, 1.3f);
+                GlassThumb.this.dispS = GlassThumb.approach(GlassThumb.this.dispS, clamp3, f, GlassThumb.TAU_DISP);
+                GlassThumb.this.abS = GlassThumb.approach(GlassThumb.this.abS, clamp4, f, GlassThumb.TAU_DISP);
+                GlassThumb.this.apply();
+                if (Math.abs(GlassThumb.this.x - GlassThumb.this.targetX) < GlassThumb.DS_BG && Math.abs(GlassThumb.this.vx) < 8.0f && Math.abs(GlassThumb.this.s - GlassThumb.this.base) < 0.003f && Math.abs(GlassThumb.this.vs) < 0.04f && Math.abs(GlassThumb.this.shapeS) < 0.002f && Math.abs(GlassThumb.this.shapeVS) < 0.03f && Math.abs(GlassThumb.this.vS) < 6.0f && GlassThumb.this.dispS < 0.008f && GlassThumb.this.abS < 0.008f) {
+                    GlassThumb.this.x = GlassThumb.this.targetX;
+                    GlassThumb.this.vx = 0.0f;
+                    GlassThumb.this.vS = 0.0f;
+                    GlassThumb.this.shapeS = 0.0f;
+                    GlassThumb.this.shapeVS = 0.0f;
+                    GlassThumb.this.dispS = 0.0f;
+                    GlassThumb.this.abS = 0.0f;
+                    GlassThumb.this.s = GlassThumb.this.base;
+                    GlassThumb.this.vs = 0.0f;
+                    GlassThumb.this.apply();
+                    GlassThumb.this.looping = false;
+                    GlassThumb.this.lastNs = 0L;
+                    return;
+                }
+                GlassThumb.this.postOnAnimation(this);
+            }
+        };
         setClipChildren(false);
         setClipToPadding(false);
         setWillNotDraw(false);
-
-        // 背景层（软件降级）：提饱和 1.4
-        ColorMatrix satM = new ColorMatrix();
-        satM.setSaturation(DEFAULT_SAT);
-        fbBgPaint.setColorFilter(new ColorMatrixColorFilter(satM));
-
-        // 降级色散：R/G/B 通道隔离 + ADD 叠加
-        fbRPaint.setColorFilter(channelFilter(0));
-        fbGPaint.setColorFilter(channelFilter(1));
-        fbBPaint.setColorFilter(channelFilter(2));
-        fbRPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
-        fbGPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
-        fbBPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
+        ColorMatrix colorMatrix = new ColorMatrix();
+        colorMatrix.setSaturation(1.4f);
+        this.fbBgPaint.setColorFilter(new ColorMatrixColorFilter(colorMatrix));
+        this.fbRPaint.setColorFilter(channelFilter(0));
+        this.fbGPaint.setColorFilter(channelFilter(1));
+        this.fbBPaint.setColorFilter(channelFilter(2));
+        this.fbRPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
+        this.fbGPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
+        this.fbBPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.ADD));
     }
 
-    private static ColorMatrixColorFilter channelFilter(int ch) {
-        float[] m = new float[20];
-        m[ch * 5 + ch] = 1f;     // 保留 R / G / B
-        m[18] = 1f;              // 保留 alpha
-        return new ColorMatrixColorFilter(m);
+    private static ColorMatrixColorFilter channelFilter(int i) {
+        float[] fArr = new float[20];
+        fArr[(i * 5) + i] = 1.0f;
+        fArr[18] = 1.0f;
+        return new ColorMatrixColorFilter(fArr);
     }
 
-    public void setSource(Source s) { source = s; }
-
-    public void setItemW(float w) { itemW = Math.max(1f, w); }
-
-    /** 位移极限（相对导航条左边）：左边可滑出半格，右边贴着不出去。 */
-    public void setTravelLimits(float min, float max) {
-        minX = min;
-        maxX = max;
-        if (x < minX) x = minX;
-        if (x > maxX) x = maxX;
+    public void setSource(Source source) {
+        this.source = source;
     }
 
-    public float velocity() { return vS; }
+    public void setItemW(float f) {
+        this.itemW = Math.max(1.0f, f);
+    }
 
-    /** 旧库玻璃图层接口（保留空实现，滑块已完全自绘）。 */
-    public void setGlassLayer(View v) { apply(); }
+    public void setTravelLimits(float f, float f2) {
+        this.minX = f;
+        this.maxX = f2;
+        if (this.x < this.minX) {
+            this.x = this.minX;
+        }
+        if (this.x > this.maxX) {
+            this.x = this.maxX;
+        }
+    }
 
-    /** 旧的 rim 子 View 已并入绘制；这里只清掉历史遗留子 View。 */
-    public void installRim() { removeAllViews(); }
+    public float velocity() {
+        return this.vS;
+    }
 
-    public void jumpTo(float px) {
+    public void setRestOptics(float f, float f2) {
+        this.restAb = clamp(f, 0.0f, 1.0f);
+        this.restDisp = clamp(f2, 0.0f, 1.0f);
+        invalidate();
+    }
+
+    public void setStaticGlass(boolean z) {
+        this.staticGlass = z;
+        invalidate();
+    }
+
+    public void installRim() {
+        removeAllViews();
+    }
+
+    public void jumpTo(float f) {
         stopLoop();
-        x = px;
-        targetX = px;
-        vx = 0f;
-        vS = 0f;
-        shapeS = 0f;
-        shapeVS = 0f;
-        dispS = 0f;
-        abS = 0f;
-        pendingRelease = false;
-        s = base = 1f;
-        vs = 0f;
+        this.x = f;
+        this.targetX = f;
+        this.vx = 0.0f;
+        this.vS = 0.0f;
+        this.shapeS = 0.0f;
+        this.shapeVS = 0.0f;
+        this.dispS = 0.0f;
+        this.abS = 0.0f;
+        this.pendingRelease = false;
+        this.base = 1.0f;
+        this.s = 1.0f;
+        this.vs = 0.0f;
         apply();
     }
 
-    public void springFrom(float px, float v0) {
-        x = px;
-        vx = v0;
-        vS = v0;
-        targetX = px;
+    public void springFrom(float f, float f2) {
+        this.x = f;
+        this.vx = f2;
+        this.vS = f2;
+        this.targetX = f;
         startLoop();
     }
 
-    public void springTo(float px, boolean fast) {
-        targetX = Math.max(minX, Math.min(maxX, px));
-        cX = fast ? C_SNAP_FAST : C_SNAP_SLOW;
+    public void springTo(float f, boolean z) {
+        this.targetX = Math.max(this.minX, Math.min(this.maxX, f));
+        this.cX = z ? C_SNAP_FAST : C_SNAP_SLOW;
         startLoop();
     }
 
-    public void springTo(float px) { springTo(px, false); }
-
-    /** 按下 / 松手：目标缩放 1.4 ↔ 1.0；都走欠阻尼弹簧（鼓出过冲到 ≈1.45，回落带轻微回弹）。 */
-    public void press(boolean down) {
-        dragging = false;
-        pendingRelease = false;
-        base = down ? SCALE_PRESS : 1f;
-        vs = 0f;
-        if (down && s < 1f) s = 1f;
-        startLoop();
+    public void springTo(float f) {
+        springTo(f, false);
     }
 
-    /**
-     * 拖动：手指只给位置目标和 VelocityTracker 的平滑速度（绝不拿位移反推速度）。
-     * 速度同时驱动：跟手弹簧前馈、拉伸形变、色散强度、松手预测。
-     */
-    public void dragTo(float px, float vPx) {
-        dragging = true;
-        targetX = Math.max(minX, Math.min(maxX, px));
-        fingerV = vPx;
-        vS = approach(vS, vPx, 1 / 60f, TAU_V);
-        startLoop();
-    }
-
-    /** 点击换页：保持放大与色散，等弹簧滑到目标格后再走回落弹簧。 */
-    public void deferRelease() {
-        pendingRelease = true;
-        startLoop();
-    }
-
-    /** 松手吸附：target = round(position + velocity * 0.22s)。 */
-    public int project(int count) {
-        float p = (x + fingerV * PROJECT_S) / itemW;
-        int t = Math.round(p);
-        return Math.max(0, Math.min(Math.max(0, count - 1), t));
-    }
-
-    private void apply() {
-        if (getWidth() > 0) {
-            setPivotX(getWidth() / 2f);
-            setPivotY(getHeight() / 2f);
+    public void press(boolean z) {
+        this.dragging = false;
+        this.pendingRelease = false;
+        this.base = z ? 1.4f : 1.0f;
+        this.vs = 0.0f;
+        if (z && this.s < 1.0f) {
+            this.s = 1.0f;
         }
-        // 只用 translationX 挪位置；形状/尺寸/圆角/采样区都在绘制里按真实尺寸重算
-        setTranslationX(x);
-        setTranslationY(0f);
+        startLoop();
+    }
+
+    public void dragTo(float f, float f2) {
+        this.dragging = true;
+        this.targetX = Math.max(this.minX, Math.min(this.maxX, f));
+        this.fingerV = f2;
+        this.vS = approach(this.vS, f2, 0.016666668f, TAU_V);
+        startLoop();
+    }
+
+    public void deferRelease() {
+        this.pendingRelease = true;
+        startLoop();
+    }
+
+    public int project(int i) {
+        return Math.max(0, Math.min(Math.max(0, i - 1), Math.round((this.x + (this.fingerV * PROJECT_S)) / this.itemW)));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void apply() {
+        if (getWidth() > 0) {
+            setPivotX(getWidth() / 2.0f);
+            setPivotY(getHeight() / 2.0f);
+        }
+        setTranslationX(this.x);
+        setTranslationY(0.0f);
         invalidate();
     }
 
-    private final Runnable step = new Runnable() {
-        @Override public void run() {
-            long now = System.nanoTime();
-            if (lastNs == 0L) lastNs = now;
-            float dt = (now - lastNs) / 1e9f;
-            lastNs = now;
-            if (dt < 0.008f) dt = 0.008f;
-            if (dt > 0.032f) dt = 0.032f;
-
-            if (dragging) {
-                // 低刚度 + 适中阻尼 + 速度前馈：慢拖贴手（视觉滞后≈50ms），急停/反向残余速度会甩一下
-                float ax = -K_DRAG * (x - targetX) - C_DRAG * (vx - DRAG_FF * fingerV);
-                vx += ax * dt;
-                x += vx * dt;
-            } else {
-                // 松手吸附：k=900、ζ≈0.95（快甩 0.77）
-                float ax = -K_SNAP * (x - targetX) - cX * vx;
-                vx += ax * dt;
-                x += vx * dt;
-            }
-            // 边界：左边滑出半个滑块顶住，右边不出条；松手由弹簧拉回格子（越界挤压回弹）
-            if (x < minX) { x = minX; if (vx < 0f) vx = 0f; }
-            if (x > maxX) { x = maxX; if (vx > 0f) vx = 0f; }
-
-            // 点击滑行落位后才释放：到格、速度接近 0 时再放大→1.0
-            if (pendingRelease && !dragging && Math.abs(x - targetX) < 0.6f && Math.abs(vx) < 24f) {
-                pendingRelease = false;
-                base = 1f;
-                vs = 0f;
-            }
-
-            // 按压/回落弹簧（k=300、ζ≈0.52）；拖动期间 base 保持放大态
-            float as = -K_S * (s - base) - C_S * vs;
-            vs += as * dt;
-            s += vs * dt;
-            if (s < 0.85f) { s = 0.85f; vs = 0f; }
-
-            if (!dragging) vS = approach(vS, vx, dt, TAU_V);
-
-            // 形变弹簧（欠阻尼）：速度 → 沿运动方向拉伸 / 垂直压扁；急停/反向过冲回弹
-            float stT = dragging ? clamp(vS / STRETCH_V, ST_MIN, ST_MAX) : 0f;
-            float ash = -K_SHAPE * (shapeS - stT) - (dragging ? C_SHAPE_DRAG : C_SHAPE_REST) * shapeVS;
-            shapeVS += ash * dt;
-            shapeS += shapeVS * dt;
-
-            // 色散 / 折射：只有鼓出量 grow 和手指速度 speed 驱动，低通平滑跟随（τ=0.12s）；常态两者为 0 → 目标 0
-            float growN = clamp((s - 1f) / GROW_SPAN, 0f, 1f);
-            float speedN = clamp(Math.abs(vS) / 1800f, 0f, 1f);
-            float dWant = clamp(1.5f * growN + 0.6f * speedN, 0f, DISP_MAX);
-            float abWant = clamp(1.0f * growN + 0.5f * speedN, 0f, AB_MAX);
-            dispS = approach(dispS, dWant, dt, TAU_DISP);
-            abS = approach(abS, abWant, dt, TAU_DISP);
-
-            apply();
-
-            boolean done = Math.abs(x - targetX) < 0.5f && Math.abs(vx) < 8f
-                    && Math.abs(s - base) < 0.003f && Math.abs(vs) < 0.04f
-                    && Math.abs(shapeS) < 0.002f && Math.abs(shapeVS) < 0.03f
-                    && Math.abs(vS) < 6f && dispS < 0.008f && abS < 0.008f;
-            if (done) {
-                x = targetX;
-                vx = 0f;
-                vS = 0f;
-                shapeS = 0f;
-                shapeVS = 0f;
-                dispS = 0f;
-                abS = 0f;
-                s = base;
-                vs = 0f;
-                apply();
-                looping = false;
-                lastNs = 0L;
-            } else {
-                postOnAnimation(this);
-            }
-        }
-    };
-
     private void startLoop() {
-        if (looping) return;
-        looping = true;
-        lastNs = 0L;
-        postOnAnimation(step);
+        if (this.looping) {
+            return;
+        }
+        this.looping = true;
+        this.lastNs = 0L;
+        postOnAnimation(this.step);
     }
 
     private void stopLoop() {
-        looping = false;
-        lastNs = 0L;
-        removeCallbacks(step);
+        this.looping = false;
+        this.lastNs = 0L;
+        removeCallbacks(this.step);
     }
 
-    // ---------------- 绘制 ----------------
-
-    @Override protected void dispatchDraw(Canvas c) {
-        int w = getWidth(), h = getHeight();
-        if (w <= 0 || h <= 0) { super.dispatchDraw(c); return; }
-        float st = clamp(shapeS, ST_MIN, ST_MAX);
-        float cx = w / 2f, cy = h / 2f;
-        // 真实几何：圆角 = 当前半高，永远是一整颗圆润水滴胶囊
-        float halfW = w / 2f * s * (1f + st);
-        float halfH = h / 2f * s * (1f - 0.55f * st);
-        boolean glOk = ensureGl();                   // 先建 shader，capture 里才能把纹理挂上去
-        boolean ok = source != null && capture(cx, cy);
-        if (ok && glOk && drawLens(c, cx, cy, halfW, halfH)) {
-            // AGSL 路径已画
-        } else if (ok) {
-            drawSoftware(c, cx, cy, halfW, halfH);
-        } else {
-            drawFlat(c, cx, cy, halfW, halfH);
+    @Override // android.view.ViewGroup, android.view.View
+    protected void dispatchDraw(Canvas canvas) {
+        int width = getWidth();
+        int height = getHeight();
+        if (width <= 0 || height <= 0) {
+            super.dispatchDraw(canvas);
+            return;
         }
-        if (ok) drawBarStroke(c, cx, cy, halfW, halfH);
-        super.dispatchDraw(c);
+        float clamp = clamp(this.shapeS, ST_MIN, 0.2f);
+        float f = width / 2.0f;
+        float f2 = height / 2.0f;
+        float f3 = this.s * f * (clamp + 1.0f);
+        float f4 = this.s * f2 * (1.0f - (clamp * 0.55f));
+        try {
+            boolean ensureGl = ensureGl();
+            boolean z = this.source != null && capture(f, f2);
+            if (!z || !ensureGl || !drawLens(canvas, f, f2, f3, f4)) {
+                if (z) {
+                    drawSoftware(canvas, f, f2, f3, f4);
+                } else {
+                    drawFlat(canvas, f, f2, f3, f4);
+                }
+            }
+        } catch (Throwable th) {
+            this.glFailed = true;
+            this.gl = null;
+            try {
+                drawFlat(canvas, f, f2, f3, f4);
+            } catch (Throwable th2) {
+            }
+        }
+        super.dispatchDraw(canvas);
     }
 
     private boolean ensureGl() {
-        if (gl != null) return true;
-        if (glFailed || Build.VERSION.SDK_INT < 33) return false;
-        try {
-            gl = new Gl();
+        if (this.gl != null) {
             return true;
-        } catch (Throwable t) {
-            glFailed = true;
+        }
+        if (this.glFailed || Build.VERSION.SDK_INT < 33) {
+            return false;
+        }
+        try {
+            this.gl = new Gl();
+            return true;
+        } catch (Throwable th) {
+            this.glFailed = true;
             return false;
         }
     }
 
-    /**
-     * 局部捕获（窗口按最大鼓出 + 最大拉伸一次定好，动画中不重建、不改映射）：
-     *  bg  = 页面底 + 滚动内容，1/2 分辨率，捕获后立刻做可分离盒式预模糊（两次横+纵）；
-     *  bar = 导航条胶囊底，1:1 高清（圆角/描边不被低分辨率重采样成马赛克）；
-     *  row = 图标/文字，1:1 高清透明底。
-     */
-    private boolean capture(float cx, float cy) {
+    /* JADX WARN: Can't wrap try/catch for region: R(40:0|1|2|3|(1:5)(1:98)|6|(1:8)(1:97)|9|(1:11)(1:96)|12|(18:23|24|(2:29|(1:31))|32|(2:36|(11:42|(1:44)(1:77)|45|46|47|48|(1:50)(1:74)|51|(8:53|54|55|56|57|58|59|(4:61|62|63|64))|71|72)(1:40))|78|(1:38)|42|(0)(0)|45|46|47|48|(0)(0)|51|(0)|71|72)|79|(1:81)|82|(1:84)|85|(1:87)|88|(1:90)|91|(1:93)(1:95)|94|24|(2:29|(0))|32|(13:36|(0)|42|(0)(0)|45|46|47|48|(0)(0)|51|(0)|71|72)|78|(0)|42|(0)(0)|45|46|47|48|(0)(0)|51|(0)|71|72|(1:(0))) */
+    /* JADX WARN: Removed duplicated region for block: B:31:0x019b A[Catch: all -> 0x02a3, TryCatch #0 {all -> 0x02a3, blocks: (B:3:0x0001, B:6:0x000a, B:9:0x0021, B:12:0x0030, B:14:0x0091, B:16:0x0099, B:18:0x00a1, B:20:0x00a9, B:24:0x0149, B:27:0x014f, B:29:0x0155, B:31:0x019b, B:32:0x01b1, B:38:0x01d1, B:42:0x01d6, B:45:0x01e3, B:48:0x0207, B:51:0x0216, B:53:0x0228, B:56:0x0249, B:59:0x026f, B:61:0x0278, B:64:0x0299, B:71:0x029e, B:79:0x00b5, B:81:0x00b9, B:82:0x00be, B:84:0x00c2, B:85:0x00c7, B:87:0x00cb, B:88:0x00d0, B:90:0x00d4, B:91:0x00d9, B:93:0x0110, B:94:0x0127, B:95:0x0122), top: B:2:0x0001 }] */
+    /* JADX WARN: Removed duplicated region for block: B:38:0x01d1 A[Catch: all -> 0x02a3, TryCatch #0 {all -> 0x02a3, blocks: (B:3:0x0001, B:6:0x000a, B:9:0x0021, B:12:0x0030, B:14:0x0091, B:16:0x0099, B:18:0x00a1, B:20:0x00a9, B:24:0x0149, B:27:0x014f, B:29:0x0155, B:31:0x019b, B:32:0x01b1, B:38:0x01d1, B:42:0x01d6, B:45:0x01e3, B:48:0x0207, B:51:0x0216, B:53:0x0228, B:56:0x0249, B:59:0x026f, B:61:0x0278, B:64:0x0299, B:71:0x029e, B:79:0x00b5, B:81:0x00b9, B:82:0x00be, B:84:0x00c2, B:85:0x00c7, B:87:0x00cb, B:88:0x00d0, B:90:0x00d4, B:91:0x00d9, B:93:0x0110, B:94:0x0127, B:95:0x0122), top: B:2:0x0001 }] */
+    /* JADX WARN: Removed duplicated region for block: B:44:0x01dc  */
+    /* JADX WARN: Removed duplicated region for block: B:50:0x0210  */
+    /* JADX WARN: Removed duplicated region for block: B:53:0x0228 A[Catch: all -> 0x02a3, TRY_LEAVE, TryCatch #0 {all -> 0x02a3, blocks: (B:3:0x0001, B:6:0x000a, B:9:0x0021, B:12:0x0030, B:14:0x0091, B:16:0x0099, B:18:0x00a1, B:20:0x00a9, B:24:0x0149, B:27:0x014f, B:29:0x0155, B:31:0x019b, B:32:0x01b1, B:38:0x01d1, B:42:0x01d6, B:45:0x01e3, B:48:0x0207, B:51:0x0216, B:53:0x0228, B:56:0x0249, B:59:0x026f, B:61:0x0278, B:64:0x0299, B:71:0x029e, B:79:0x00b5, B:81:0x00b9, B:82:0x00be, B:84:0x00c2, B:85:0x00c7, B:87:0x00cb, B:88:0x00d0, B:90:0x00d4, B:91:0x00d9, B:93:0x0110, B:94:0x0127, B:95:0x0122), top: B:2:0x0001 }] */
+    /* JADX WARN: Removed duplicated region for block: B:74:0x0214  */
+    /* JADX WARN: Removed duplicated region for block: B:77:0x01e0  */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    private boolean capture(float f, float f2) {
+        boolean z;
+        boolean z2;
         try {
-            float margin = dp(18f);
-            float maxHW = getWidth() / 2f * SCALE_PRESS * (1f + ST_MAX);
-            float maxHH = getHeight() / 2f * SCALE_PRESS;
-            winL = (float) Math.floor(cx - maxHW - margin);
-            winT = (float) Math.floor(cy - maxHH - margin);
-            winR = (float) Math.ceil(cx + maxHW + margin);
-            winB = (float) Math.ceil(cy + maxHH + margin);
-            int rw = Math.max(1, Math.round(winR - winL));
-            int rh = Math.max(1, Math.round(winB - winT));
-            int bw = Math.max(1, Math.round(rw * DS_BG));
-            int bh = Math.max(1, Math.round(rh * DS_BG));
-
-            boolean recreated = false;
-            if (bgBmp == null || bgBmp.getWidth() != bw || bgBmp.getHeight() != bh
-                    || rowBmp.getWidth() != rw || rowBmp.getHeight() != rh) {
-                if (bgBmp != null) bgBmp.recycle();
-                if (barBmp != null) barBmp.recycle();
-                if (rowBmp != null) rowBmp.recycle();
-                bgBmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
-                bgCv = new Canvas(bgBmp);
-                barBmp = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888);
-                barCv = new Canvas(barBmp);
-                rowBmp = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888);
-                rowCv = new Canvas(rowBmp);
-                bgSrc.set(0, 0, bw, bh);
-                fullSrc.set(0, 0, rw, rh);
-                winDst.set(winL, winT, winR, winB);
-                blurA = new int[bw * bh];
-                blurB = new int[bw * bh];
-                recreated = true;
+            float dp = dp(this.staticGlass ? 16.0f : C_S);
+            float f3 = 1.0f;
+            float width = (getWidth() / 2.0f) * (this.staticGlass ? 1.0f : 1.6800001f);
+            float height = getHeight() / 2.0f;
+            if (!this.staticGlass) {
+                f3 = 1.4f;
             }
-            if (gl != null && (recreated || gl.bgShader == null)) {
-                gl.bgShader = new BitmapShader(bgBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                gl.barShader = new BitmapShader(barBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                gl.rowShader = new BitmapShader(rowBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-                gl.bgM.setScale(1f / DS_BG, 1f / DS_BG);
-                gl.bgM.postTranslate(winL, winT);
-                gl.bgShader.setLocalMatrix(gl.bgM);
-                gl.hiM.setTranslate(winL, winT);
-                gl.barShader.setLocalMatrix(gl.hiM);
-                gl.rowShader.setLocalMatrix(gl.hiM);
+            float f4 = height * f3;
+            this.winL = (float) Math.floor((f - width) - dp);
+            this.winT = (float) Math.floor((f2 - f4) - dp);
+            this.winR = (float) Math.ceil(f + width + dp);
+            this.winB = (float) Math.ceil(f2 + f4 + dp);
+            int max = Math.max(1, Math.round(this.winR - this.winL));
+            int max2 = Math.max(1, Math.round(this.winB - this.winT));
+            int max3 = Math.max(1, Math.round(max * DS_BG));
+            int max4 = Math.max(1, Math.round(max2 * DS_BG));
+            if (this.bgBmp != null && this.bgBmp.getWidth() == max3 && this.bgBmp.getHeight() == max4 && this.rowBmp.getWidth() == max && this.rowBmp.getHeight() == max2) {
+                z = false;
+                if (this.gl != null && (z || this.gl.bgShader == null)) {
+                    this.gl.bgShader = new BitmapShader(this.bgBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    this.gl.barShader = new BitmapShader(this.barBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    this.gl.rowShader = new BitmapShader(this.rowBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                    linear(this.gl.bgShader);
+                    linear(this.gl.barShader);
+                    linear(this.gl.rowShader);
+                    if (this.edgeBmp != null) {
+                        this.gl.edgeShader = new BitmapShader(this.edgeBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                        linear(this.gl.edgeShader);
+                    }
+                }
+                float left = getLeft() + getTranslationX();
+                float top = getTop() + getTranslationY();
+                if (!this.dirtyAll && !z) {
+                    z2 = false;
+                    if (z2 && !this.dirtyBg) {
+                        return true;
+                    }
+                    this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
+                    int save = this.bgCv.save();
+                    this.bgCv.scale(DS_BG, DS_BG);
+                    this.bgCv.translate(-(this.winL + left), -(this.winT + top));
+                    this.source.drawBackdrop(this.bgCv);
+                    this.bgCv.restoreToCount(save);
+                    blurBox(max3, max4, Math.max(1, Math.round(dp(!this.staticGlass ? 2.2f : 4.0f) * DS_BG)));
+                    if (z2) {
+                        this.barBmp.eraseColor(0);
+                        int save2 = this.barCv.save();
+                        this.barCv.translate(-(this.winL + left), -(this.winT + top));
+                        try {
+                            this.source.drawBar(this.barCv);
+                        } catch (Throwable th) {
+                        }
+                        this.barCv.restoreToCount(save2);
+                        this.rowBmp.eraseColor(0);
+                        int save3 = this.rowCv.save();
+                        this.rowCv.translate(-(this.winL + left), -(this.winT + top));
+                        try {
+                            this.source.drawRow(this.rowCv);
+                        } catch (Throwable th2) {
+                        }
+                        this.rowCv.restoreToCount(save3);
+                        if (this.edgeBmp != null) {
+                            this.edgeBmp.eraseColor(0);
+                            int save4 = this.edgeCv.save();
+                            this.edgeCv.translate(-(left + this.winL), -(top + this.winT));
+                            try {
+                                this.source.drawBarStroke(this.edgeCv);
+                            } catch (Throwable th3) {
+                            }
+                            this.edgeCv.restoreToCount(save4);
+                        }
+                    }
+                    this.dirtyAll = false;
+                    this.dirtyBg = false;
+                    return true;
+                }
+                z2 = true;
+                if (z2) {
+                }
+                this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
+                int save5 = this.bgCv.save();
+                this.bgCv.scale(DS_BG, DS_BG);
+                this.bgCv.translate(-(this.winL + left), -(this.winT + top));
+                this.source.drawBackdrop(this.bgCv);
+                this.bgCv.restoreToCount(save5);
+                blurBox(max3, max4, Math.max(1, Math.round(dp(!this.staticGlass ? 2.2f : 4.0f) * DS_BG)));
+                if (z2) {
+                }
+                this.dirtyAll = false;
+                this.dirtyBg = false;
+                return true;
             }
-
-            float ox = getLeft() + getTranslationX();   // 滑块原点在导航条里的位置
-            float oy = getTop() + getTranslationY();
-
-            // ① 背景层（1/2 分辨率）：页面底 + 滚动内容
-            bgBmp.eraseColor(sDarkBake ? 0xFF0A0D12 : 0xFFDCE7F5);
-            int s1 = bgCv.save();
-            bgCv.scale(DS_BG, DS_BG);
-            bgCv.translate(-(ox + winL), -(oy + winT));
-            try { source.drawBackdrop(bgCv); } catch (Throwable ignored) {}
-            bgCv.restoreToCount(s1);
-            // GL 路径：原生清晰背板直接进 Shader，模糊在 Shader 内做（不在这里降清预模糊）
-            if (gl == null) blurBox(bw, bh, Math.max(1, Math.round(dp(3.0f))));
-
-            // ② 导航条胶囊底（1:1 高清）
-            barBmp.eraseColor(0);
-            int sb = barCv.save();
-            barCv.translate(-(ox + winL), -(oy + winT));
-            try { source.drawBar(barCv); } catch (Throwable ignored) {}
-            barCv.restoreToCount(sb);
-
-            // ③ 图标/文字（1:1 高清，透明底）
-            rowBmp.eraseColor(0);
-            int s3 = rowCv.save();
-            rowCv.translate(-(ox + winL), -(oy + winT));
-            try { source.drawRow(rowCv); } catch (Throwable ignored) {}
-            rowCv.restoreToCount(s3);
+            if (this.bgBmp != null) {
+                this.bgBmp.recycle();
+            }
+            if (this.barBmp != null) {
+                this.barBmp.recycle();
+            }
+            if (this.rowBmp != null) {
+                this.rowBmp.recycle();
+            }
+            if (this.edgeBmp != null) {
+                this.edgeBmp.recycle();
+            }
+            this.bgBmp = Bitmap.createBitmap(max3, max4, Bitmap.Config.ARGB_8888);
+            this.bgCv = new Canvas(this.bgBmp);
+            this.barBmp = Bitmap.createBitmap(max, max2, Bitmap.Config.ARGB_8888);
+            this.barCv = new Canvas(this.barBmp);
+            this.rowBmp = Bitmap.createBitmap(max, max2, Bitmap.Config.ARGB_8888);
+            this.rowCv = new Canvas(this.rowBmp);
+            if (!this.staticGlass) {
+                this.edgeBmp = Bitmap.createBitmap(max, max2, Bitmap.Config.ARGB_8888);
+                this.edgeCv = new Canvas(this.edgeBmp);
+            } else {
+                this.edgeBmp = null;
+                this.edgeCv = null;
+            }
+            this.bgSrc.set(0, 0, max3, max4);
+            this.fullSrc.set(0, 0, max, max2);
+            this.winDst.set(this.winL, this.winT, this.winR, this.winB);
+            int i = max3 * max4;
+            this.blurA = new int[i];
+            this.blurB = new int[i];
+            z = true;
+            if (this.gl != null) {
+                this.gl.bgShader = new BitmapShader(this.bgBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                this.gl.barShader = new BitmapShader(this.barBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                this.gl.rowShader = new BitmapShader(this.rowBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                linear(this.gl.bgShader);
+                linear(this.gl.barShader);
+                linear(this.gl.rowShader);
+                if (this.edgeBmp != null) {
+                }
+            }
+            float left2 = getLeft() + getTranslationX();
+            float top2 = getTop() + getTranslationY();
+            if (!this.dirtyAll) {
+                z2 = false;
+                if (z2) {
+                }
+                this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
+                int save52 = this.bgCv.save();
+                this.bgCv.scale(DS_BG, DS_BG);
+                this.bgCv.translate(-(this.winL + left2), -(this.winT + top2));
+                this.source.drawBackdrop(this.bgCv);
+                this.bgCv.restoreToCount(save52);
+                blurBox(max3, max4, Math.max(1, Math.round(dp(!this.staticGlass ? 2.2f : 4.0f) * DS_BG)));
+                if (z2) {
+                }
+                this.dirtyAll = false;
+                this.dirtyBg = false;
+                return true;
+            }
+            z2 = true;
+            if (z2) {
+            }
+            this.bgBmp.eraseColor(!this.darkTheme ? -16118510 : -2299915);
+            int save522 = this.bgCv.save();
+            this.bgCv.scale(DS_BG, DS_BG);
+            this.bgCv.translate(-(this.winL + left2), -(this.winT + top2));
+            this.source.drawBackdrop(this.bgCv);
+            this.bgCv.restoreToCount(save522);
+            blurBox(max3, max4, Math.max(1, Math.round(dp(!this.staticGlass ? 2.2f : 4.0f) * DS_BG)));
+            if (z2) {
+            }
+            this.dirtyAll = false;
+            this.dirtyBg = false;
             return true;
-        } catch (Throwable t) {
+        } catch (Throwable th4) {
             return false;
         }
     }
 
-    /** 可分离盒式模糊（两遍 = 近似高斯），让折射采样拿到平滑渐变而不是像素格。 */
-    private void blurBox(int w, int h, int r) {
-        if (r <= 0 || blurA == null || blurA.length != w * h) return;
-        bgBmp.getPixels(blurA, 0, w, 0, 0, w, h);
-        for (int pass = 0; pass < 2; pass++) {
-            blurH(blurA, blurB, w, h, r);
-            blurV(blurB, blurA, w, h, r);
+    private void blurBox(int i, int i2, int i3) {
+        if (i3 <= 0 || this.blurA == null || this.blurA.length != i * i2) {
+            return;
         }
-        bgBmp.setPixels(blurA, 0, w, 0, 0, w, h);
+        this.bgBmp.getPixels(this.blurA, 0, i, 0, 0, i, i2);
+        for (int i4 = 0; i4 < 2; i4++) {
+            blurH(this.blurA, this.blurB, i, i2, i3);
+            blurV(this.blurB, this.blurA, i, i2, i3);
+        }
+        this.bgBmp.setPixels(this.blurA, 0, i, 0, 0, i, i2);
     }
 
-    private static int ci(int v, int n) { return v < 0 ? 0 : (v >= n ? n - 1 : v); }
-
-    private static void blurH(int[] in, int[] out, int w, int h, int r) {
-        int win = 2 * r + 1;
-        for (int y = 0; y < h; y++) {
-            int row = y * w;
-            int sa = 0, sr = 0, sg = 0, sb = 0;
-            for (int k = -r; k <= r; k++) {
-                int p = in[row + ci(k, w)];
-                sa += (p >>> 24) & 255; sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255;
-            }
-            for (int x = 0; x < w; x++) {
-                out[row + x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) | (sb / win);
-                int rem = in[row + ci(x - r, w)];
-                int add = in[row + ci(x + r + 1, w)];
-                sa += ((add >>> 24) & 255) - ((rem >>> 24) & 255);
-                sr += ((add >> 16) & 255) - ((rem >> 16) & 255);
-                sg += ((add >> 8) & 255) - ((rem >> 8) & 255);
-                sb += (add & 255) - (rem & 255);
-            }
+    private static int ci(int i, int i2) {
+        if (i < 0) {
+            return 0;
         }
+        return i >= i2 ? i2 - 1 : i;
     }
 
-    private static void blurV(int[] in, int[] out, int w, int h, int r) {
-        int win = 2 * r + 1;
-        for (int x = 0; x < w; x++) {
-            int sa = 0, sr = 0, sg = 0, sb = 0;
-            for (int k = -r; k <= r; k++) {
-                int p = in[ci(k, h) * w + x];
-                sa += (p >>> 24) & 255; sr += (p >> 16) & 255; sg += (p >> 8) & 255; sb += p & 255;
+    private static void blurH(int[] iArr, int[] iArr2, int i, int i2, int i3) {
+        int i4 = (i3 * 2) + 1;
+        for (int i5 = 0; i5 < i2; i5++) {
+            int i6 = i5 * i;
+            int i7 = 0;
+            int i8 = 0;
+            int i9 = 0;
+            int i10 = 0;
+            for (int i11 = -i3; i11 <= i3; i11++) {
+                int i12 = iArr[ci(i11, i) + i6];
+                i7 += (i12 >>> 24) & 255;
+                i8 += (i12 >> 16) & 255;
+                i9 += (i12 >> 8) & 255;
+                i10 += i12 & 255;
             }
-            for (int y = 0; y < h; y++) {
-                out[y * w + x] = ((sa / win) << 24) | ((sr / win) << 16) | ((sg / win) << 8) | (sb / win);
-                int rem = in[ci(y - r, h) * w + x];
-                int add = in[ci(y + r + 1, h) * w + x];
-                sa += ((add >>> 24) & 255) - ((rem >>> 24) & 255);
-                sr += ((add >> 16) & 255) - ((rem >> 16) & 255);
-                sg += ((add >> 8) & 255) - ((rem >> 8) & 255);
-                sb += (add & 255) - (rem & 255);
+            for (int i13 = 0; i13 < i; i13++) {
+                iArr2[i6 + i13] = ((i7 / i4) << 24) | ((i8 / i4) << 16) | ((i9 / i4) << 8) | (i10 / i4);
+                int i14 = iArr[ci(i13 - i3, i) + i6];
+                int i15 = iArr[ci(i13 + i3 + 1, i) + i6];
+                i7 += ((i15 >>> 24) & 255) - ((i14 >>> 24) & 255);
+                i8 += ((i15 >> 16) & 255) - ((i14 >> 16) & 255);
+                i9 += ((i15 >> 8) & 255) - ((i14 >> 8) & 255);
+                i10 += (i15 & 255) - (i14 & 255);
             }
         }
     }
 
-    /** GPU 逐像素透镜（API 33+）：半透明水滴透镜 + 磨砂 + 窄边 SDF 折射/轻微色散 + 柔和反光。 */
-    private boolean drawLens(Canvas canvas, float cx, float cy, float halfW, float halfH) {
+    private static void blurV(int[] iArr, int[] iArr2, int i, int i2, int i3) {
+        int i4 = (i3 * 2) + 1;
+        for (int i5 = 0; i5 < i; i5++) {
+            int i6 = 0;
+            int i7 = 0;
+            int i8 = 0;
+            int i9 = 0;
+            for (int i10 = -i3; i10 <= i3; i10++) {
+                int i11 = iArr[(ci(i10, i2) * i) + i5];
+                i6 += (i11 >>> 24) & 255;
+                i7 += (i11 >> 16) & 255;
+                i8 += (i11 >> 8) & 255;
+                i9 += i11 & 255;
+            }
+            for (int i12 = 0; i12 < i2; i12++) {
+                iArr2[(i12 * i) + i5] = ((i6 / i4) << 24) | ((i7 / i4) << 16) | ((i8 / i4) << 8) | (i9 / i4);
+                int i13 = iArr[(ci(i12 - i3, i2) * i) + i5];
+                int i14 = iArr[(ci(i12 + i3 + 1, i2) * i) + i5];
+                i6 += ((i14 >>> 24) & 255) - ((i13 >>> 24) & 255);
+                i7 += ((i14 >> 16) & 255) - ((i13 >> 16) & 255);
+                i8 += ((i14 >> 8) & 255) - ((i13 >> 8) & 255);
+                i9 += (i14 & 255) - (i13 & 255);
+            }
+        }
+    }
+
+    /* JADX WARN: Removed duplicated region for block: B:26:0x009b  */
+    /* JADX WARN: Removed duplicated region for block: B:29:0x0105  */
+    /* JADX WARN: Removed duplicated region for block: B:32:0x0127  */
+    /* JADX WARN: Removed duplicated region for block: B:35:0x0134  */
+    /* JADX WARN: Removed duplicated region for block: B:38:0x014c  */
+    /* JADX WARN: Removed duplicated region for block: B:42:0x0190  */
+    /* JADX WARN: Removed duplicated region for block: B:62:0x01d2 A[Catch: all -> 0x023b, TryCatch #0 {all -> 0x023b, blocks: (B:3:0x000a, B:5:0x0010, B:7:0x0016, B:12:0x001e, B:15:0x004d, B:18:0x0056, B:20:0x007a, B:24:0x0083, B:27:0x00ae, B:30:0x010a, B:33:0x012b, B:36:0x0137, B:39:0x0150, B:43:0x0196, B:46:0x01a0, B:49:0x01ad, B:52:0x01b7, B:55:0x01ce, B:56:0x021a, B:62:0x01d2, B:64:0x01d6, B:65:0x01f6, B:68:0x01fd, B:71:0x0208, B:73:0x0214, B:76:0x01e5, B:82:0x00a1, B:83:0x00aa, B:86:0x004a), top: B:2:0x000a }] */
+    /* JADX WARN: Removed duplicated region for block: B:77:0x014f  */
+    /* JADX WARN: Removed duplicated region for block: B:78:0x0136  */
+    /* JADX WARN: Removed duplicated region for block: B:79:0x0129  */
+    /* JADX WARN: Removed duplicated region for block: B:80:0x0108  */
+    /* JADX WARN: Removed duplicated region for block: B:81:0x009f  */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    private boolean drawLens(Canvas canvas, float f, float f2, float f3, float f4) {
         try {
-            if (gl.bgShader == null || gl.barShader == null || gl.rowShader == null) return false;
-            float grow = clamp((s - 1f) / GROW_SPAN, 0f, 1f);
-            boolean dark = sDarkBake;
-            // 全部由平滑量驱动：常态 dispS=abS=0 → mag=1、refr=0、disp=0、无色散无折射无重影
-            float abN = Math.min(1f, abS);
-            // 物理色散/折射参数：常态 abS=dispS=0 → 全为 0（干净无折射无色散）
-            float refrH = dp(REFR_H_DP) * abN;
-            float dispStr = DISP_STR * Math.min(1f, dispS * 0.9f);
-            float bevelW = Math.max(2f, dp(BEVEL_DP));
-            float mag = 1f + LENS_MAG * abN;
-            float rowMag = 1f + ROW_MAG * abN;
-            float barW = dark ? 0f : 0.30f;             // 浅色只借一点导航条乳白，主要靠自身冰蓝染色 + 透出内容
-            float blurR = Math.max(2f, dp(BLUR_DP));
-            float act = Math.min(1f, grow + 0.35f * dispS);
-            float spec = dark ? 0.28f + 0.22f * act : 0.30f + 0.26f * act;
-            float rimW = Math.max(1.4f, dp(1.15f));
-
-            RuntimeShader sh = gl.shader;
-            sh.setInputShader("bg", gl.bgShader);
-            sh.setInputShader("bar", gl.barShader);
-            sh.setInputShader("fg", gl.rowShader);
-            sh.setFloatUniform("center", cx, cy);
-            sh.setFloatUniform("halfSize", halfW, halfH);
-            sh.setFloatUniform("refractionHeight", refrH);
-            sh.setFloatUniform("refractionFalloff", REFR_FALL);
-            sh.setFloatUniform("dispersionStrength", dispStr);
-            sh.setFloatUniform("bevelWidth", bevelW);
-            sh.setFloatUniform("mag", mag);
-            sh.setFloatUniform("rowMag", rowMag);
-            sh.setFloatUniform("barW", barW);
-            sh.setFloatUniform("blurR", blurR);
-            sh.setFloatUniform("spec", spec);
-            sh.setFloatUniform("rimW", rimW);
-            sh.setFloatUniform("sat", DEFAULT_SAT);
-            if (dark) {     // 深色：蓝白通透玻璃（保持现状观感）
-                sh.setFloatUniform("tintCol", 0.72f, 0.83f, 0.97f);
-                sh.setFloatUniform("tintA", 0.26f);
-                sh.setFloatUniform("sheen", 0.30f);
-                sh.setFloatUniform("thick", 0.10f);
-                sh.setFloatUniform("rimCol", 0.92f, 0.96f, 1.0f);
-                sh.setFloatUniform("rimA", 0.72f);
-            } else {        // 浅色：高透冰蓝玻璃（低 alpha 冷白/浅蓝，不再整块发白）
-                sh.setFloatUniform("tintCol", 0.80f, 0.90f, 1.0f);
-                sh.setFloatUniform("tintA", 0.20f);
-                sh.setFloatUniform("sheen", 0.16f);
-                sh.setFloatUniform("thick", 0.12f);
-                sh.setFloatUniform("rimCol", 1.0f, 1.0f, 1.0f);
-                sh.setFloatUniform("rimA", 0.90f);
+            if (this.gl.bgShader != null && this.gl.barShader != null && this.gl.rowShader != null) {
+                float clamp = clamp((this.s - 1.0f) / GROW_SPAN, 0.0f, 1.0f);
+                boolean z = this.darkTheme;
+                float min = Math.min(1.0f, this.abS + this.restAb);
+                float min2 = this.staticGlass ? 0.0f : Math.min(1.0f, (this.dispS * 0.9f) + this.restDisp) * THUMB_DISP;
+                float dp = dp(this.staticGlass ? 16.0f : C_S) * min;
+                float max = Math.max(2.0f, dp(BEVEL_DP));
+                float f7 = (min * 0.2f) + 1.0f;
+                float f8 = (min * ROW_MAG) + 1.0f;
+                float min3 = Math.min(1.0f, clamp + (this.dispS * DRAG_FF) + (this.restAb * DRAG_FF));
+                float f5 = (!z && !this.staticGlass) ? 0.3f : 0.0f;
+                float f6 = this.staticGlass ? (z ? (min3 * PROJECT_S) + 0.28f : (min3 * 0.26f) + 0.3f) : 0.45f;
+                float max2 = Math.max(1.4f, dp(1.15f));
+                RuntimeShader runtimeShader = this.gl.shader;
+                runtimeShader.setInputShader("bg", this.gl.bgShader);
+                runtimeShader.setInputShader("bar", this.gl.barShader);
+                runtimeShader.setInputShader("fg", this.gl.rowShader);
+                runtimeShader.setInputShader("edge", this.gl.edgeShader);
+                runtimeShader.setFloatUniform("center", f, f2);
+                runtimeShader.setFloatUniform("halfSize", f3, f4);
+                runtimeShader.setFloatUniform("refractionHeight", dp);
+                runtimeShader.setFloatUniform("refractionFalloff", 1.6f);
+                runtimeShader.setFloatUniform("refractionDir", !this.staticGlass ? -1.0f : 1.0f);
+                runtimeShader.setFloatUniform("dispersionStrength", min2);
+                runtimeShader.setFloatUniform("bevelWidth", max);
+                runtimeShader.setFloatUniform("mag", f7);
+                runtimeShader.setFloatUniform("rowMag", f8);
+                runtimeShader.setFloatUniform("rowOn", !this.staticGlass ? 0.0f : 1.0f);
+                runtimeShader.setFloatUniform("edgeMix", !this.staticGlass ? 0.0f : min);
+                runtimeShader.setFloatUniform("edgeScale", (min * 0.15f) + 1.0f);
+                runtimeShader.setFloatUniform("diagHi", !this.staticGlass ? 1.0f : 0.0f);
+                runtimeShader.setFloatUniform("barW", f5);
+                runtimeShader.setFloatUniform("winOrigin", this.winL, this.winT);
+                runtimeShader.setFloatUniform("bgK", DS_BG);
+                runtimeShader.setFloatUniform("spec", f6);
+                runtimeShader.setFloatUniform("rimW", max2);
+                runtimeShader.setFloatUniform("sat", 1.4f);
+                float f9 = BAR_DISP;
+                if (!z) {
+                    runtimeShader.setFloatUniform("tintCol", 0.72f, 0.83f, 0.97f);
+                    runtimeShader.setFloatUniform("tintA", this.staticGlass ? 0.11f : 0.26f);
+                    runtimeShader.setFloatUniform("sheen", this.staticGlass ? 0.0f : 0.3f);
+                    if (!this.staticGlass) {
+                        f9 = 0.1f;
+                    }
+                    runtimeShader.setFloatUniform("thick", f9);
+                    runtimeShader.setFloatUniform("rimCol", 0.92f, 0.96f, 1.0f);
+                    runtimeShader.setFloatUniform("rimA", this.staticGlass ? 0.9f : 0.72f);
+                } else {
+                    if (this.staticGlass) {
+                        runtimeShader.setFloatUniform("tintCol", 0.97f, 0.98f, 1.0f);
+                        runtimeShader.setFloatUniform("tintA", 0.08f);
+                    } else {
+                        runtimeShader.setFloatUniform("tintCol", 0.8f, 0.9f, 1.0f);
+                        runtimeShader.setFloatUniform("tintA", 0.2f);
+                    }
+                    runtimeShader.setFloatUniform("sheen", this.staticGlass ? 0.0f : 0.16f);
+                    if (!this.staticGlass) {
+                        f9 = TAU_DISP;
+                    }
+                    runtimeShader.setFloatUniform("thick", f9);
+                    runtimeShader.setFloatUniform("rimCol", 1.0f, 1.0f, 1.0f);
+                    runtimeShader.setFloatUniform("rimA", 0.9f);
+                }
+                this.lensPaint.setShader(runtimeShader);
+                this.rr.set(f - f3, f2 - f4, f + f3, f2 + f4);
+                float min4 = Math.min(f3, f4);
+                canvas.drawRoundRect(this.rr, min4, min4, this.lensPaint);
+                return true;
             }
-            lensPaint.setShader(sh);
-            rr.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
-            float r = Math.min(halfW, halfH);
-            canvas.drawRoundRect(rr, r, r, lensPaint);
-            return true;
-        } catch (Throwable t) {
-            glFailed = true;
-            gl = null;
+            return false;
+        } catch (Throwable th) {
+            this.glFailed = true;
+            this.gl = null;
             return false;
         }
     }
 
-    /**
-     * 软件降级（API 26~32 或 AGSL 不可用）：预模糊背景（已提饱和）+ 高清导航条底 → 染色 →
-     * 图标层常态原样清晰，按压/拖动时 R/G/B 三通道按 ±dx 平移后 ADD 叠回做色散。
-     */
-    private void drawSoftware(Canvas canvas, float cx, float cy, float halfW, float halfH) {
-        rr.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
-        float r = Math.min(halfW, halfH);
-        pillPath.reset();
-        pillPath.addRoundRect(rr, r, r, Path.Direction.CW);
-        boolean dark = sDarkBake;
-        int sl = canvas.save();
-        canvas.clipPath(pillPath);
-        if (bgBmp != null) canvas.drawBitmap(bgBmp, bgSrc, winDst, fbBgPaint);
-        if (barBmp != null && !dark) { fbBarPaint.setAlpha(80); canvas.drawBitmap(barBmp, fullSrc, winDst, fbBarPaint); }
-        fbTintPaint.setColor(dark ? 0x42B8D1F5 : 0x4DD6EBFF);
-        canvas.drawRect(rr, fbTintPaint);
-        if (rowBmp != null) {
-            // 文字/图标整层原样绘制：不拆通道、不模糊、不位移
-            canvas.drawBitmap(rowBmp, fullSrc, winDst, fbRowPaint);
+    private void drawSoftware(Canvas canvas, float f, float f2, float f3, float f4) {
+        this.rr.set(f - f3, f2 - f4, f + f3, f2 + f4);
+        float min = Math.min(f3, f4);
+        this.pillPath.reset();
+        this.pillPath.addRoundRect(this.rr, min, min, Path.Direction.CW);
+        boolean z = this.darkTheme;
+        int save = canvas.save();
+        canvas.clipPath(this.pillPath);
+        if (this.bgBmp != null) {
+            canvas.drawBitmap(this.bgBmp, this.bgSrc, this.winDst, this.fbBgPaint);
         }
-        canvas.restoreToCount(sl);
-        fbRimPaint.setStyle(Paint.Style.STROKE);
-        fbRimPaint.setStrokeWidth(Math.max(1f, dp(1.1f)));
-        fbRimPaint.setColor(dark ? 0x66DCEBFF : 0xCCFFFFFF);
-        float r2 = Math.max(0f, r - fbRimPaint.getStrokeWidth() * 0.5f);
-        canvas.drawRoundRect(rr, r2, r2, fbRimPaint);
+        if (this.barBmp != null && !z) {
+            this.fbBarPaint.setAlpha(80);
+            canvas.drawBitmap(this.barBmp, this.fullSrc, this.winDst, this.fbBarPaint);
+        }
+        this.fbTintPaint.setColor(z ? 1119408629 : 1305930751);
+        canvas.drawRect(this.rr, this.fbTintPaint);
+        if (this.rowBmp != null) {
+            canvas.drawBitmap(this.rowBmp, this.fullSrc, this.winDst, this.fbRowPaint);
+        }
+        canvas.restoreToCount(save);
+        this.fbRimPaint.setStyle(Paint.Style.STROKE);
+        this.fbRimPaint.setStrokeWidth(Math.max(1.0f, dp(1.1f)));
+        this.fbRimPaint.setColor(z ? 1725754367 : -855638017);
+        float max = Math.max(0.0f, min - (this.fbRimPaint.getStrokeWidth() * DS_BG));
+        canvas.drawRoundRect(this.rr, max, max, this.fbRimPaint);
     }
 
-    /** 导航条白色描边：不进折射/色散采样，1:1 高清裁在胶囊内盖在玻璃之上（单根亮线，不出彩虹横条）。 */
-    private void drawBarStroke(Canvas c, float cx, float cy, float halfW, float halfH) {
-        if (source == null) return;
-        rr.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
-        float r = Math.min(halfW, halfH);
-        pillPath.reset();
-        pillPath.addRoundRect(rr, r, r, Path.Direction.CW);
-        int s = c.save();
-        c.clipPath(pillPath);
-        c.translate(-(getLeft() + getTranslationX()), -(getTop() + getTranslationY()));
-        try { source.drawBarStroke(c); } catch (Throwable ignored) {}
-        c.restoreToCount(s);
+    private void drawBarStroke(Canvas canvas, float f, float f2, float f3, float f4) {
+        if (this.source == null) {
+            return;
+        }
+        this.rr.set(f - f3, f2 - f4, f + f3, f2 + f4);
+        float min = Math.min(f3, f4);
+        this.pillPath.reset();
+        this.pillPath.addRoundRect(this.rr, min, min, Path.Direction.CW);
+        int save = canvas.save();
+        canvas.clipPath(this.pillPath);
+        canvas.translate(-(getLeft() + getTranslationX()), -(getTop() + getTranslationY()));
+        try {
+            this.source.drawBarStroke(canvas);
+        } catch (Throwable th) {
+        }
+        canvas.restoreToCount(save);
     }
 
-    /** 连采样都做不了时的最终兜底：半透胶囊 + 描边（不崩、不白屏）。 */
-    private void drawFlat(Canvas c, float cx, float cy, float halfW, float halfH) {
-        rr.set(cx - halfW, cy - halfH, cx + halfW, cy + halfH);
-        float r = Math.min(halfW, halfH);
-        boolean dark = sDarkBake;
-        fbRimPaint.setStyle(Paint.Style.FILL);
-        fbRimPaint.setColor(dark ? 0xC8C6D4EE : 0xDCE4F0FF);
-        c.drawRoundRect(rr, r, r, fbRimPaint);
-        fbRimPaint.setStyle(Paint.Style.STROKE);
-        fbRimPaint.setStrokeWidth(Math.max(1f, dp(1.1f)));
-        fbRimPaint.setColor(dark ? 0x88E8F4FF : 0xCCFFFFFF);
-        float r2 = Math.max(0f, r - fbRimPaint.getStrokeWidth() * 0.5f);
-        c.drawRoundRect(rr, r2, r2, fbRimPaint);
+    private void drawFlat(Canvas canvas, float f, float f2, float f3, float f4) {
+        this.rr.set(f - f3, f2 - f4, f + f3, f2 + f4);
+        float min = Math.min(f3, f4);
+        boolean z = this.darkTheme;
+        this.fbRimPaint.setStyle(Paint.Style.FILL);
+        this.fbRimPaint.setColor(z ? -926493458 : -588975873);
+        canvas.drawRoundRect(this.rr, min, min, this.fbRimPaint);
+        this.fbRimPaint.setStyle(Paint.Style.STROKE);
+        this.fbRimPaint.setStrokeWidth(Math.max(1.0f, dp(1.1f)));
+        this.fbRimPaint.setColor(z ? -1997998849 : -855638017);
+        float max = Math.max(0.0f, min - (this.fbRimPaint.getStrokeWidth() * DS_BG));
+        canvas.drawRoundRect(this.rr, max, max, this.fbRimPaint);
     }
 
-    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-        super.onSizeChanged(w, h, ow, oh);
+    @Override // android.view.View
+    protected void onSizeChanged(int i, int i2, int i3, int i4) {
+        super.onSizeChanged(i, i2, i3, i4);
         invalidate();
     }
 
-    @Override protected void onDetachedFromWindow() {
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onDetachedFromWindow() {
         stopLoop();
+        releaseBitmaps();
         super.onDetachedFromWindow();
     }
 
-    private static float clamp(float v, float lo, float hi) {
-        return v < lo ? lo : (v > hi ? hi : v);
+    private void releaseBitmaps() {
+        try {
+            if (this.bgBmp != null) {
+                this.bgBmp.recycle();
+                this.bgBmp = null;
+            }
+            if (this.barBmp != null) {
+                this.barBmp.recycle();
+                this.barBmp = null;
+            }
+            if (this.rowBmp != null) {
+                this.rowBmp.recycle();
+                this.rowBmp = null;
+            }
+            if (this.edgeBmp != null) {
+                this.edgeBmp.recycle();
+                this.edgeBmp = null;
+            }
+        } catch (Throwable th) {
+        }
+        this.bgCv = null;
+        this.barCv = null;
+        this.rowCv = null;
+        this.edgeCv = null;
+        this.blurA = null;
+        this.blurB = null;
+        this.gl = null;
     }
 
-    private static float approach(float cur, float target, float dt, float tau) {
-        if (tau <= 0f) return target;
-        float a = dt / tau;
-        if (a > 1f) a = 1f;
-        return cur + (target - cur) * a;
+    /* JADX INFO: Access modifiers changed from: private */
+    public static float clamp(float f, float f2, float f3) {
+        return f < f2 ? f2 : f > f3 ? f3 : f;
     }
 
-    private float density() { return getResources().getDisplayMetrics().density; }
+    /* JADX INFO: Access modifiers changed from: private */
+    public static void linear(BitmapShader bitmapShader) {
+        if (bitmapShader != null && Build.VERSION.SDK_INT >= 31) {
+            bitmapShader.setFilterMode(2);
+        }
+    }
 
-    private float dp(float v) { return v * density(); }
+    /* JADX INFO: Access modifiers changed from: private */
+    public static float approach(float f, float f2, float f3, float f4) {
+        if (f4 <= 0.0f) {
+            return f2;
+        }
+        float f5 = f3 / f4;
+        if (f5 > 1.0f) {
+            f5 = 1.0f;
+        }
+        return f + ((f2 - f) * f5);
+    }
+
+    private float density() {
+        return getResources().getDisplayMetrics().density;
+    }
+
+    private float dp(float f) {
+        return f * density();
+    }
 }

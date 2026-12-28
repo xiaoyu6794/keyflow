@@ -6,853 +6,967 @@ import android.graphics.Path;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 
+/* loaded from: classes.dex */
 public class Injector implements TouchInjector {
-    private static final long LONG_SEG = 55000L;
-    /** 摇杆手指的编号，必须与 MapService.JOY_ID 一致。 */
+    private static final long LONG_SEG = 55000;
     static final int PIVOT_ID = -1;
-    /** 重建手势时摇杆从圆心滑到目标点用的时间。 */
-    private static final long PIVOT_MS = 10L;
-
+    private static final long PIVOT_MS = 10;
     private final AccessibilityService svc;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final LinkedHashMap<Integer, Press> held = new LinkedHashMap<>();
     private int dispatched = 0;
-    /** 上一条手势是否已经结束（结束后才有资格 continueStroke）。 */
     private boolean gestureDone = true;
-    /** 现有 held 里的笔画是否还有效（被取消后失效，必须重按而不是续接）。 */
     private boolean strokesValid = true;
-    /** 长时间没有注入时，原地续接保住已按下的手指（willContinue 的超时时间没有公开保证）。 */
-    private final Runnable keepAlive = new Runnable() {
-        @Override public void run() {
-            if (held.isEmpty()) return;
-            if (!gestureDone) { h.postDelayed(this, 500); return; }   // 等上一条结束再续，别断链
-            GestureDescription.Builder b = new GestureDescription.Builder();
-            LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-            int n = 0;
+    private final Runnable keepAlive = new Runnable() { // from class: com.keyflow.Injector.1
+        @Override // java.lang.Runnable
+        public void run() {
+            if (Injector.this.held.isEmpty()) {
+                return;
+            }
+            if (!Injector.this.gestureDone) {
+                Injector.this.h.postDelayed(this, 500L);
+                return;
+            }
+            GestureDescription.Builder builder = new GestureDescription.Builder();
+            LinkedHashMap linkedHashMap = new LinkedHashMap();
             try {
-                for (Press p : held.values()) {
-                    Press q = new Press(p.id, p.x, p.y);
-                    q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg()), true);
-                    b.addStroke(q.stroke);
-                    built.put(q.id, q);
-                    n++;
+                int i = 0;
+                for (Press press : Injector.this.held.values()) {
+                    Press press2 = new Press(press.id, press.x, press.y);
+                    press2.stroke = press.stroke.continueStroke(Injector.path(press.x, press.y), 0L, Math.max(1L, Injector.this.seg()), true);
+                    builder.addStroke(press2.stroke);
+                    linkedHashMap.put(Integer.valueOf(press2.id), press2);
+                    i++;
                 }
-                long gap = SystemClock.uptimeMillis() - lastDispatchAt;
-                StringBuilder coords = new StringBuilder();
-                for (Press p : held.values()) coords.append(' ').append(p.x).append(',').append(p.y);
-                if (dispatch(b.build(), "心跳续接 " + n + " 指" + coords + " 距上次" + gap + "ms")) {
-                    held.clear();
-                    held.putAll(built);
+                long uptimeMillis = SystemClock.uptimeMillis() - Injector.this.lastDispatchAt;
+                StringBuilder sb = new StringBuilder();
+                for (Press press3 : Injector.this.held.values()) {
+                    sb.append(' ').append(press3.x).append(',').append(press3.y);
                 }
-            } catch (Throwable t) {
-                Diag.add("心跳续接失败 " + t);
+                if (Injector.this.dispatch(builder.build(), "心跳续接 " + i + " 指" + ((Object) sb) + " 距上次" + uptimeMillis + "ms")) {
+                    Injector.this.held.clear();
+                    Injector.this.held.putAll(linkedHashMap);
+                }
+            } catch (Throwable th) {
+                Diag.add("心跳续接失败 " + th);
             }
         }
     };
     private int pivotX = Integer.MIN_VALUE;
     private int pivotY = Integer.MIN_VALUE;
-    /** 手势序号：用来区分「被新手势替换」和「被系统丢掉」。 */
     private int seq = 0;
-
-    private final Runnable renew = new Runnable() {
-        @Override public void run() {
-            if (held.isEmpty() || Cfg.holdStyle(svc) != 1) return;
-            GestureDescription.Builder b = new GestureDescription.Builder();
-            LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-            try {
-                for (Press p : held.values()) {
-                    Press q = new Press(p.id, p.x, p.y);
-                    q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, LONG_SEG, true);
-                    b.addStroke(q.stroke);
-                    built.put(q.id, q);
-                }
-                if (dispatch(b.build(), "续接 " + held.size() + " 指")) {
-                    held.clear();
-                    held.putAll(built);
-                }
-            } catch (Throwable t) {
-                Diag.add("续接失败 " + t);
-                Diag.lastError = "续接失败";
+    private final Runnable renew = new Runnable() { // from class: com.keyflow.Injector.2
+        @Override // java.lang.Runnable
+        public void run() {
+            if (Injector.this.held.isEmpty() || Cfg.holdStyle(Injector.this.svc) != 1) {
                 return;
             }
-            h.postDelayed(this, LONG_SEG - 8000);
+            GestureDescription.Builder builder = new GestureDescription.Builder();
+            LinkedHashMap linkedHashMap = new LinkedHashMap();
+            try {
+                for (Press press : Injector.this.held.values()) {
+                    Press press2 = new Press(press.id, press.x, press.y);
+                    press2.stroke = press.stroke.continueStroke(Injector.path(press.x, press.y), 0L, Injector.LONG_SEG, true);
+                    builder.addStroke(press2.stroke);
+                    linkedHashMap.put(Integer.valueOf(press2.id), press2);
+                }
+                if (Injector.this.dispatch(builder.build(), "续接 " + Injector.this.held.size() + " 指")) {
+                    Injector.this.held.clear();
+                    Injector.this.held.putAll(linkedHashMap);
+                }
+                Injector.this.h.postDelayed(this, 47000L);
+            } catch (Throwable th) {
+                Diag.add("续接失败 " + th);
+                Diag.lastError = "续接失败";
+            }
         }
     };
-
-    static final class Press {
-        final int id;
-        final int x, y;
-        GestureDescription.StrokeDescription stroke;
-        Press(int id, int x, int y) { this.id = id; this.x = x; this.y = y; }
-    }
-
-    public Injector(AccessibilityService s) { svc = s; }
-
-    /** 版本升级/异常后重置：清空所有注入状态，笔画标记为失效。 */
-    public synchronized void hardReset() {
-        held.clear();
-        lastDesired.clear();
-        strokesValid = false;
-        gestureDone = true;
-        h.removeCallbacks(renew);
-        h.removeCallbacks(keepAlive);
-        Diag.add("注入状态已重置");
-    }
-
-    /** 摇杆圆心：重建手势时从这里重新滑出去，游戏才会收到位移。 */
-    public synchronized void setPivot(int x, int y) { pivotX = x; pivotY = y; }
-
-    public synchronized void clearPivot() { pivotX = pivotY = Integer.MIN_VALUE; }
-
-    private boolean hasPivot(LinkedHashMap<Integer, Press> desired) {
-        return pivotX != Integer.MIN_VALUE && desired.containsKey(PIVOT_ID);
-    }
-
-    private GestureDescription.StrokeDescription stroke(Press p, long start, long seg) {
-        if (p.id == PIVOT_ID && pivotX != Integer.MIN_VALUE) {
-            double d = Math.hypot(p.x - pivotX, p.y - pivotY);
-            if (d > 8) {
-                // 从「六成的位置」滑回目标点：重建时游戏始终能收到位移，不会以为摇杆回中了
-                Path pt = new Path();
-                pt.moveTo(pivotX + (p.x - pivotX) * 0.62f, pivotY + (p.y - pivotY) * 0.62f);
-                pt.lineTo(p.x, p.y);
-                return new GestureDescription.StrokeDescription(pt, start, PIVOT_MS, true);
-            }
-        }
-        return new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
-    }
-
-    private static Path path(int x, int y) {
-        Path p = new Path();
-        p.moveTo(x, y);
-        return p;
-    }
-
-    private long seg() { return Cfg.holdStyle(svc) == 1 ? LONG_SEG : 1L; }
-
-    private void scheduleRenew() {
-        h.removeCallbacks(renew);
-        if (Cfg.holdStyle(svc) == 1 && !held.isEmpty()) h.postDelayed(renew, LONG_SEG - 8000);
-    }
-
-    /**
-     * 加按：已经在按的直接返回；否则发一条「老键续接 + 新键新建」的手势。
-     * 这是「独立方向键」模式（没有摇杆，四个方向各是一根手指）的关键：
-     * 后按的方向键不能把先按的那根重新按下，否则游戏会看到它抬起 → 停车。
-     */
-    public synchronized boolean hold(int id, int x, int y) {
-        if (held.containsKey(id)) return true;
-        lastDesired.put(id, new Press(id, x, y));
-        if (held.isEmpty()) {
-            LinkedHashMap<Integer, Press> one = new LinkedHashMap<>();
-            one.put(id, new Press(id, x, y));
-            return apply(one, "按下");
-        }
-        final LinkedHashMap<Integer, Press> keep = new LinkedHashMap<>(held);
-        keep.put(id, new Press(id, x, y));
-        long seg = 60000L;
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-        try {
-            for (Press p : keep.values()) {
-                Press q = new Press(p.id, p.x, p.y);
-                // 多指时不用 continueStroke：部分 ROM 会把「续接 + 多指」判成非法手势直接 cancel。
-                // 统一发一条 60 秒的普通长按笔画，游戏照样认为手指一直按着。
-                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), 0, seg, false);
-                b.addStroke(q.stroke);
-                built.put(q.id, q);
-            }
-            Diag.add("[独立方向键] dispatch strokes=" + built.size() + " ids=" + heldDumpKeys(built));
-            if (!dispatch(b.build(), "加按 " + keep.size() + " 指")) return false;
-        } catch (Throwable t) {
-            Diag.add("[独立方向键] 加按失败 " + t);
-            LinkedHashMap<Integer, Press> want = new LinkedHashMap<>(keep);
-            return apply(want, "加按(重建)");
-        }
-        held.clear();
-        held.putAll(built);
-        lastDesired = new LinkedHashMap<>(built);
-        scheduleRenew();
-        return true;
-    }
-
-    private String heldDumpKeys(LinkedHashMap<Integer, Press> m) {
-        StringBuilder sb = new StringBuilder();
-        for (Integer k : m.keySet()) sb.append(sb.length() == 0 ? "" : ",").append(k);
-        return sb.toString();
-    }
-
-    /** 带着最后一次位移抬起：滑到 (x,y) 再结束，避免抬手时把摇杆留在偏移位置。 */
-    public synchronized boolean releaseAt(final int id, final int x, final int y, int ms) {
-        lastDesired.remove(id);
-        final Press p = held.get(id);
-        if (p == null) return true;
-        final long dur = Math.max(1, ms);
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>(held);
-        try {
-            for (Press q : held.values()) {
-                boolean end = q.id == id;
-                Path pa;
-                if (end && (q.x != x || q.y != y)) {
-                    pa = new Path();
-                    pa.moveTo(q.x, q.y);
-                    pa.lineTo(x, y);
-                } else {
-                    pa = path(q.x, q.y);
-                }
-                GestureDescription.StrokeDescription c =
-                        q.stroke.continueStroke(pa, 0, end ? dur : 1, !end);
-                b.addStroke(c);
-                if (!end) {
-                    Press n = new Press(q.id, q.x, q.y);
-                    n.stroke = c;
-                    built.put(q.id, n);
-                }
-            }
-            if (dispatch(b.build(), "回中松开")) {
-                built.remove(id);
-                lastDesired.remove(id);
-                held.clear();
-                held.putAll(built);
-                scheduleRenew();
-                return true;
-            }
-        } catch (Throwable t) {
-            Diag.add("回中松开失败 " + t);
-            Diag.lastError = "回中松开失败";
-        }
-        forceRelease(id);
-        return false;
-    }
-
-    public synchronized void release(final int id) {
-        lastDesired.remove(id);   // 用户已经松手：目标里也不该再有这根手指
-        Press p = held.get(id);
-        if (p == null) return;
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>(held);
-        try {
-            for (Press q : held.values()) {
-                boolean end = q.id == id;
-                GestureDescription.StrokeDescription c =
-                        q.stroke.continueStroke(path(q.x, q.y), 0, 1, !end);
-                b.addStroke(c);
-                if (!end) {
-                    Press n = new Press(q.id, q.x, q.y);
-                    n.stroke = c;
-                    built.put(q.id, n);
-                }
-            }
-            if (dispatch(b.build(), "松开")) {
-                built.remove(id);
-                lastDesired.remove(id);
-                held.clear();
-                held.putAll(built);
-                scheduleRenew();
-                return;
-            }
-        } catch (Throwable t) {
-            Diag.add("松开续接失败 " + t);
-            Diag.lastError = "松开续接失败";
-        }
-        LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
-        next.remove(id);
-        if (next.isEmpty()) {
-            // 只剩这一根手指：不能直接清表，否则手指会一直留在屏幕上。
-            Diag.add("松开续接失败，改为全部松开");
-            releaseAll();
-            return;
-        }
-        apply(next, "松一键(重建)");
-    }
-
-    /** 把一根按住的手指滑到新坐标；其余手指续接保持不动，不取消手势。 */
-    public synchronized void move(final int id, final int x, final int y, int ms) {
-        Press prevWant = lastDesired.get(id);
-        if (prevWant == null || prevWant.x != x || prevWant.y != y) {
-            lastDesired.put(id, new Press(id, x, y));   // 逻辑更新：代表“想要的目标”，不等注入结果
-            Diag.add("move 目标 " + x + "," + y + " lastDesired "
-                    + (prevWant == null ? "-" : prevWant.x + "," + prevWant.y)
-                    + "->" + x + "," + y + " (逻辑更新)");
-        }
-        Press p = held.get(id);
-        if (p == null) {
-            hold(id, x, y);
-            return;
-        }
-        if (p.x == x && p.y == y && strokesValid) return;
-        if (!strokesValid) {
-            // 笔画已失效（被系统抬起），同坐标也要重按，不能直接返回
-            LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
-            next.put(id, new Press(id, x, y));
-            apply(next, "滑动(重按)");
-            return;
-        }
-        if (ms < 10) ms = 10;
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-        try {
-            for (Press q : held.values()) {
-                Path path;
-                int nx = q.x, ny = q.y;
-                if (q.id == id) {
-                    path = new Path();
-                    path.moveTo(q.x, q.y);
-                    path.lineTo(x, y);
-                    nx = x;
-                    ny = y;
-                } else {
-                    path = path(q.x, q.y);
-                }
-                GestureDescription.StrokeDescription c =
-                        q.stroke.continueStroke(path, 0, ms, true);
-                Press n = new Press(q.id, nx, ny);
-                n.stroke = c;
-                b.addStroke(c);
-                built.put(q.id, n);
-            }
-            if (dispatch(b.build(), "滑动 " + id)) {
-                held.clear();
-                held.putAll(built);
-                scheduleRenew();
-                return;
-            }
-        } catch (Throwable t) {
-            Diag.add("滑动续接失败 " + t);
-            Diag.lastError = "滑动续接失败";
-        }
-        LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
-        next.put(id, new Press(id, x, y));
-        apply(next, "滑动(重建)");
-    }
-
-
-    /**
-     * 视角越界绕行：在 (x, y) 重新按下这根手指，中间不产生位移。
-     * 直接用 move 从旧位置滑到对面，那一帧的位移等于横跨整个圆，画面会抽搐。
-     */
-    public synchronized void rebase(final int id, final int x, final int y) {
-        Press cur = held.get(id);
-        if (cur == null) {
-            hold(id, x, y);
-            return;
-        }
-        if (cur.x == x && cur.y == y && strokesValid) return;
-        lastDesired.put(id, new Press(id, x, y));
-        long seg = seg();
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-        try {
-            for (Press q : held.values()) {
-                if (q.id == id) {
-                    // 这根：新一条笔画 = 重新按下，起始点就是新位置，中间没有位移
-                    Press n = new Press(id, x, y);
-                    n.stroke = new GestureDescription.StrokeDescription(path(x, y), 0, seg, true);
-                    b.addStroke(n.stroke);
-                    built.put(id, n);
-                } else {
-                    // 其它手指原地续接，绝不抬起重按：重按会让游戏看到两根手指同时按下 → 缩放
-                    if (!lastDesired.containsKey(q.id)) continue;
-                    Press n = new Press(q.id, q.x, q.y);
-                    n.stroke = q.stroke.continueStroke(path(q.x, q.y), 0, Math.max(1, seg), true);
-                    b.addStroke(n.stroke);
-                    built.put(q.id, n);
-                }
-            }
-            if (dispatch(b.build(), "越界重按")) {
-                held.clear();
-                held.putAll(built);
-                scheduleRenew();
-                return;
-            }
-        } catch (Throwable t) {
-            Diag.add("越界重按续接失败 " + t);
-        }
-        LinkedHashMap<Integer, Press> want = new LinkedHashMap<>(held);
-        want.put(id, new Press(id, x, y));
-        apply(want, "越界重按(重建)", false);
-    }
-
-    /** 沿一串点滑动一根按住的手指；用于方向键摇杆的圆弧转向。 */
-    public synchronized void movePath(final int id, final int[] xs, final int[] ys, int ms) {
-        Press p = held.get(id);
-        if (p == null) {
-            if (xs.length > 0) hold(id, xs[0], ys[0]);
-            return;
-        }
-        if (xs.length == 0) return;
-        if (ms < 10) ms = 10;
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-        try {
-            for (Press q : held.values()) {
-                Path path;
-                int nx = q.x, ny = q.y;
-                if (q.id == id) {
-                    path = new Path();
-                    path.moveTo(q.x, q.y);
-                    for (int i = 0; i < xs.length; i++) path.lineTo(xs[i], ys[i]);
-                    nx = xs[xs.length - 1];
-                    ny = ys[ys.length - 1];
-                } else {
-                    path = path(q.x, q.y);
-                }
-                GestureDescription.StrokeDescription c =
-                        q.stroke.continueStroke(path, 0, ms, true);
-                Press n = new Press(q.id, nx, ny);
-                n.stroke = c;
-                b.addStroke(c);
-                built.put(q.id, n);
-            }
-            StringBuilder det = new StringBuilder();
-            int si = 0;
-            for (Press q : held.values()) {
-                det.append(" s").append(si++).append(' ');
-                if (q.id == id) {
-                    det.append("移动(").append(q.x).append(',').append(q.y)
-                            .append("->").append(xs[xs.length - 1]).append(',').append(ys[ys.length - 1]).append(')');
-                } else {
-                    det.append(q.id == PIVOT_ID ? "摇杆" : "手指").append('(')
-                            .append(q.x).append(',').append(q.y).append(")不动");
-                }
-            }
-            if (dispatch(b.build(), "转向 " + id + det)) {
-                lastDesired = new LinkedHashMap<>(built);
-                held.clear();
-                held.putAll(built);
-                scheduleRenew();
-                return;
-            }
-        } catch (Throwable t) {
-            Diag.add("转向续接失败 " + t);
-            Diag.lastError = "转向续接失败";
-        }
-        LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
-        next.put(id, new Press(id, xs[xs.length - 1], ys[ys.length - 1]));
-        apply(next, "转向(重建)");
-    }
-    /** 收尾没生效时重建一条不含这根手指的手势，保证它一定抬起。 */
-    public synchronized void forceRelease(int id) {
-        if (!held.containsKey(id)) return;
-        LinkedHashMap<Integer, Press> next = new LinkedHashMap<>(held);
-        next.remove(id);
-        if (next.isEmpty()) {
-            releaseAll();
-            return;
-        }
-        held.clear();
-        apply(next, "强制松开 " + id);
-    }
-
-    /** 滑动按键：从起点按下，滑到终点抬起；按住的手指会先收起，滑完再按回来。 */
-    public synchronized void swipe(int x0, int y0, int x1, int y1, int ms) {
-        final LinkedHashMap<Integer, Press> keep = new LinkedHashMap<>(held);
-        if (!keep.isEmpty()) releaseAll();
-        final long dur = Math.max(70, ms);
-        try {
-            Path p = new Path();
-            p.moveTo(x0, y0);
-            p.lineTo(x1, y1);
-            GestureDescription g = new GestureDescription.Builder()
-                    .addStroke(new GestureDescription.StrokeDescription(p, 0, dur, false))
-                    .build();
-            dispatch(g, "滑动按键");
-        } catch (Throwable t) {
-            Diag.add("滑动按键失败 " + t);
-            Diag.lastError = "滑动按键失败";
-        }
-        if (!keep.isEmpty()) {
-            h.postDelayed(new Runnable() {
-                @Override public void run() { apply(keep, "滑动后恢复", false); }
-            }, dur + 60);
-        }
-    }
-
-    public synchronized void releaseAll() {
-        if (held.isEmpty()) { lastDesired.clear(); return; }
-        int orphans = 0;
-        for (Integer id : held.keySet()) if (!lastDesired.containsKey(id)) orphans++;
-        Diag.add("全部松开 " + held.size() + " 根（其中孤儿 " + orphans + " 根）ids=" + heldDump());
-        lastDesired.clear();
-        if (!strokesValid) {
-            Diag.add("笔画已失效（指针已被系统抬起），只清状态不发松开手势");
-            held.clear();
-            lastDesired.clear();
-            h.removeCallbacks(renew);
-            return;
-        }
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        boolean ok = false;
-        try {
-            for (Press p : held.values()) {
-                b.addStroke(p.stroke.continueStroke(path(p.x, p.y), 0, 1, false));
-            }
-            ok = dispatch(b.build(), "松开全部");
-        } catch (Throwable t) {
-            Diag.add("全部松开失败 " + t);
-            Diag.lastError = "全部松开失败";
-        }
-        if (ok) {
-            held.clear();
-            h.removeCallbacks(renew);
-        } else {
-            // 没发出去就保留状态，交给守卫重试，避免手指卡在屏幕上。
-            Diag.add("全部松开未提交，保留状态等待重试");
-        }
-    }
-
-    public synchronized void tap(int x, int y, int ms) {
-        if (ms < 1) ms = 1;
-        try {
-            if (held.isEmpty()) {
-                GestureDescription g = new GestureDescription.Builder()
-                        .addStroke(new GestureDescription.StrokeDescription(path(x, y), 0, ms, false))
-                        .build();
-                if (dispatch(g, "点击")) Diag.taps++;
-                return;
-            }
-            long seg = seg();
-            boolean pv = hasPivot(held);
-            long start = pv ? 0 : Cfg.rebuildMs(svc);
-            GestureDescription.Builder b = new GestureDescription.Builder();
-            LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-            for (Press p : held.values()) {
-                Press q = new Press(p.id, p.x, p.y);
-                if (gestureDone && strokesValid) {
-                    try {
-                        // 续接必须用真实位置（held），这里不改坐标
-                        q.stroke = p.stroke.continueStroke(path(p.x, p.y), 0, Math.max(1, seg), true);
-                    } catch (Throwable t) {
-                        q.stroke = stroke(p, start, seg);
-                    }
-                } else {
-                    // 重按是重新建立触摸点，直接落到“想要的目标”，别先落回旧位置
-                    Press lp = lastDesired.get(p.id);
-                    if (lp != null && (lp.x != p.x || lp.y != p.y)) {
-                        Diag.add("tap 重按 " + (p.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held("
-                                + p.x + "," + p.y + ") 改为 lastDesired(" + lp.x + "," + lp.y
-                                + ") strokesValid=" + strokesValid);
-                        q = new Press(p.id, lp.x, lp.y);
-                    }
-                    q.stroke = stroke(q, start, seg);
-                }
-                b.addStroke(q.stroke);
-                built.put(q.id, q);
-            }
-            b.addStroke(new GestureDescription.StrokeDescription(path(x, y), Math.max(0, start), Math.max(1, ms), false));
-            if (dispatch(b.build(), "点击+保持")) {
-                Diag.taps++;
-                held.clear();
-                held.putAll(built);
-                scheduleRenew();
-            }
-        } catch (Throwable t) {
-            Diag.add("点击失败 " + t);
-            Diag.lastError = "点击失败";
-        }
-    }
-
-    /** 第一次从圆心滑出：一条手势里完成“按下 + 滑动”，避免按下后立刻续接导致偶发丢键。 */
-    public synchronized boolean holdPath(final int id, final int x0, final int y0,
-                                         final int x1, final int y1, final int ms) {
-        if (cleanRebuild(new Runnable() {
-            @Override public void run() { holdPath(id, x0, y0, x1, y1, ms); }
-        })) return true;
-        Press curHeld = held.get(id);
-        if (curHeld != null) {
-            Diag.add("holdPath 重按已有手指 id=" + id + " 旧(" + curHeld.x + "," + curHeld.y
-                    + ") 新(" + x1 + "," + y1 + ") rebuildMs=" + Cfg.rebuildMs(svc));
-        }
-        Press prevWant = lastDesired.get(id);
-        if (prevWant == null || prevWant.x != x1 || prevWant.y != y1) {
-            lastDesired.put(id, new Press(id, x1, y1));
-            Diag.add("滑出目标 " + x1 + "," + y1 + " lastDesired "
-                    + (prevWant == null ? "-" : prevWant.x + "," + prevWant.y)
-                    + "->" + x1 + "," + y1 + " (逻辑更新)");
-        }
-        final int dur = ms < 1 ? 1 : ms;
-        long seg = seg();
-        long start = held.isEmpty() ? 0 : Cfg.rebuildMs(svc);
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-        try {
-            for (Press p : held.values()) {
-                if (p.id == id) continue;
-                if (!lastDesired.containsKey(p.id)) {   // p 必在 held 里
-                    Diag.add("holdPath 跳过孤儿手指 " + p.id);   // 松手残留，别重建回来
-                    continue;
-                }
-                Press q = new Press(p.id, p.x, p.y);
-                q.stroke = new GestureDescription.StrokeDescription(path(p.x, p.y), start, seg, true);
-                b.addStroke(q.stroke);
-                built.put(q.id, q);
-            }
-            Path path = new Path();
-            path.moveTo(x0, y0);
-            path.lineTo(x1, y1);
-            GestureDescription.StrokeDescription sd =
-                    new GestureDescription.StrokeDescription(path, start, dur, true);
-            b.addStroke(sd);
-            Press jp = new Press(id, x1, y1);
-            jp.stroke = sd;
-            built.put(id, jp);
-            if (!dispatch(b.build(), "滑出 " + id + " " + x1 + "," + y1)) return false;
-            lastDesired = new LinkedHashMap<>(built);
-        } catch (Throwable t) {
-            Diag.add("滑出手势失败 " + t);
-            Diag.lastError = "滑出手势失败";
-            return false;
-        }
-        held.clear();
-        held.putAll(built);
-        scheduleRenew();
-        return true;
-    }
-
-    /**
-     * 干净重建：先把所有手指正常抬起（发 TOUCH_END，而不是 CANCEL），隔一帧再按下新的组合。
-     * Adobe AIR / Flash 游戏常常只处理抬起、不处理取消，取消会让它一直以为键还按着。
-     */
-    private boolean cleanRebuild(Runnable next) {
-        if (!Cfg.cleanOn(svc) || held.isEmpty()) return false;
-        Diag.add("干净重建：先抬起全部手指");
-        releaseAll();
-        h.postDelayed(next, Cfg.cleanGapMs(svc));
-        return true;
-    }
-
-    private boolean apply(LinkedHashMap<Integer, Press> desired, String why) {
-        return apply(desired, why, true);
-    }
-
-    private boolean apply(LinkedHashMap<Integer, Press> desired, String why, boolean allowStale) {
-        final LinkedHashMap<Integer, Press> keep = new LinkedHashMap<>(desired);
-        final String note = why;
-        if (cleanRebuild(new Runnable() {
-            @Override public void run() { apply(keep, note); }
-        })) return true;
-        long seg = seg();
-        boolean pv = hasPivot(desired);
-        long start = held.isEmpty() ? 0 : (pv ? 0 : Cfg.rebuildMs(svc));
-        GestureDescription.Builder b = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> built = new LinkedHashMap<>();
-        try {
-            // 第一版（v2.0）的做法：加按时把当前所有手指全部重新起一条笔画，
-            // 不做续接、不判孤儿、不做坐标替换。摇杆 + 攻击同时按就走这条老路。
-            for (Press p0 : desired.values()) {
-                if (!held.containsKey(p0.id)) {
-                    Diag.add("保留新手指 " + p0.id + "（held 无、desired 有）");
-                }
-                Press q = new Press(p0.id, p0.x, p0.y);
-                q.stroke = stroke(q, start, seg);
-                b.addStroke(q.stroke);
-                built.put(q.id, q);
-            }
-            if (built.isEmpty()) {
-                Diag.add("重建后已无手指，改为全部松开");
-                releaseAll();
-                return true;
-            }
-            if (!dispatch(b.build(), why)) return false;
-        } catch (Throwable t) {
-            Diag.add("重建手势失败 " + t);
-            return false;
-        }
-        lastDesired = new LinkedHashMap<>(built);
-        held.clear();
-        held.putAll(built);
-        scheduleRenew();
-        return true;
-    }
-
-    /** 当前手势被系统丢掉时，按记录重建一次，避免出现「还按着」的假象。 */
-    /** 最近一次“想要”的手指状态（含被取消那次的目标坐标），重同步用它而不是旧 held。 */
     private LinkedHashMap<Integer, Press> lastDesired = new LinkedHashMap<>();
     private long lastResyncAt = 0;
-    /** 最近一次“不是被我们自己覆盖”的取消——通常是用户真的摸了屏幕。 */
     private long userCancelAt = 0;
     private int holdHits = 0;
     private long lastHoldLogAt = 0;
     private int resyncCount = 0;
     private boolean resyncPaused = false;
-
     private long deadUntil = 0;
-
-    private final Runnable resync = new Runnable() {
-        @Override public void run() {
-            if (resyncPaused) return;
-            if (SystemClock.uptimeMillis() < deadUntil) {
-                h.postDelayed(this, Math.max(20, deadUntil - SystemClock.uptimeMillis()));
+    private final Runnable resync = new Runnable() { // from class: com.keyflow.Injector.6
+        @Override // java.lang.Runnable
+        public void run() {
+            LinkedHashMap linkedHashMap;
+            if (Injector.this.resyncPaused) {
                 return;
             }
-            // 刚才的取消来自外部（用户真手在屏幕上滑动）：先别抢输入，
-            // 我们一 dispatch 系统就会把用户的手势取消掉，表现就是“右手滑不动”。
-            long sinceUser = SystemClock.uptimeMillis() - userCancelAt;
-            if (sinceUser < 700) {
-                h.removeCallbacks(this);
-                h.postDelayed(this, 700 - sinceUser);
+            if (SystemClock.uptimeMillis() < Injector.this.deadUntil) {
+                Injector.this.h.postDelayed(this, Math.max(20L, Injector.this.deadUntil - SystemClock.uptimeMillis()));
                 return;
             }
-            LinkedHashMap<Integer, Press> want = lastDesired.isEmpty()
-                    ? new LinkedHashMap<>(held) : new LinkedHashMap<>(lastDesired);
-            if (want.isEmpty()) return;
-            long now = SystemClock.uptimeMillis();
-            if (now - lastResyncAt < 80) {
-                Diag.add("重同步冷却中，跳过（距上次 " + (now - lastResyncAt) + "ms）");
+            long uptimeMillis = SystemClock.uptimeMillis() - Injector.this.userCancelAt;
+            if (uptimeMillis < 700) {
+                Injector.this.h.removeCallbacks(this);
+                Injector.this.h.postDelayed(this, 700 - uptimeMillis);
                 return;
             }
-            lastResyncAt = now;
-            if (resyncCount >= 5) {
-                Diag.add("重同步风暴，暂停 500ms（已连 " + resyncCount + " 次）");
-                resyncCount = 0;
-                resyncPaused = true;
-                h.postDelayed(new Runnable() {
-                    @Override public void run() { resyncPaused = false; }
-                }, 500);
+            if (!Injector.this.lastDesired.isEmpty()) {
+                linkedHashMap = new LinkedHashMap(Injector.this.lastDesired);
+            } else {
+                linkedHashMap = new LinkedHashMap(Injector.this.held);
+            }
+            if (linkedHashMap.isEmpty()) {
                 return;
             }
-            if (apply(want, "重同步")) {
-                resyncCount++;
+            long uptimeMillis2 = SystemClock.uptimeMillis();
+            if (uptimeMillis2 - Injector.this.lastResyncAt < 80) {
+                Diag.add("重同步冷却中，跳过（距上次 " + (uptimeMillis2 - Injector.this.lastResyncAt) + "ms）");
+                return;
+            }
+            Injector.this.lastResyncAt = uptimeMillis2;
+            if (Injector.this.resyncCount >= 5) {
+                Diag.add("重同步风暴，暂停 500ms（已连 " + Injector.this.resyncCount + " 次）");
+                Injector.this.resyncCount = 0;
+                Injector.this.resyncPaused = true;
+                Injector.this.h.postDelayed(new Runnable() { // from class: com.keyflow.Injector.6.1
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        Injector.this.resyncPaused = false;
+                    }
+                }, 500L);
+                return;
+            }
+            if (Injector.this.apply(linkedHashMap, "重同步")) {
+                Injector.access$1508(Injector.this);
             } else {
                 Diag.add("重同步 dispatch 失败，不计数");
             }
         }
     };
-
-    /** 上一次注入提交的时刻，用来在日志里看待发间隔。 */
     private long lastDispatchAt = 0;
-    /** 摇杆类下发的间隔统计（探针，只记日志）。 */
     private final int[] probeBuf = new int[64];
     private int probeN = 0;
 
-    private void probeGap(String why, long gap) {
-        if (!(why.startsWith("滑动") || why.startsWith("转向") || why.startsWith("滑出"))) return;
-        if (gap < 0 || gap > 60000) return;
-        probeBuf[probeN % probeBuf.length] = (int) gap;
-        probeN++;
-        int n = Math.min(probeN, probeBuf.length);
-        if (n > 0 && probeN % 50 == 0) {
-            int[] a = new int[n];
-            System.arraycopy(probeBuf, 0, a, 0, n);
-            java.util.Arrays.sort(a);
-            int p50 = a[n / 2], p90 = a[(int) (n * 0.9)], max = a[n - 1];
-            Diag.add("摇杆间隔 共" + probeN + " n=" + n + " p50=" + p50 + "ms p90=" + p90 + "ms max=" + max + "ms");
+    static /* synthetic */ int access$1508(Injector injector) {
+        int i = injector.resyncCount;
+        injector.resyncCount = i + 1;
+        return i;
+    }
+
+    static final class Press {
+        final int id;
+        GestureDescription.StrokeDescription stroke;
+        final int x;
+        final int y;
+
+        Press(int i, int i2, int i3) {
+            this.id = i;
+            this.x = i2;
+            this.y = i3;
         }
     }
 
-    private boolean dispatch(GestureDescription g, String why) {
-        long t0 = SystemClock.uptimeMillis();
-        long gap = t0 - lastDispatchAt;
-        boolean ok;
-        final int my = ++seq;
-        final String tag = why;
-        final boolean wasInFlight = !gestureDone;
-        gestureDone = false;
-        if (wasInFlight && !why.startsWith("重同步")) {
-            Diag.add("新注入覆盖在飞手势[" + why + "] #" + my);
-        }
-        try {
-            ok = svc.dispatchGesture(g, new AccessibilityService.GestureResultCallback() {
-                @Override public void onCompleted(GestureDescription d) {
-                    long done = SystemClock.uptimeMillis() - t0;
-                    if (my != seq) {   // 旧代完成：还有更新的手势在飞，别改状态
-                        Diag.add("完成[" + tag + "] #" + my + " 旧代(不改状态)");
-                        return;
-                    }
-                    gestureDone = true;
-                    Diag.add("完成[" + tag + "] 用时=" + done + "ms #" + my);
-                    probeGap(tag, gap);
+    public Injector(AccessibilityService accessibilityService) {
+        this.svc = accessibilityService;
+    }
 
+    @Override // com.keyflow.TouchInjector
+    public synchronized void hardReset() {
+        this.held.clear();
+        this.lastDesired.clear();
+        this.strokesValid = false;
+        this.gestureDone = true;
+        this.h.removeCallbacks(this.renew);
+        this.h.removeCallbacks(this.keepAlive);
+        Diag.add("注入状态已重置");
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void setPivot(int i, int i2) {
+        this.pivotX = i;
+        this.pivotY = i2;
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void clearPivot() {
+        this.pivotY = Integer.MIN_VALUE;
+        this.pivotX = Integer.MIN_VALUE;
+    }
+
+    private boolean hasPivot(LinkedHashMap<Integer, Press> linkedHashMap) {
+        return this.pivotX != Integer.MIN_VALUE && linkedHashMap.containsKey(Integer.valueOf(PIVOT_ID));
+    }
+
+    private GestureDescription.StrokeDescription stroke(Press press, long j, long j2) {
+        if (press.id == PIVOT_ID && this.pivotX != Integer.MIN_VALUE && Math.hypot(press.x - this.pivotX, press.y - this.pivotY) > 8.0d) {
+            Path path = new Path();
+            path.moveTo(this.pivotX + ((press.x - this.pivotX) * 0.62f), this.pivotY + ((press.y - this.pivotY) * 0.62f));
+            path.lineTo(press.x, press.y);
+            return new GestureDescription.StrokeDescription(path, j, PIVOT_MS, true);
+        }
+        return new GestureDescription.StrokeDescription(path(press.x, press.y), j, j2, true);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static Path path(int i, int i2) {
+        Path path = new Path();
+        path.moveTo(i, i2);
+        return path;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public long seg() {
+        if (Cfg.holdStyle(this.svc) == 1) {
+            return LONG_SEG;
+        }
+        return 1L;
+    }
+
+    private void scheduleRenew() {
+        this.h.removeCallbacks(this.renew);
+        if (Cfg.holdStyle(this.svc) != 1 || this.held.isEmpty()) {
+            return;
+        }
+        this.h.postDelayed(this.renew, 47000L);
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized boolean hold(int i, int i2, int i3) {
+        if (this.held.containsKey(Integer.valueOf(i))) {
+            return true;
+        }
+        this.lastDesired.put(Integer.valueOf(i), new Press(i, i2, i3));
+        if (this.held.isEmpty()) {
+            LinkedHashMap<Integer, Press> linkedHashMap = new LinkedHashMap<>();
+            linkedHashMap.put(Integer.valueOf(i), new Press(i, i2, i3));
+            return apply(linkedHashMap, "按下");
+        }
+        LinkedHashMap linkedHashMap2 = new LinkedHashMap(this.held);
+        linkedHashMap2.put(Integer.valueOf(i), new Press(i, i2, i3));
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> linkedHashMap3 = new LinkedHashMap<>();
+        try {
+            for (Press press : (java.util.Collection<Press>) (java.util.Collection) linkedHashMap2.values()) {
+                Press press2 = new Press(press.id, press.x, press.y);
+                press2.stroke = new GestureDescription.StrokeDescription(path(press.x, press.y), 0L, 60000L, false);
+                builder.addStroke(press2.stroke);
+                linkedHashMap3.put(Integer.valueOf(press2.id), press2);
+            }
+            Diag.add("[独立方向键] dispatch strokes=" + linkedHashMap3.size() + " ids=" + heldDumpKeys(linkedHashMap3));
+            if (!dispatch(builder.build(), "加按 " + linkedHashMap2.size() + " 指")) {
+                return false;
+            }
+            this.held.clear();
+            this.held.putAll(linkedHashMap3);
+            this.lastDesired = new LinkedHashMap<>(linkedHashMap3);
+            scheduleRenew();
+            return true;
+        } catch (Throwable th) {
+            Diag.add("[独立方向键] 加按失败 " + th);
+            return apply(new LinkedHashMap<>(linkedHashMap2), "加按(重建)");
+        }
+    }
+
+    private String heldDumpKeys(LinkedHashMap<Integer, Press> linkedHashMap) {
+        StringBuilder sb = new StringBuilder();
+        Iterator<Integer> it = linkedHashMap.keySet().iterator();
+        while (it.hasNext()) {
+            sb.append(sb.length() == 0 ? "" : ",").append(it.next());
+        }
+        return sb.toString();
+    }
+
+    /* JADX WARN: Removed duplicated region for block: B:24:0x007f  */
+    /* JADX WARN: Removed duplicated region for block: B:26:0x0088  */
+    /* JADX WARN: Removed duplicated region for block: B:29:0x0098 A[Catch: all -> 0x00dd, TryCatch #1 {all -> 0x00dd, blocks: (B:36:0x0055, B:38:0x0059, B:40:0x005d, B:22:0x007b, B:27:0x008d, B:29:0x0098, B:21:0x0072, B:49:0x00af, B:51:0x00bd), top: B:35:0x0055 }] */
+    /* JADX WARN: Removed duplicated region for block: B:32:0x00ae A[SYNTHETIC] */
+    /* JADX WARN: Removed duplicated region for block: B:33:0x008b  */
+    /* JADX WARN: Removed duplicated region for block: B:34:0x0082  */
+    @Override // com.keyflow.TouchInjector
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    public synchronized boolean releaseAt(int i, int i2, int i3, int i4) {
+        this.lastDesired.remove(Integer.valueOf(i));
+        if (this.held.get(Integer.valueOf(i)) == null) {
+            return true;
+        }
+        long max = Math.max(1, i4);
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        LinkedHashMap linkedHashMap = new LinkedHashMap(this.held);
+        try {
+            for (Press press : this.held.values()) {
+                boolean z = press.id == i;
+                Path p;
+                if (z && (press.x != i2 || press.y != i3)) {
+                    p = new Path();
+                    p.moveTo(press.x, press.y);
+                    p.lineTo(i2, i3);
+                } else {
+                    p = path(press.x, press.y);
                 }
-                @Override public void onCancelled(GestureDescription d) {
-                    gestureDone = true;
-                    if (my != seq) {   // 旧代取消：当前笔画来自更新的那次，仍然有效
-                        Diag.add("手势被取消[" + tag + "] #" + my + " 旧代忽略 · 当前在按=" + heldDump());
-                        if (MapService.I != null) {
-                            try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
+                GestureDescription.StrokeDescription cs = press.stroke.continueStroke(p, 0L, z ? max : 1L, !z);
+                builder.addStroke(cs);
+                if (!z) {
+                    Press press2 = new Press(press.id, press.x, press.y);
+                    press2.stroke = cs;
+                    linkedHashMap.put(Integer.valueOf(press.id), press2);
+                }
+            }
+            if (dispatch(builder.build(), "回中松开")) {
+                linkedHashMap.remove(Integer.valueOf(i));
+                this.lastDesired.remove(Integer.valueOf(i));
+                this.held.clear();
+                this.held.putAll(linkedHashMap);
+                scheduleRenew();
+                return true;
+            }
+        } catch (Throwable th) {
+            Diag.add("回中松开失败 " + th);
+            Diag.lastError = "回中松开失败";
+        }
+        forceRelease(i);
+        return false;
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void release(int i) {
+        this.lastDesired.remove(Integer.valueOf(i));
+        if (this.held.get(Integer.valueOf(i)) == null) {
+            return;
+        }
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        LinkedHashMap linkedHashMap = new LinkedHashMap(this.held);
+        try {
+            for (Press press : this.held.values()) {
+                boolean z = press.id == i;
+                GestureDescription.StrokeDescription continueStroke = press.stroke.continueStroke(path(press.x, press.y), 0L, 1L, !z);
+                builder.addStroke(continueStroke);
+                if (!z) {
+                    Press press2 = new Press(press.id, press.x, press.y);
+                    press2.stroke = continueStroke;
+                    linkedHashMap.put(Integer.valueOf(press.id), press2);
+                }
+            }
+            if (dispatch(builder.build(), "松开")) {
+                linkedHashMap.remove(Integer.valueOf(i));
+                this.lastDesired.remove(Integer.valueOf(i));
+                this.held.clear();
+                this.held.putAll(linkedHashMap);
+                scheduleRenew();
+                return;
+            }
+        } catch (Throwable th) {
+            Diag.add("松开续接失败 " + th);
+            Diag.lastError = "松开续接失败";
+        }
+        LinkedHashMap<Integer, Press> linkedHashMap2 = new LinkedHashMap<>(this.held);
+        linkedHashMap2.remove(Integer.valueOf(i));
+        if (linkedHashMap2.isEmpty()) {
+            Diag.add("松开续接失败，改为全部松开");
+            releaseAll();
+        } else {
+            apply(linkedHashMap2, "松一键(重建)");
+        }
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void move(int i, int i2, int i3, int i4) {
+        Path path;
+        Press press = this.lastDesired.get(Integer.valueOf(i));
+        if (press == null || press.x != i2 || press.y != i3) {
+            this.lastDesired.put(Integer.valueOf(i), new Press(i, i2, i3));
+            Diag.add("move 目标 " + i2 + "," + i3 + " lastDesired " + (press == null ? "-" : press.x + "," + press.y) + "->" + i2 + "," + i3 + " (逻辑更新)");
+        }
+        Press press2 = this.held.get(Integer.valueOf(i));
+        if (press2 == null) {
+            hold(i, i2, i3);
+            return;
+        }
+        if (press2.x == i2 && press2.y == i3 && this.strokesValid) {
+            return;
+        }
+        if (!this.strokesValid) {
+            LinkedHashMap<Integer, Press> linkedHashMap = new LinkedHashMap<>(this.held);
+            linkedHashMap.put(Integer.valueOf(i), new Press(i, i2, i3));
+            apply(linkedHashMap, "滑动(重按)");
+            return;
+        }
+        int i5 = i4 >= 10 ? i4 : 10;
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        LinkedHashMap linkedHashMap2 = new LinkedHashMap();
+        try {
+            for (Press press3 : this.held.values()) {
+                int i6 = press3.x;
+                int i7 = press3.y;
+                if (press3.id == i) {
+                    Path path2 = new Path();
+                    path2.moveTo(press3.x, press3.y);
+                    path2.lineTo(i2, i3);
+                    i7 = i3;
+                    path = path2;
+                    i6 = i2;
+                } else {
+                    path = path(press3.x, press3.y);
+                }
+                GestureDescription.StrokeDescription continueStroke = press3.stroke.continueStroke(path, 0L, i5, true);
+                Press press4 = new Press(press3.id, i6, i7);
+                press4.stroke = continueStroke;
+                builder.addStroke(continueStroke);
+                linkedHashMap2.put(Integer.valueOf(press3.id), press4);
+            }
+            if (dispatch(builder.build(), "滑动 " + i)) {
+                this.held.clear();
+                this.held.putAll(linkedHashMap2);
+                scheduleRenew();
+                return;
+            }
+        } catch (Throwable th) {
+            Diag.add("滑动续接失败 " + th);
+            Diag.lastError = "滑动续接失败";
+        }
+        LinkedHashMap<Integer, Press> linkedHashMap3 = new LinkedHashMap<>(this.held);
+        linkedHashMap3.put(Integer.valueOf(i), new Press(i, i2, i3));
+        apply(linkedHashMap3, "滑动(重建)");
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void rebase(int i, int i2, int i3) {
+        Iterator<Press> it;
+        Press press = this.held.get(Integer.valueOf(i));
+        if (press == null) {
+            hold(i, i2, i3);
+            return;
+        }
+        if (press.x == i2 && press.y == i3 && this.strokesValid) {
+            return;
+        }
+        this.lastDesired.put(Integer.valueOf(i), new Press(i, i2, i3));
+        long seg = seg();
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        LinkedHashMap linkedHashMap = new LinkedHashMap();
+        try {
+            Iterator<Press> it2 = this.held.values().iterator();
+            while (it2.hasNext()) {
+                Press next = it2.next();
+                if (next.id == i) {
+                    Press press2 = new Press(i, i2, i3);
+                    it = it2;
+                    press2.stroke = new GestureDescription.StrokeDescription(path(i2, i3), 0L, seg, true);
+                    builder.addStroke(press2.stroke);
+                    linkedHashMap.put(Integer.valueOf(i), press2);
+                } else {
+                    it = it2;
+                    if (this.lastDesired.containsKey(Integer.valueOf(next.id))) {
+                        Press press3 = new Press(next.id, next.x, next.y);
+                        press3.stroke = next.stroke.continueStroke(path(next.x, next.y), 0L, Math.max(1L, seg), true);
+                        builder.addStroke(press3.stroke);
+                        linkedHashMap.put(Integer.valueOf(next.id), press3);
+                    } else {
+                        it2 = it;
+                    }
+                }
+                it2 = it;
+            }
+            if (dispatch(builder.build(), "越界重按")) {
+                this.held.clear();
+                this.held.putAll(linkedHashMap);
+                scheduleRenew();
+                return;
+            }
+        } catch (Throwable th) {
+            Diag.add("越界重按续接失败 " + th);
+        }
+        LinkedHashMap<Integer, Press> linkedHashMap2 = new LinkedHashMap<>(this.held);
+        linkedHashMap2.put(Integer.valueOf(i), new Press(i, i2, i3));
+        apply(linkedHashMap2, "越界重按(重建)", false);
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void movePath(int i, int[] iArr, int[] iArr2, int i2) {
+        Path path;
+        int i3 = 0;
+        if (this.held.get(Integer.valueOf(i)) == null) {
+            if (iArr.length > 0) {
+                hold(i, iArr[0], iArr2[0]);
+            }
+            return;
+        }
+        if (iArr.length == 0) {
+            return;
+        }
+        int i4 = i2 >= 10 ? i2 : 10;
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        LinkedHashMap linkedHashMap = new LinkedHashMap();
+        try {
+            for (Press press : this.held.values()) {
+                int i5 = press.x;
+                int i6 = press.y;
+                if (press.id == i) {
+                    Path path2 = new Path();
+                    path2.moveTo(press.x, press.y);
+                    for (int i7 = i3; i7 < iArr.length; i7++) {
+                        path2.lineTo(iArr[i7], iArr2[i7]);
+                    }
+                    path = path2;
+                    i5 = iArr[iArr.length + PIVOT_ID];
+                    i6 = iArr2[iArr2.length + PIVOT_ID];
+                } else {
+                    path = path(press.x, press.y);
+                }
+                GestureDescription.Builder builder2 = builder;
+                GestureDescription.StrokeDescription continueStroke = press.stroke.continueStroke(path, 0L, i4, true);
+                Press press2 = new Press(press.id, i5, i6);
+                press2.stroke = continueStroke;
+                builder2.addStroke(continueStroke);
+                linkedHashMap.put(Integer.valueOf(press.id), press2);
+                builder = builder2;
+                i3 = 0;
+            }
+            GestureDescription.Builder builder3 = builder;
+            StringBuilder sb = new StringBuilder();
+            int i8 = 0;
+            for (Press press3 : this.held.values()) {
+                int i9 = i8 + 1;
+                sb.append(" s").append(i8).append(' ');
+                if (press3.id == i) {
+                    sb.append("移动(").append(press3.x).append(',').append(press3.y).append("->").append(iArr[iArr.length + PIVOT_ID]).append(',').append(iArr2[iArr2.length + PIVOT_ID]).append(')');
+                } else {
+                    sb.append(press3.id == PIVOT_ID ? "摇杆" : "手指").append('(').append(press3.x).append(',').append(press3.y).append(")不动");
+                }
+                i8 = i9;
+            }
+            if (dispatch(builder3.build(), "转向 " + i + ((Object) sb))) {
+                this.lastDesired = new LinkedHashMap<>(linkedHashMap);
+                this.held.clear();
+                this.held.putAll(linkedHashMap);
+                scheduleRenew();
+                return;
+            }
+        } catch (Throwable th) {
+            Diag.add("转向续接失败 " + th);
+            Diag.lastError = "转向续接失败";
+        }
+        LinkedHashMap<Integer, Press> linkedHashMap2 = new LinkedHashMap<>(this.held);
+        linkedHashMap2.put(Integer.valueOf(i), new Press(i, iArr[iArr.length + PIVOT_ID], iArr2[iArr2.length + PIVOT_ID]));
+        apply(linkedHashMap2, "转向(重建)");
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void forceRelease(int i) {
+        if (this.held.containsKey(Integer.valueOf(i))) {
+            LinkedHashMap<Integer, Press> linkedHashMap = new LinkedHashMap<>(this.held);
+            linkedHashMap.remove(Integer.valueOf(i));
+            if (linkedHashMap.isEmpty()) {
+                releaseAll();
+            } else {
+                this.held.clear();
+                apply(linkedHashMap, "强制松开 " + i);
+            }
+        }
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void swipe(int i, int i2, int i3, int i4, int i5) {
+        final LinkedHashMap linkedHashMap = new LinkedHashMap(this.held);
+        if (!linkedHashMap.isEmpty()) {
+            releaseAll();
+        }
+        long max = Math.max(70, i5);
+        try {
+            Path path = new Path();
+            path.moveTo(i, i2);
+            path.lineTo(i3, i4);
+            dispatch(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0L, max, false)).build(), "滑动按键");
+        } catch (Throwable th) {
+            Diag.add("滑动按键失败 " + th);
+            Diag.lastError = "滑动按键失败";
+        }
+        if (!linkedHashMap.isEmpty()) {
+            this.h.postDelayed(new Runnable() { // from class: com.keyflow.Injector.3
+                @Override // java.lang.Runnable
+                public void run() {
+                    Injector.this.apply(linkedHashMap, "滑动后恢复", false);
+                }
+            }, max + 60);
+        }
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void releaseAll() {
+        if (this.held.isEmpty()) {
+            this.lastDesired.clear();
+            return;
+        }
+        Iterator<Integer> it = this.held.keySet().iterator();
+        boolean z = false;
+        int i = 0;
+        while (it.hasNext()) {
+            if (!this.lastDesired.containsKey(it.next())) {
+                i++;
+            }
+        }
+        Diag.add("全部松开 " + this.held.size() + " 根（其中孤儿 " + i + " 根）ids=" + heldDump());
+        this.lastDesired.clear();
+        if (!this.strokesValid) {
+            Diag.add("笔画已失效（指针已被系统抬起），只清状态不发松开手势");
+            this.held.clear();
+            this.lastDesired.clear();
+            this.h.removeCallbacks(this.renew);
+            return;
+        }
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        try {
+            for (Press press : this.held.values()) {
+                builder.addStroke(press.stroke.continueStroke(path(press.x, press.y), 0L, 1L, false));
+            }
+            z = dispatch(builder.build(), "松开全部");
+        } catch (Throwable th) {
+            Diag.add("全部松开失败 " + th);
+            Diag.lastError = "全部松开失败";
+        }
+        if (z) {
+            this.held.clear();
+            this.h.removeCallbacks(this.renew);
+        } else {
+            Diag.add("全部松开未提交，保留状态等待重试");
+        }
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized void tap(int i, int i2, int i3) {
+        int i5 = i3 < 1 ? 1 : i3;
+        if (this.held.isEmpty()) {
+            if (dispatch(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path(i, i2), 0L, i5, false)).build(), "点击")) {
+                Diag.taps++;
+            }
+            return;
+        }
+        long seg = seg();
+        long rebuildMs = hasPivot(this.held) ? 0L : Cfg.rebuildMs(this.svc);
+        GestureDescription.Builder builder2 = new GestureDescription.Builder();
+        LinkedHashMap<Integer, Press> linkedHashMap2 = new LinkedHashMap<>();
+        for (Press press3 : this.held.values()) {
+            Press press = new Press(press3.id, press3.x, press3.y);
+            Press press6 = this.lastDesired.get(Integer.valueOf(press3.id));
+            if (press6 != null && (press6.x != press3.x || press6.y != press3.y)) {
+                Diag.add("tap 重按 " + (press3.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held(" + press3.x + "," + press3.y + ") 改为 lastDesired(" + press6.x + "," + press6.y + ") strokesValid=" + this.strokesValid);
+                press = new Press(press3.id, press6.x, press6.y);
+            }
+            if (!this.gestureDone || !this.strokesValid) {
+                press.stroke = stroke(press, rebuildMs, seg);
+            } else {
+                try {
+                    press.stroke = press3.stroke.continueStroke(path(press.x, press.y), 0L, Math.max(1L, seg), true);
+                } catch (Throwable th) {
+                    press.stroke = stroke(press, rebuildMs, seg);
+                }
+            }
+            builder2.addStroke(press.stroke);
+            linkedHashMap2.put(Integer.valueOf(press.id), press);
+        }
+        builder2.addStroke(new GestureDescription.StrokeDescription(path(i, i2), Math.max(0L, rebuildMs), Math.max(1, i5), false));
+        if (dispatch(builder2.build(), "点击+保持")) {
+            Diag.taps++;
+            this.held.clear();
+            this.held.putAll(linkedHashMap2);
+            scheduleRenew();
+        }
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized boolean holdPath(final int i, final int i2, final int i3, final int i4, final int i5, final int i6) {
+        int i7 = i;
+        synchronized (this) {
+            if (cleanRebuild(new Runnable() { // from class: com.keyflow.Injector.4
+                @Override // java.lang.Runnable
+                public void run() {
+                    Injector.this.holdPath(i, i2, i3, i4, i5, i6);
+                }
+            })) {
+                return true;
+            }
+            Press press = this.held.get(Integer.valueOf(i));
+            if (press != null) {
+                Diag.add("holdPath 重按已有手指 id=" + i7 + " 旧(" + press.x + "," + press.y + ") 新(" + i4 + "," + i5 + ") rebuildMs=" + Cfg.rebuildMs(this.svc));
+            }
+            Press press2 = this.lastDesired.get(Integer.valueOf(i));
+            if (press2 == null || press2.x != i4 || press2.y != i5) {
+                this.lastDesired.put(Integer.valueOf(i), new Press(i7, i4, i5));
+                Diag.add("滑出目标 " + i4 + "," + i5 + " lastDesired " + (press2 == null ? "-" : press2.x + "," + press2.y) + "->" + i4 + "," + i5 + " (逻辑更新)");
+            }
+            int i8 = i6;
+            if (i8 < 1) {
+                i8 = 1;
+            }
+            long seg = seg();
+            long rebuildMs = this.held.isEmpty() ? 0L : Cfg.rebuildMs(this.svc);
+            GestureDescription.Builder builder = new GestureDescription.Builder();
+            LinkedHashMap linkedHashMap = new LinkedHashMap();
+            try {
+                for (Press press3 : this.held.values()) {
+                    if (press3.id != i7) {
+                        if (!this.lastDesired.containsKey(Integer.valueOf(press3.id))) {
+                            Diag.add("holdPath 跳过孤儿手指 " + press3.id);
+                        } else {
+                            Press press4 = new Press(press3.id, press3.x, press3.y);
+                            press4.stroke = new GestureDescription.StrokeDescription(path(press3.x, press3.y), rebuildMs, seg, true);
+                            builder.addStroke(press4.stroke);
+                            linkedHashMap.put(Integer.valueOf(press4.id), press4);
+                            i7 = i;
                         }
-                        return;
                     }
-                    strokesValid = false;   // 只有当前这条被取消，笔画才真的失效
-                    userCancelAt = SystemClock.uptimeMillis();
-                    Diag.add("手势被外部取消[" + tag + "] #" + my + "（多半是用户摸了屏幕）· 在按=" + heldDump());
-                    if (MapService.I != null) {
-                        try { MapService.I.onGestureCancelled(); } catch (Throwable ignored) {}
-                    }
-                    if (resyncPaused) {
-                        Diag.add("重同步暂停中，忽略这次取消");
-                        return;
-                    }
-                    // 200ms 死区：系统刚 cancel，立刻重发会被再次 cancel，形成死循环。
-                    // 死区里游戏会认为按键抬起（顿一下），但之后能稳定跑起来。
-                    deadUntil = SystemClock.uptimeMillis() + 200;
-                    Diag.add("外部取消，进入 200ms 死区");
-                    h.removeCallbacks(resync);
-                    h.postDelayed(resync, 200);
                 }
-            }, h);
-        } catch (Throwable t) {
-            Diag.fails++;
-            Diag.lastError = "dispatch 异常";
-            Diag.add("注入异常(" + why + ") " + t);
+                Path path = new Path();
+                path.moveTo(i2, i3);
+                path.lineTo(i4, i5);
+                GestureDescription.StrokeDescription strokeDescription = new GestureDescription.StrokeDescription(path, rebuildMs, i8, true);
+                builder.addStroke(strokeDescription);
+                Press press5 = new Press(i, i4, i5);
+                press5.stroke = strokeDescription;
+                linkedHashMap.put(Integer.valueOf(i), press5);
+                if (!dispatch(builder.build(), "滑出 " + i + " " + i4 + "," + i5)) {
+                    return false;
+                }
+                this.lastDesired = new LinkedHashMap<>(linkedHashMap);
+                this.held.clear();
+                this.held.putAll(linkedHashMap);
+                scheduleRenew();
+                return true;
+            } catch (Throwable th) {
+                Diag.add("滑出手势失败 " + th);
+                Diag.lastError = "滑出手势失败";
+                return false;
+            }
+        }
+    }
+
+    private boolean cleanRebuild(Runnable runnable) {
+        if (!Cfg.cleanOn(this.svc) || this.held.isEmpty()) {
             return false;
         }
-        dispatched++;
-        lastDispatchAt = t0;
-        if (ok && !why.startsWith("重同步")) resyncCount = 0;   // 正常注入成功就清零风暴计数
-        if (ok) strokesValid = true;                            // 新手势里的笔画是有效的
-        h.removeCallbacks(keepAlive);
-        if (ok) h.postDelayed(keepAlive, 4000);   // 4 秒没新注入就原地续一次（保守避开续接超时）
-        long dt = SystemClock.uptimeMillis() - t0;
-        Diag.lastInject = why + (ok ? " · 已提交" : " · 被拒绝");
-        if (!ok) { Diag.fails++; Diag.lastError = "dispatch 返回 false"; }
-        Diag.add("dispatch[" + why + "] strokes=" + g.getStrokeCount()
-                + (ok ? " OK" : " 被拒")
-                + " 耗时=" + dt + "ms 间隔=" + gap + "ms #" + my);
-        return ok;
+        Diag.add("干净重建：先抬起全部手指");
+        releaseAll();
+        this.h.postDelayed(runnable, Cfg.cleanGapMs(this.svc));
+        return true;
     }
 
-    public synchronized int activeCount() { return held.size(); }
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean apply(LinkedHashMap<Integer, Press> linkedHashMap, String str) {
+        return apply(linkedHashMap, str, true);
+    }
 
-    public synchronized String chainInfo() {
-        StringBuilder b = new StringBuilder();
-        for (Press p : held.values()) {
-            if (b.length() > 0) b.append(" / ");
-            b.append('[').append(p.x).append(',').append(p.y).append(']');
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean apply(LinkedHashMap<Integer, Press> linkedHashMap, final String str, boolean z) {
+        long rebuildMs;
+        final LinkedHashMap linkedHashMap2 = new LinkedHashMap(linkedHashMap);
+        if (cleanRebuild(new Runnable() { // from class: com.keyflow.Injector.5
+            @Override // java.lang.Runnable
+            public void run() {
+                Injector.this.apply(linkedHashMap2, str);
+            }
+        })) {
+            return true;
         }
-        return b.length() == 0 ? "无" : b.toString();
+        long seg = seg();
+        boolean hasPivot = hasPivot(linkedHashMap);
+        if (this.held.isEmpty()) {
+            rebuildMs = 0;
+        } else {
+            rebuildMs = hasPivot ? 0 : Cfg.rebuildMs(this.svc);
+        }
+        long j = rebuildMs;
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        LinkedHashMap linkedHashMap3 = new LinkedHashMap();
+        try {
+            for (Press press : linkedHashMap.values()) {
+                if (!this.held.containsKey(Integer.valueOf(press.id))) {
+                    Diag.add("保留新手指 " + press.id + "（held 无、desired 有）");
+                }
+                Press press2 = new Press(press.id, press.x, press.y);
+                press2.stroke = stroke(press2, j, seg);
+                builder.addStroke(press2.stroke);
+                linkedHashMap3.put(Integer.valueOf(press2.id), press2);
+            }
+            if (!linkedHashMap3.isEmpty()) {
+                if (!dispatch(builder.build(), str)) {
+                    return false;
+                }
+                this.lastDesired = new LinkedHashMap<>(linkedHashMap3);
+                this.held.clear();
+                this.held.putAll(linkedHashMap3);
+                scheduleRenew();
+                return true;
+            }
+            Diag.add("重建后已无手指，改为全部松开");
+            releaseAll();
+            return true;
+        } catch (Throwable th) {
+            Diag.add("重建手势失败 " + th);
+            return false;
+        }
     }
 
+    /* JADX INFO: Access modifiers changed from: private */
+    public void probeGap(String str, long j) {
+        if ((!str.startsWith("滑动") && !str.startsWith("转向") && !str.startsWith("滑出")) || j < 0 || j > 60000) {
+            return;
+        }
+        this.probeBuf[this.probeN % this.probeBuf.length] = (int) j;
+        this.probeN++;
+        int min = Math.min(this.probeN, this.probeBuf.length);
+        if (min > 0 && this.probeN % 50 == 0) {
+            int[] iArr = new int[min];
+            System.arraycopy(this.probeBuf, 0, iArr, 0, min);
+            Arrays.sort(iArr);
+            Diag.add("摇杆间隔 共" + this.probeN + " n=" + min + " p50=" + iArr[min / 2] + "ms p90=" + iArr[(int) (min * 0.9d)] + "ms max=" + iArr[min + PIVOT_ID] + "ms");
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public boolean dispatch(GestureDescription gestureDescription, final String str) {
+        boolean z;
+        final long uptimeMillis = SystemClock.uptimeMillis();
+        final long j = uptimeMillis - this.lastDispatchAt;
+        final int i = this.seq + 1;
+        this.seq = i;
+        boolean z2 = this.gestureDone;
+        this.gestureDone = false;
+        if (!z2 && !str.startsWith("重同步")) {
+            Diag.add("新注入覆盖在飞手势[" + str + "] #" + i);
+        }
+        try {
+            {
+                boolean dispatchGesture = this.svc.dispatchGesture(gestureDescription, new AccessibilityService.GestureResultCallback() { // from class: com.keyflow.Injector.7
+                    @Override // android.accessibilityservice.AccessibilityService.GestureResultCallback
+                    public void onCompleted(GestureDescription gestureDescription2) {
+                        long uptimeMillis2 = SystemClock.uptimeMillis() - uptimeMillis;
+                        if (i == Injector.this.seq) {
+                            Injector.this.gestureDone = true;
+                            Diag.add("完成[" + str + "] 用时=" + uptimeMillis2 + "ms #" + i);
+                            Injector.this.probeGap(str, j);
+                            return;
+                        }
+                        Diag.add("完成[" + str + "] #" + i + " 旧代(不改状态)");
+                    }
+
+                    @Override // android.accessibilityservice.AccessibilityService.GestureResultCallback
+                    public void onCancelled(GestureDescription gestureDescription2) {
+                        Injector.this.gestureDone = true;
+                        if (i == Injector.this.seq) {
+                            Injector.this.strokesValid = false;
+                            Injector.this.userCancelAt = SystemClock.uptimeMillis();
+                            Diag.add("手势被外部取消[" + str + "] #" + i + "（多半是用户摸了屏幕）· 在按=" + Injector.this.heldDump());
+                            if (MapService.I != null) {
+                                try {
+                                    MapService.I.onGestureCancelled();
+                                } catch (Throwable th) {
+                                }
+                            }
+                            if (Injector.this.resyncPaused) {
+                                Diag.add("重同步暂停中，忽略这次取消");
+                                return;
+                            }
+                            Injector.this.deadUntil = SystemClock.uptimeMillis() + 200;
+                            Diag.add("外部取消，进入 200ms 死区");
+                            Injector.this.h.removeCallbacks(Injector.this.resync);
+                            Injector.this.h.postDelayed(Injector.this.resync, 200L);
+                            return;
+                        }
+                        Diag.add("手势被取消[" + str + "] #" + i + " 旧代忽略 · 当前在按=" + Injector.this.heldDump());
+                        if (MapService.I != null) {
+                            try {
+                                MapService.I.onGestureCancelled();
+                            } catch (Throwable th2) {
+                            }
+                        }
+                    }
+                }, this.h);
+                this.dispatched++;
+                this.lastDispatchAt = uptimeMillis;
+                if (dispatchGesture && !str.startsWith("重同步")) {
+                    this.resyncCount = 0;
+                }
+                if (dispatchGesture) {
+                    this.strokesValid = true;
+                }
+                this.h.removeCallbacks(this.keepAlive);
+                if (dispatchGesture) {
+                    this.h.postDelayed(this.keepAlive, 4000L);
+                }
+                long uptimeMillis2 = SystemClock.uptimeMillis() - uptimeMillis;
+                Diag.lastInject = str + (dispatchGesture ? " · 已提交" : " · 被拒绝");
+                if (!dispatchGesture) {
+                    Diag.fails++;
+                    Diag.lastError = "dispatch 返回 false";
+                }
+                Diag.add("dispatch[" + str + "] strokes=" + gestureDescription.getStrokeCount() + (dispatchGesture ? " OK" : " 被拒") + " 耗时=" + uptimeMillis2 + "ms 间隔=" + j + "ms #" + i);
+                return dispatchGesture;
+            }
+        } catch (Throwable th) {
+            Diag.fails++;
+            Diag.lastError = "dispatch 异常";
+            Diag.add("注入异常(" + str + ") " + th);
+            return false;
+        }
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized int activeCount() {
+        return this.held.size();
+    }
+
+    @Override // com.keyflow.TouchInjector
+    public synchronized String chainInfo() {
+        StringBuilder sb;
+        sb = new StringBuilder();
+        for (Press press : this.held.values()) {
+            if (sb.length() > 0) {
+                sb.append(" / ");
+            }
+            sb.append('[').append(press.x).append(',').append(press.y).append(']');
+        }
+        return sb.length() == 0 ? "无" : sb.toString();
+    }
+
+    @Override // com.keyflow.TouchInjector
     public synchronized void shutdown() {
-        h.removeCallbacks(renew);
+        this.h.removeCallbacks(this.renew);
         releaseAll();
     }
 
-    public int dispatched() { return dispatched; }
+    @Override // com.keyflow.TouchInjector
+    public int dispatched() {
+        return this.dispatched;
+    }
 
-    /** 诊断：当前期望按着的触点（id@x,y）。系统真实状态查不到，只能对照回调日志。 */
+    @Override // com.keyflow.TouchInjector
     public synchronized String heldDump() {
-        StringBuilder b = new StringBuilder();
-        for (Press p : held.values()) {
-            if (b.length() > 0) b.append(';');
-            b.append(p.id).append('@').append(p.x).append(',').append(p.y);
+        StringBuilder sb;
+        sb = new StringBuilder();
+        for (Press press : this.held.values()) {
+            if (sb.length() > 0) {
+                sb.append(';');
+            }
+            sb.append(press.id).append('@').append(press.x).append(',').append(press.y);
         }
-        return b.length() == 0 ? "-" : b.toString();
+        return sb.length() == 0 ? "-" : sb.toString();
     }
 
+    @Override // com.keyflow.TouchInjector
     public synchronized List<Integer> heldIds() {
-        return new ArrayList<>(held.keySet());
+        return new ArrayList(this.held.keySet());
     }
 
+    @Override // com.keyflow.TouchInjector
     public synchronized List<String> ids() {
-        ArrayList<String> out = new ArrayList<>();
-        for (Press p : held.values()) out.add(p.id + "@" + p.x + "," + p.y);
-        return out;
+        ArrayList arrayList;
+        arrayList = new ArrayList();
+        for (Press press : this.held.values()) {
+            arrayList.add(press.id + "@" + press.x + "," + press.y);
+        }
+        return arrayList;
     }
 }

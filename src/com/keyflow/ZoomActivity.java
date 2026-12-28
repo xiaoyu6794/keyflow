@@ -3,46 +3,46 @@ package com.keyflow;
 import android.app.Activity;
 import android.os.Bundle;
 
-/** 支持「缩放」转场的二级页面基类。 */
+/* loaded from: classes.dex */
 public class ZoomActivity extends Activity {
-
     private boolean zoomingOut = false;
 
-    @Override protected void onStart() {
+    @Override // android.app.Activity
+    protected void onStart() {
         super.onStart();
         Life.onStart(this);
     }
 
-    @Override protected void onStop() {
+    @Override // android.app.Activity
+    protected void onStop() {
         super.onStop();
         Life.onStop(this);
     }
 
-
-    @Override protected void onPostCreate(Bundle b) {
-        super.onPostCreate(b);
+    @Override // android.app.Activity
+    protected void onPostCreate(Bundle bundle) {
+        super.onPostCreate(bundle);
         Zoom.enter(this);
     }
 
-    @Override protected void onResume() {
+    @Override // android.app.Activity
+    protected void onResume() {
         super.onResume();
         Zoom.maybeRestore(this);
     }
 
-    @Override public void finish() {
-        if (zoomingOut) {
+    @Override // android.app.Activity
+    public void finish() {
+        if (this.zoomingOut) {
             super.finish();
-            return;
-        }
-        if (!Zoom.animateOut(this)) {
+        } else if (!Zoom.animateOut(this)) {
             super.finish();
             Nav.exit(this);
-            return;
+        } else {
+            this.zoomingOut = true;
         }
-        zoomingOut = true;
     }
 
-    /** 缩回动画播完后再真正关页面。 */
     void doFinish() {
         super.finish();
         Nav.exit(this);

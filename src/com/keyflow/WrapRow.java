@@ -4,64 +4,67 @@ import android.content.Context;
 import android.view.View;
 import android.view.ViewGroup;
 
-/**
- * 自动换行的横向行：方案标签多的时候换到下一行，
- * 不再用横向滚动把半个「方案三」裁掉。
- */
+/* loaded from: classes.dex */
 public class WrapRow extends ViewGroup {
     private final int rowGap;
 
-    public WrapRow(Context c) {
-        super(c);
-        rowGap = Ui.dp(c, 6);
+    public WrapRow(Context context) {
+        super(context);
+        this.rowGap = Ui.dp(context, 6.0f);
         setClipChildren(true);
         setClipToPadding(true);
     }
 
-    @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        int width = MeasureSpec.getSize(widthMeasureSpec);
-        int avail = Math.max(0, width - getPaddingLeft() - getPaddingRight());
-        int x = 0, y = 0, rowH = 0, maxW = 0;
-        for (int i = 0; i < getChildCount(); i++) {
-            View ch = getChildAt(i);
-            if (ch.getVisibility() == GONE) continue;
-            measureChildWithMargins(ch, widthMeasureSpec, 0, heightMeasureSpec, 0);
-            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) ch.getLayoutParams();
-            int cw = ch.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
-            int chh = ch.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
-            if (x > 0 && x + cw > avail) {
-                x = 0;
-                y += rowH + rowGap;
-                rowH = 0;
+    @Override // android.view.View
+    protected void onMeasure(int i, int i2) {
+        int max = Math.max(0, (View.MeasureSpec.getSize(i) - getPaddingLeft()) - getPaddingRight());
+        int i3 = 0;
+        int i4 = 0;
+        int i5 = 0;
+        int i6 = 0;
+        for (int i7 = 0; i7 < getChildCount(); i7++) {
+            View childAt = getChildAt(i7);
+            if (childAt.getVisibility() != 8) {
+                measureChildWithMargins(childAt, i, 0, i2, 0);
+                ViewGroup.MarginLayoutParams marginLayoutParams = (ViewGroup.MarginLayoutParams) childAt.getLayoutParams();
+                int measuredWidth = childAt.getMeasuredWidth() + marginLayoutParams.leftMargin + marginLayoutParams.rightMargin;
+                int measuredHeight = childAt.getMeasuredHeight() + marginLayoutParams.topMargin + marginLayoutParams.bottomMargin;
+                if (i6 > 0 && i6 + measuredWidth > max) {
+                    i4 += i5 + this.rowGap;
+                    i5 = 0;
+                    i6 = 0;
+                }
+                i6 += measuredWidth;
+                i5 = Math.max(i5, measuredHeight);
+                i3 = Math.max(i3, i6);
             }
-            x += cw;
-            rowH = Math.max(rowH, chh);
-            maxW = Math.max(maxW, x);
         }
-        int w = maxW + getPaddingLeft() + getPaddingRight();
-        int h = y + rowH + getPaddingTop() + getPaddingBottom();
-        setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec));
+        setMeasuredDimension(resolveSize(i3 + getPaddingLeft() + getPaddingRight(), i), resolveSize(i4 + i5 + getPaddingTop() + getPaddingBottom(), i2));
     }
 
-    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        int avail = Math.max(0, r - l - getPaddingLeft() - getPaddingRight());
-        int x = 0, y = getPaddingTop(), rowH = 0;
-        for (int i = 0; i < getChildCount(); i++) {
-            View ch = getChildAt(i);
-            if (ch.getVisibility() == GONE) continue;
-            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) ch.getLayoutParams();
-            int cw = ch.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
-            int chh = ch.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
-            if (x > 0 && x + cw > avail) {
-                x = 0;
-                y += rowH + rowGap;
-                rowH = 0;
+    @Override // android.view.ViewGroup, android.view.View
+    protected void onLayout(boolean z, int i, int i2, int i3, int i4) {
+        int max = Math.max(0, ((i3 - i) - getPaddingLeft()) - getPaddingRight());
+        int paddingTop = getPaddingTop();
+        int i5 = 0;
+        int i6 = 0;
+        for (int i7 = 0; i7 < getChildCount(); i7++) {
+            View childAt = getChildAt(i7);
+            if (childAt.getVisibility() != 8) {
+                ViewGroup.MarginLayoutParams marginLayoutParams = (ViewGroup.MarginLayoutParams) childAt.getLayoutParams();
+                int measuredWidth = childAt.getMeasuredWidth() + marginLayoutParams.leftMargin + marginLayoutParams.rightMargin;
+                int measuredHeight = childAt.getMeasuredHeight() + marginLayoutParams.topMargin + marginLayoutParams.bottomMargin;
+                if (i5 > 0 && i5 + measuredWidth > max) {
+                    paddingTop += i6 + this.rowGap;
+                    i5 = 0;
+                    i6 = 0;
+                }
+                int paddingLeft = getPaddingLeft() + i5 + marginLayoutParams.leftMargin;
+                int i8 = marginLayoutParams.topMargin + paddingTop;
+                childAt.layout(paddingLeft, i8, childAt.getMeasuredWidth() + paddingLeft, childAt.getMeasuredHeight() + i8);
+                i5 += measuredWidth;
+                i6 = Math.max(i6, measuredHeight);
             }
-            int left = getPaddingLeft() + x + lp.leftMargin;
-            int top = y + lp.topMargin;
-            ch.layout(left, top, left + ch.getMeasuredWidth(), top + ch.getMeasuredHeight());
-            x += cw;
-            rowH = Math.max(rowH, chh);
         }
     }
 }

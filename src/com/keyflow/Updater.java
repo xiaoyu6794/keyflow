@@ -1,211 +1,251 @@
 package com.keyflow;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-
-import org.json.JSONArray;
-import org.json.JSONObject;
-
+import com.keyflow.KfDialog;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
-/** 检查 GitHub 上有没有新版本，以及版本列表 / 更新公告。 */
+/* loaded from: classes.dex */
 public final class Updater {
-    private static final String API =
-            "https://api.github.com/repos/xiaoyu6794/keyflow/releases/latest";
-    private static final String LIST =
-            "https://api.github.com/repos/xiaoyu6794/keyflow/releases?per_page=30";
-    private static final String WEB =
-            "https://github.com/xiaoyu6794/keyflow/releases";
-
-    private Updater() {}
-
-    /** 一次检查的结果；网络失败时 info 为 null。 */
-    public static final class Info {
-        public String tag;      // v7.4
-        public String apkUrl;   // release 里第一个 .apk
-        public String pageUrl;  // release 网页
-        public String notes;    // 发布说明
-    }
-
-    /** 更新日志里的一版。 */
-    public static final class Release {
-        public String tag;
-        public String name;
-        public String body;
-        public String url;
-    }
+    private static final String API = "https://api.github.com/repos/xiaoyu6794/keyflow/releases/latest";
+    private static final String LIST = "https://api.github.com/repos/xiaoyu6794/keyflow/releases?per_page=30";
+    private static final String WEB = "https://github.com/xiaoyu6794/keyflow/releases";
 
     public interface Cb {
         void onResult(Info info);
+    }
+
+    public static final class Info {
+        public String apkUrl;
+        public String notes;
+        public String pageUrl;
+        public String tag;
     }
 
     public interface ListCb {
         void onResult(List<Release> list);
     }
 
-    private static String get(String url) {
-        HttpURLConnection c = null;
+    public static final class Release {
+        public String body;
+        public String name;
+        public String tag;
+        public String url;
+    }
+
+    private Updater() {
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static String get(String str) {
+        HttpURLConnection httpURLConnection;
         try {
-            c = (HttpURLConnection) new URL(url).openConnection();
-            c.setConnectTimeout(8000);
-            c.setReadTimeout(8000);
-            c.setRequestProperty("Accept", "application/vnd.github+json");
-            c.setRequestProperty("User-Agent", "KeyFlow-Android");
-            if (c.getResponseCode() != 200) return null;
-            StringBuilder sb = new StringBuilder();
-            BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-            String line;
-            while ((line = r.readLine()) != null) sb.append(line);
-            r.close();
-            return sb.toString();
-        } catch (Throwable t) {
+            httpURLConnection = (HttpURLConnection) new URL(str).openConnection();
+            try {
+                httpURLConnection.setConnectTimeout(8000);
+                httpURLConnection.setReadTimeout(8000);
+                httpURLConnection.setRequestProperty("Accept", "application/vnd.github+json");
+                httpURLConnection.setRequestProperty("User-Agent", "KeyFlow-Android");
+                if (httpURLConnection.getResponseCode() == 200) {
+                    StringBuilder sb = new StringBuilder();
+                    BufferedReader bufferedReader = new BufferedReader(new InputStreamReader(httpURLConnection.getInputStream(), "UTF-8"));
+                    while (true) {
+                        String readLine = bufferedReader.readLine();
+                        if (readLine == null) {
+                            break;
+                        }
+                        sb.append(readLine);
+                    }
+                    bufferedReader.close();
+                    String sb2 = sb.toString();
+                    if (httpURLConnection != null) {
+                        httpURLConnection.disconnect();
+                    }
+                    return sb2;
+                }
+                if (httpURLConnection != null) {
+                    httpURLConnection.disconnect();
+                }
+                return null;
+            } catch (Throwable th) {
+                if (httpURLConnection != null) {
+                    httpURLConnection.disconnect();
+                }
+                return null;
+            }
+        } catch (Throwable th2) {
             return null;
-        } finally {
-            if (c != null) c.disconnect();
         }
     }
 
-    public static void check(final Activity a, final Cb cb) {
-        final Handler h = new Handler(Looper.getMainLooper());
-        new Thread(new Runnable() {
-            @Override public void run() {
-                Info result = null;
+    public static void check(Activity activity, final Cb cb) {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() { // from class: com.keyflow.Updater.1
+            @Override // java.lang.Runnable
+            public void run() {
+                final Info[] out = new Info[1];
                 try {
-                    String body = get(API);
-                    if (body != null) {
-                        JSONObject o = new JSONObject(body);
-                        Info info = new Info();
-                        info.tag = o.optString("tag_name", "").trim();
-                        info.notes = o.optString("body", "");
-                        info.pageUrl = o.optString("html_url", "");
-                        JSONArray assets = o.optJSONArray("assets");
-                        if (assets != null) {
-                            for (int i = 0; i < assets.length(); i++) {
-                                JSONObject one = assets.optJSONObject(i);
-                                if (one == null) continue;
-                                String u = one.optString("browser_download_url", "");
-                                if (u.endsWith(".apk")) { info.apkUrl = u; break; }
+                    String str = Updater.get(Updater.API);
+                    if (str != null) {
+                        JSONObject jSONObject = new JSONObject(str);
+                        Info info2 = new Info();
+                        info2.tag = jSONObject.optString("tag_name", "").trim();
+                        info2.notes = jSONObject.optString("body", "");
+                        info2.pageUrl = jSONObject.optString("html_url", "");
+                        JSONArray optJSONArray = jSONObject.optJSONArray("assets");
+                        if (optJSONArray != null) {
+                            for (int i = 0; i < optJSONArray.length(); i++) {
+                                JSONObject optJSONObject = optJSONArray.optJSONObject(i);
+                                if (optJSONObject != null) {
+                                    String optString = optJSONObject.optString("browser_download_url", "");
+                                    if (optString.endsWith(".apk")) {
+                                        info2.apkUrl = optString;
+                                        break;
+                                    }
+                                }
                             }
                         }
-                        result = info;
+                        out[0] = info2;
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable th) {
                 }
-                final Info fi = result;
-                h.post(new Runnable() {
-                    @Override public void run() { cb.onResult(fi); }
+                handler.post(new Runnable() { // from class: com.keyflow.Updater.1.1
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        cb.onResult(out[0]);
+                    }
                 });
             }
         }).start();
     }
 
-    /** 历代版本列表（GitHub releases 从新到旧），失败时给 null。 */
-    public static void releases(final Activity a, final ListCb cb) {
-        final Handler h = new Handler(Looper.getMainLooper());
-        new Thread(new Runnable() {
-            @Override public void run() {
-                List<Release> out = null;
+    public static void releases(Activity activity, final ListCb listCb) {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() { // from class: com.keyflow.Updater.2
+            @Override // java.lang.Runnable
+            public void run() {
+                final ArrayList[] out = new ArrayList[1];
                 try {
-                    String body = get(LIST);
-                    if (body != null) {
-                        JSONArray arr = new JSONArray(body);
-                        out = new ArrayList<>();
-                        for (int i = 0; i < arr.length(); i++) {
-                            JSONObject o = arr.optJSONObject(i);
-                            if (o == null || o.optBoolean("draft", false)) continue;
-                            Release r = new Release();
-                            r.tag = o.optString("tag_name", "").trim();
-                            r.name = o.optString("name", "").trim();
-                            r.body = o.optString("body", "");
-                            r.url = o.optString("html_url", "");
-                            if (r.tag.length() > 0) out.add(r);
+                    String str = Updater.get(Updater.LIST);
+                    if (str != null) {
+                        JSONArray jSONArray = new JSONArray(str);
+                        ArrayList arrayList2 = new ArrayList();
+                        for (int i = 0; i < jSONArray.length(); i++) {
+                            try {
+                                JSONObject optJSONObject = jSONArray.optJSONObject(i);
+                                if (optJSONObject != null && !optJSONObject.optBoolean("draft", false)) {
+                                    Release release = new Release();
+                                    release.tag = optJSONObject.optString("tag_name", "").trim();
+                                    release.name = optJSONObject.optString("name", "").trim();
+                                    release.body = optJSONObject.optString("body", "");
+                                    release.url = optJSONObject.optString("html_url", "");
+                                    if (release.tag.length() > 0) {
+                                        arrayList2.add(release);
+                                    }
+                                }
+                            } catch (Throwable th) {
+                            }
                         }
+                        out[0] = arrayList2;
                     }
-                } catch (Throwable ignored) {
+                } catch (Throwable th2) {
                 }
-                final List<Release> fl = out;
-                h.post(new Runnable() {
-                    @Override public void run() { cb.onResult(fl); }
+                handler.post(new Runnable() { // from class: com.keyflow.Updater.2.1
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        listCb.onResult(out[0]);
+                    }
                 });
             }
         }).start();
     }
 
-    /** 打不开列表时的兜底：直接去 GitHub 的 releases 页。 */
-    public static void openReleasesPage(Activity a) {
+    public static void openReleasesPage(Activity activity) {
         try {
-            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(WEB)));
-        } catch (Throwable t) {
-            Notif.toast(a, "打不开 GitHub");
+            activity.startActivity(new Intent("android.intent.action.VIEW", Uri.parse(WEB)));
+        } catch (Throwable th) {
+            Notif.toast(activity, "打不开 GitHub");
         }
     }
 
-    public static void openUrl(Activity a, String url) {
-        if (url == null || url.length() == 0) {
-            openReleasesPage(a);
+    public static void openUrl(Activity activity, String str) {
+        if (str == null || str.length() == 0) {
+            openReleasesPage(activity);
             return;
         }
         try {
-            a.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-        } catch (Throwable t) {
-            Notif.toast(a, "打不开下载链接");
+            activity.startActivity(new Intent("android.intent.action.VIEW", Uri.parse(str)));
+        } catch (Throwable th) {
+            Notif.toast(activity, "打不开下载链接");
         }
     }
 
-    /** v7.4 / 7.4.1 → 数字，方便比大小；认不出来返回 -1。 */
-    public static int ver(String tag) {
-        if (tag == null) return -1;
-        String s = tag.trim();
-        int i = 0;
-        while (i < s.length() && !Character.isDigit(s.charAt(i))) i++;
-        s = s.substring(i).replaceAll("[^0-9.]", "");
-        if (s.length() == 0) return -1;
-        String[] p = s.split("\\.");
-        int v = 0;
-        for (int k = 0; k < 3; k++) {
-            int n = 0;
-            if (k < p.length && p[k].length() > 0) {
-                try { n = Integer.parseInt(p[k].substring(0, Math.min(3, p[k].length()))); }
-                catch (Throwable ignored) { n = 0; }
+    public static int ver(String str) {
+        int i;
+        if (str == null) {
+            return -1;
+        }
+        String trim = str.trim();
+        int i2 = 0;
+        while (i2 < trim.length() && !Character.isDigit(trim.charAt(i2))) {
+            i2++;
+        }
+        String replaceAll = trim.substring(i2).replaceAll("[^0-9.]", "");
+        if (replaceAll.length() == 0) {
+            return -1;
+        }
+        String[] split = replaceAll.split("\\.");
+        int i3 = 0;
+        for (int i4 = 0; i4 < 3; i4++) {
+            if (i4 < split.length && split[i4].length() > 0) {
+                try {
+                    i = Integer.parseInt(split[i4].substring(0, Math.min(3, split[i4].length())));
+                } catch (Throwable th) {
+                    i = 0;
+                }
+            } else {
+                i = 0;
             }
-            v = v * 1000 + Math.min(n, 999);
+            i3 = (i3 * 1000) + Math.min(i, 999);
         }
-        return v;
+        return i3;
     }
 
-    /** 本机装的版本号，比如 7.4。 */
-    public static String installed(Activity a) {
+    public static String installed(Activity activity) {
         try {
-            PackageInfo pi = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
-            return pi.versionName == null ? "" : pi.versionName;
-        } catch (Throwable t) {
+            PackageInfo packageInfo = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
+            return packageInfo.versionName == null ? "" : packageInfo.versionName;
+        } catch (Throwable th) {
             return "";
         }
     }
 
-    /** 有新版才弹：标题写版本，正文带发布说明，「去更新」直接打开 APK 下载。 */
-    public static void showDialog(final Activity a, final Info info, final String cur) {
-        final String url = info.apkUrl != null && info.apkUrl.length() > 0
-                ? info.apkUrl : info.pageUrl;
-        String notes = info.notes == null ? "" : info.notes.trim();
-        if (notes.length() > 500) notes = notes.substring(0, 500) + "…";
-        String msg = "当前版本 v" + cur + "，GitHub 上是 " + info.tag + "。";
-        if (notes.length() > 0) msg += "\n\n" + notes;
-        msg += "\n\n点「去更新」打开下载页，下载安装包后覆盖安装即可，键位配置不会丢。";
-        KfDialog.message(a, false, "发现新版本 " + info.tag, msg,
-                "去更新", new KfDialog.Action() {
-                    @Override public void run() { openUrl(a, url); }
-                }, "以后再说", null, 0.6f);
+    public static void showDialog(final Activity activity, Info info, String str) {
+        final String str2 = (info.apkUrl == null || info.apkUrl.length() <= 0) ? info.pageUrl : info.apkUrl;
+        String trim = info.notes == null ? "" : info.notes.trim();
+        if (trim.length() > 500) {
+            trim = trim.substring(0, 500) + "…";
+        }
+        String str3 = "当前版本 v" + str + "，GitHub 上是 " + info.tag + "。";
+        if (trim.length() > 0) {
+            str3 = str3 + "\n\n" + trim;
+        }
+        KfDialog.message(activity, false, "发现新版本 " + info.tag, str3 + "\n\n点「去更新」打开下载页，下载安装包后覆盖安装即可，键位配置不会丢。", "去更新", new KfDialog.Action() { // from class: com.keyflow.Updater.3
+            @Override // com.keyflow.KfDialog.Action
+            public void run() {
+                Updater.openUrl(activity, str2);
+            }
+        }, "以后再说", null, 0.6f);
     }
 }

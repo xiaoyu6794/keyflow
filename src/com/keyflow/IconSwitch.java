@@ -16,20 +16,21 @@ import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
 
+/* loaded from: classes.dex */
 public class IconSwitch extends View {
     private static final long BOUNCE_MS = 120;
     private static final float ICON_BASE_R = 5.6f;
     private static final float ICON_TARGET_SCALE = 1.6071429f;
     private static final long LONG_PRESS_MS = 280;
-    private static final float SUN_SPIN_DEG_PER_SEC = 720.0f;
     private static final float MOON_SPIN_DEG_PER_SEC = 3600.0f;
-    private static final float ROT_OVERSHOOT = 0.060f;
     private static final int ON_COLOR = -13318311;
     private static final float ROTATE_DEG = 1080.0f;
     private static final long ROTATE_MS = 650;
+    private static final float ROT_OVERSHOOT = 0.06f;
     private static final long SCALE_MS = 160;
     private static final long SHRINK_MS = 75;
     private static final float SHRINK_SCALE = 0.76f;
+    private static final float SUN_SPIN_DEG_PER_SEC = 720.0f;
     private ValueAnimator bounceAnim;
     private boolean canceled;
     private boolean checked;
@@ -55,9 +56,9 @@ public class IconSwitch extends View {
     private ValueAnimator restoreScaleAnim;
     private ValueAnimator rotAnim;
     private float rotation;
-    private float spinDegPerSec = SUN_SPIN_DEG_PER_SEC;
     private ValueAnimator scaleAnim;
     private ValueAnimator shrinkAnim;
+    private float spinDegPerSec;
     private final Runnable spinRunnable;
     private float thumbAnim;
     private ValueAnimator thumbMoveAnim;
@@ -68,6 +69,7 @@ public class IconSwitch extends View {
 
     public IconSwitch(Context context) {
         super(context);
+        this.spinDegPerSec = SUN_SPIN_DEG_PER_SEC;
         this.paint = new Paint(1);
         this.iconPaint = new Paint(1);
         this.rect = new RectF();
@@ -76,13 +78,13 @@ public class IconSwitch extends View {
         this.iconScale = 1.0f;
         this.rotation = 0.0f;
         this.interactive = true;
-        this.longRunnable = new Runnable() { // from class: com.dsh.keyflow.IconSwitch.1
+        this.longRunnable = new Runnable() { // from class: com.keyflow.IconSwitch.1
             @Override // java.lang.Runnable
             public void run() {
                 IconSwitch.this.onLongThreshold();
             }
         };
-        this.spinRunnable = new Runnable() { // from class: com.dsh.keyflow.IconSwitch.2
+        this.spinRunnable = new Runnable() { // from class: com.keyflow.IconSwitch.2
             @Override // java.lang.Runnable
             public void run() {
                 if (!IconSwitch.this.longMode || !IconSwitch.this.pressed || IconSwitch.this.canceled || IconSwitch.this.confirming) {
@@ -206,7 +208,7 @@ public class IconSwitch extends View {
         this.scaleAnim = ValueAnimator.ofFloat(this.iconScale, ICON_TARGET_SCALE);
         this.scaleAnim.setDuration(SCALE_MS);
         this.scaleAnim.setInterpolator(new OvershootInterpolator(1.5f));
-        this.scaleAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.IconSwitch.3
+        this.scaleAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.IconSwitch.3
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
                 IconSwitch.this.iconScale = ((Float) valueAnimator.getAnimatedValue()).floatValue();
@@ -215,20 +217,19 @@ public class IconSwitch extends View {
         });
         this.scaleAnim.start();
         this.pressStartRot = this.rotation;
-        // 长按自旋：太阳（8 芒对称）720°/s 才看得出正转，月亮无对称可以更快
         this.spinDegPerSec = this.checked ? MOON_SPIN_DEG_PER_SEC : SUN_SPIN_DEG_PER_SEC;
         this.pressStartTime = SystemClock.uptimeMillis();
         this.rotAnim = ValueAnimator.ofFloat(this.pressStartRot, this.pressStartRot + ROTATE_DEG);
         this.rotAnim.setDuration(ROTATE_MS);
         this.rotAnim.setInterpolator(rotCurve(ROT_OVERSHOOT));
-        this.rotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.IconSwitch.4
+        this.rotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.IconSwitch.4
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
                 IconSwitch.this.rotation = ((Float) valueAnimator.getAnimatedValue()).floatValue();
                 IconSwitch.this.invalidate();
             }
         });
-        this.rotAnim.addListener(new AnimatorListenerAdapter() { // from class: com.dsh.keyflow.IconSwitch.5
+        this.rotAnim.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.IconSwitch.5
             private boolean wasCanceled;
 
             @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
@@ -253,7 +254,6 @@ public class IconSwitch extends View {
         invalidate();
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
     public void onLongThreshold() {
         if (!this.pressed || this.canceled || this.confirming || this.releasedShort) {
             return;
@@ -290,7 +290,7 @@ public class IconSwitch extends View {
             this.restoreScaleAnim = ValueAnimator.ofFloat(f, 1.0f);
             this.restoreScaleAnim.setDuration(180L);
             this.restoreScaleAnim.setInterpolator(new DecelerateInterpolator(1.8f));
-            this.restoreScaleAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.IconSwitch.6
+            this.restoreScaleAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.IconSwitch.6
                 @Override // android.animation.ValueAnimator.AnimatorUpdateListener
                 public void onAnimationUpdate(ValueAnimator valueAnimator) {
                     IconSwitch.this.iconScale = ((Float) valueAnimator.getAnimatedValue()).floatValue();
@@ -314,14 +314,14 @@ public class IconSwitch extends View {
             this.restoreRotAnim = ValueAnimator.ofFloat(f2, f4);
             this.restoreRotAnim.setDuration(220L);
             this.restoreRotAnim.setInterpolator(new DecelerateInterpolator(1.8f));
-            this.restoreRotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.IconSwitch.7
+            this.restoreRotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.IconSwitch.7
                 @Override // android.animation.ValueAnimator.AnimatorUpdateListener
                 public void onAnimationUpdate(ValueAnimator valueAnimator) {
                     IconSwitch.this.rotation = ((Float) valueAnimator.getAnimatedValue()).floatValue();
                     IconSwitch.this.invalidate();
                 }
             });
-            this.restoreRotAnim.addListener(new AnimatorListenerAdapter() { // from class: com.dsh.keyflow.IconSwitch.8
+            this.restoreRotAnim.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.IconSwitch.8
                 @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
                 public void onAnimationEnd(Animator animator) {
                     if (animator != IconSwitch.this.restoreRotAnim) {
@@ -354,14 +354,14 @@ public class IconSwitch extends View {
         this.shrinkAnim = ValueAnimator.ofFloat(this.iconScale, SHRINK_SCALE);
         this.shrinkAnim.setDuration(SHRINK_MS);
         this.shrinkAnim.setInterpolator(new AccelerateInterpolator(3.0f));
-        this.shrinkAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.IconSwitch.9
+        this.shrinkAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.IconSwitch.9
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
                 IconSwitch.this.iconScale = ((Float) valueAnimator.getAnimatedValue()).floatValue();
                 IconSwitch.this.invalidate();
             }
         });
-        this.shrinkAnim.addListener(new AnimatorListenerAdapter() { // from class: com.dsh.keyflow.IconSwitch.10
+        this.shrinkAnim.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.IconSwitch.10
             private boolean wasCanceled;
 
             @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
@@ -376,6 +376,7 @@ public class IconSwitch extends View {
                     IconSwitch.this.checked = !IconSwitch.this.checked;
                     IconSwitch.this.animateThumbTo(IconSwitch.this.checked ? 1.0f : 0.0f);
                     IconSwitch.this.invalidate();
+                    IconSwitch.cancelAnim(IconSwitch.this.rotAnim);
                     if (IconSwitch.this.listener != null) {
                         if (z) {
                             long max = Math.max(0L, Math.min(IconSwitch.ROTATE_MS, SystemClock.uptimeMillis() - IconSwitch.this.pressStartTime));
@@ -383,7 +384,7 @@ public class IconSwitch extends View {
                             float f2 = IconSwitch.this.rotation;
                             IconSwitch.this.listener.onToggleConfirmed(IconSwitch.this, IconSwitch.norm360(f2), Math.max(0.0f, f - f2), Math.max(0L, IconSwitch.ROTATE_MS - max), max / 650.0f);
                         } else {
-                            IconSwitch.this.listener.onToggleConfirmed(IconSwitch.this, 0.0f, 0.0f, 0L, 1.0f);
+                            IconSwitch.this.listener.onToggleConfirmed(IconSwitch.this, IconSwitch.norm360(IconSwitch.this.rotation), 0.0f, 0L, 1.0f);
                         }
                     }
                     IconSwitch.this.startBounceBack();
@@ -393,20 +394,19 @@ public class IconSwitch extends View {
         this.shrinkAnim.start();
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
     public void startBounceBack() {
         cancelAnim(this.bounceAnim);
         this.bounceAnim = ValueAnimator.ofFloat(SHRINK_SCALE, 1.0f);
         this.bounceAnim.setDuration(BOUNCE_MS);
         this.bounceAnim.setInterpolator(new OvershootInterpolator(2.4f));
-        this.bounceAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.IconSwitch.11
+        this.bounceAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.IconSwitch.11
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
                 IconSwitch.this.iconScale = ((Float) valueAnimator.getAnimatedValue()).floatValue();
                 IconSwitch.this.invalidate();
             }
         });
-        this.bounceAnim.addListener(new AnimatorListenerAdapter() { // from class: com.dsh.keyflow.IconSwitch.12
+        this.bounceAnim.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.IconSwitch.12
             private boolean wasCanceled;
 
             @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
@@ -441,14 +441,14 @@ public class IconSwitch extends View {
             this.rotAnim = ValueAnimator.ofFloat(f4, f5);
             this.rotAnim.setDuration(j);
             this.rotAnim.setInterpolator(remainingCurve(f3));
-            this.rotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.IconSwitch.13
+            this.rotAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.IconSwitch.13
                 @Override // android.animation.ValueAnimator.AnimatorUpdateListener
                 public void onAnimationUpdate(ValueAnimator valueAnimator) {
                     IconSwitch.this.rotation = ((Float) valueAnimator.getAnimatedValue()).floatValue();
                     IconSwitch.this.invalidate();
                 }
             });
-            this.rotAnim.addListener(new AnimatorListenerAdapter() { // from class: com.dsh.keyflow.IconSwitch.14
+            this.rotAnim.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.IconSwitch.14
                 @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
                 public void onAnimationEnd(Animator animator) {
                     if (animator != IconSwitch.this.rotAnim) {
@@ -464,13 +464,12 @@ public class IconSwitch extends View {
         startBounceBack();
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
     public void animateThumbTo(float f) {
         cancelAnim(this.thumbMoveAnim);
         this.thumbMoveAnim = ValueAnimator.ofFloat(this.thumbAnim, f);
         this.thumbMoveAnim.setDuration(180L);
         this.thumbMoveAnim.setInterpolator(new DecelerateInterpolator(1.8f));
-        this.thumbMoveAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.dsh.keyflow.IconSwitch.15
+        this.thumbMoveAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.IconSwitch.15
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
                 IconSwitch.this.thumbAnim = ((Float) valueAnimator.getAnimatedValue()).floatValue();
@@ -484,7 +483,7 @@ public class IconSwitch extends View {
         final float max = Math.max(0.0f, Math.min(0.999f, f));
         final float decel5 = decel5(max);
         final float f2 = 1.0f - decel5;
-        return new TimeInterpolator() { // from class: com.dsh.keyflow.IconSwitch.16
+        return new TimeInterpolator() { // from class: com.keyflow.IconSwitch.16
             @Override // android.animation.TimeInterpolator
             public float getInterpolation(float f3) {
                 return f2 <= 1.0E-4f ? f3 : (IconSwitch.decel5(max + (f3 * (1.0f - max))) - decel5) / f2;
@@ -492,13 +491,11 @@ public class IconSwitch extends View {
         };
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
     public static float decel5(float f) {
         float f2 = 1.0f - f;
         return 1.0f - ((((f2 * f2) * f2) * f2) * f2);
     }
 
-    /* JADX INFO: Access modifiers changed from: private */
     public static float norm360(float f) {
         float f2 = f % 360.0f;
         if (f2 < 0.0f) {
@@ -507,24 +504,20 @@ public class IconSwitch extends View {
         return f2;
     }
 
-    /** 快出慢入 + 末尾轻微转过头再回正（与右上角开关同一套手感）。 */
-    private static TimeInterpolator rotCurve(final float over) {
-        return new TimeInterpolator() {
-            @Override public float getInterpolation(float t) {
-                final float split = 0.70f;
-                if (t < split) {
-                    float u = t / split;
-                    float e = 1.0f - (float) Math.pow(1.0f - u, 2.6);
-                    return e * (1.0f + over);
+    private static TimeInterpolator rotCurve(final float f) {
+        return new TimeInterpolator() { // from class: com.keyflow.IconSwitch.17
+            @Override // android.animation.TimeInterpolator
+            public float getInterpolation(float f2) {
+                if (f2 < 0.7f) {
+                    return (1.0f - ((float) Math.pow(1.0f - (f2 / 0.7f), 2.6d))) * (f + 1.0f);
                 }
-                float u = (t - split) / (1.0f - split);
-                float back = (float) ((1.0 + Math.cos(Math.PI * u)) * 0.5);
-                return 1.0f + (over * back);
+                return (f * ((float) ((Math.cos(((f2 - 0.7f) / 0.3f) * 3.141592653589793d) + 1.0d) * 0.5d))) + 1.0f;
             }
         };
     }
 
-    private static void cancelAnim(ValueAnimator valueAnimator) {
+    /* JADX INFO: Access modifiers changed from: private */
+    public static void cancelAnim(ValueAnimator valueAnimator) {
         if (valueAnimator != null) {
             try {
                 valueAnimator.cancel();
