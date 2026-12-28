@@ -637,42 +637,47 @@ public class Injector implements TouchInjector {
 
     @Override // com.keyflow.TouchInjector
     public synchronized void tap(int i, int i2, int i3) {
-        int i5 = i3 < 1 ? 1 : i3;
-        if (this.held.isEmpty()) {
-            if (dispatch(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path(i, i2), 0L, i5, false)).build(), "点击")) {
-                Diag.taps++;
-            }
-            return;
-        }
-        long seg = seg();
-        long rebuildMs = hasPivot(this.held) ? 0L : Cfg.rebuildMs(this.svc);
-        GestureDescription.Builder builder2 = new GestureDescription.Builder();
-        LinkedHashMap<Integer, Press> linkedHashMap2 = new LinkedHashMap<>();
-        for (Press press3 : this.held.values()) {
-            Press press = new Press(press3.id, press3.x, press3.y);
-            Press press6 = this.lastDesired.get(Integer.valueOf(press3.id));
-            if (press6 != null && (press6.x != press3.x || press6.y != press3.y)) {
-                Diag.add("tap 重按 " + (press3.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held(" + press3.x + "," + press3.y + ") 改为 lastDesired(" + press6.x + "," + press6.y + ") strokesValid=" + this.strokesValid);
-                press = new Press(press3.id, press6.x, press6.y);
-            }
-            if (!this.gestureDone || !this.strokesValid) {
-                press.stroke = stroke(press, rebuildMs, seg);
-            } else {
-                try {
-                    press.stroke = press3.stroke.continueStroke(path(press.x, press.y), 0L, Math.max(1L, seg), true);
-                } catch (Throwable th) {
-                    press.stroke = stroke(press, rebuildMs, seg);
+        try {
+            int i5 = i3 < 1 ? 1 : i3;
+            if (this.held.isEmpty()) {
+                if (dispatch(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path(i, i2), 0L, i5, false)).build(), "点击")) {
+                    Diag.taps++;
                 }
+                return;
             }
-            builder2.addStroke(press.stroke);
-            linkedHashMap2.put(Integer.valueOf(press.id), press);
-        }
-        builder2.addStroke(new GestureDescription.StrokeDescription(path(i, i2), Math.max(0L, rebuildMs), Math.max(1, i5), false));
-        if (dispatch(builder2.build(), "点击+保持")) {
-            Diag.taps++;
-            this.held.clear();
-            this.held.putAll(linkedHashMap2);
-            scheduleRenew();
+            long seg = seg();
+            long rebuildMs = hasPivot(this.held) ? 0L : Cfg.rebuildMs(this.svc);
+            GestureDescription.Builder builder2 = new GestureDescription.Builder();
+            LinkedHashMap<Integer, Press> linkedHashMap2 = new LinkedHashMap<>();
+            for (Press press3 : this.held.values()) {
+                Press press = new Press(press3.id, press3.x, press3.y);
+                Press press6 = this.lastDesired.get(Integer.valueOf(press3.id));
+                if (press6 != null && (press6.x != press3.x || press6.y != press3.y)) {
+                    Diag.add("tap 重按 " + (press3.id == PIVOT_ID ? "摇杆" : "手指") + " 从 held(" + press3.x + "," + press3.y + ") 改为 lastDesired(" + press6.x + "," + press6.y + ") strokesValid=" + this.strokesValid);
+                    press = new Press(press3.id, press6.x, press6.y);
+                }
+                if (!this.gestureDone || !this.strokesValid) {
+                    press.stroke = stroke(press, rebuildMs, seg);
+                } else {
+                    try {
+                        press.stroke = press3.stroke.continueStroke(path(press.x, press.y), 0L, Math.max(1L, seg), true);
+                    } catch (Throwable th) {
+                        press.stroke = stroke(press, rebuildMs, seg);
+                    }
+                }
+                builder2.addStroke(press.stroke);
+                linkedHashMap2.put(Integer.valueOf(press.id), press);
+            }
+            builder2.addStroke(new GestureDescription.StrokeDescription(path(i, i2), Math.max(0L, rebuildMs), Math.max(1, i5), false));
+            if (dispatch(builder2.build(), "点击+保持")) {
+                Diag.taps++;
+                this.held.clear();
+                this.held.putAll(linkedHashMap2);
+                scheduleRenew();
+            }
+        } catch (Throwable th0) {
+            Diag.add("点击失败 " + th0);
+            Diag.lastError = "点击失败";
         }
     }
 
