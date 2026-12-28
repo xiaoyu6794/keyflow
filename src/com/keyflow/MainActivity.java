@@ -748,7 +748,7 @@ public class MainActivity extends Activity {
         } else {
             render();
         }
-        invalidateNavGlassSoon();
+        resetNavGlass();
     }
 
     @Override // android.app.Activity
@@ -779,6 +779,7 @@ public class MainActivity extends Activity {
         } else {
             render();
         }
+        resetNavGlass();
         this.devTick.removeCallbacks(this.devTickRun);
         this.devTick.postDelayed(this.devTickRun, 2000L);
         MapService.refreshForeground("resume");
@@ -935,6 +936,24 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable th2) {
         }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void resetNavGlass() {
+        try {
+            if (this.navThumb != null) {
+                this.navThumb.resetGlass();
+            }
+        } catch (Throwable th) {
+        }
+        try {
+            if (this.navGlassView != null) {
+                this.navGlassView.resetGlass();
+            }
+        } catch (Throwable th2) {
+        }
+        invalidateNavGlassNow();
+        invalidateNavGlassSoon();
     }
 
     /* JADX INFO: Access modifiers changed from: private */

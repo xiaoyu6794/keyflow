@@ -79,6 +79,7 @@ public class GlassThumb extends FrameLayout {
     private final Rect fullSrc;
     private Gl gl;
     private boolean glFailed;
+    private int glFails;
     private float itemW;
     private long lastNs;
     private final Paint lensPaint;
@@ -163,6 +164,26 @@ public class GlassThumb extends FrameLayout {
     public void invalidateBackdrop() {
         this.dirtyBg = true;
         super.invalidate();
+    }
+
+    /** 重新武装 GL 与背板采样：截屏（软件画布）或一次瞬时异常之后可恢复玻璃材质。 */
+    public void resetGlass() {
+        this.glFailed = false;
+        this.glFails = 0;
+        this.gl = null;
+        this.dirtyAll = true;
+        this.dirtyBg = true;
+        super.invalidate();
+    }
+
+    /** 只取一次背板（软件画布/截图路径用，不碰 GL，不清缓存）。 */
+    public void captureOnce() {
+        try {
+            if (getWidth() > 0 && getHeight() > 0 && this.source != null) {
+                capture(getWidth() / 2.0f, getHeight() / 2.0f);
+            }
+        } catch (Throwable th) {
+        }
     }
 
     @Override // android.view.View
@@ -453,6 +474,16 @@ public class GlassThumb extends FrameLayout {
         float f2 = height / 2.0f;
         float f3 = this.s * f * (clamp + 1.0f);
         float f4 = this.s * f2 * (1.0f - (clamp * 0.55f));
+        if (!canvas.isHardwareAccelerated()) {
+            boolean zOff = this.source != null && capture(f, f2);
+            if (zOff) {
+                drawSoftware(canvas, f, f2, f3, f4);
+            } else {
+                drawFlat(canvas, f, f2, f3, f4);
+            }
+            super.dispatchDraw(canvas);
+            return;
+        }
         try {
             boolean ensureGl = ensureGl();
             boolean z = this.source != null && capture(f, f2);
@@ -463,6 +494,7 @@ public class GlassThumb extends FrameLayout {
                     drawFlat(canvas, f, f2, f3, f4);
                 }
             }
+            this.glFails = 0;
         } catch (Throwable th) {
             this.glFailed = true;
             this.gl = null;
@@ -839,8 +871,11 @@ public class GlassThumb extends FrameLayout {
             }
             return false;
         } catch (Throwable th) {
-            this.glFailed = true;
             this.gl = null;
+            this.glFails++;
+            if (this.glFails > 40) {
+                this.glFailed = true;
+            }
             return false;
         }
     }
