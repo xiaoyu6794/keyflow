@@ -100,17 +100,15 @@ public class GlassThumb extends FrameLayout {
     /** 采样源（都在「导航条坐标系 navBox 本地坐标」里画，且都不含滑块自身）。 */
     public interface Source {
         /**
-         * 画布已裁到滑块窗口并映射到 window 坐标（1px = 1 屏幕像素）；
-         * 实现方按 getLocationInWindow / scrollY / content 坐标自行 translate 后绘制。
-         * 每帧实时重画，绝不复用旧截图。
-         * @return false 表示重建中/新页未布局 → 回退干净玻璃，不折射
+         * 页面柔光底 + 滚动内容（每帧实时重画，绝不复用旧截图）。
+         * @return false 表示当前帧新页尚未布局/无内容 → 回退干净玻璃，不折射
          */
         boolean drawBackdrop(Canvas c);
-        /** 导航条胶囊填充层（window 坐标，1:1 高清，单独参与平滑折射）。 */
+        /** 导航条胶囊底 nav_glass_*（1:1 高清捕获，单独参与平滑折射）。 */
         void drawBar(Canvas c);
-        /** 导航图标/文字（window 坐标，透明底，1:1 原件）。 */
+        /** 导航图标/文字，透明底（1:1 高清；只做 RGB 通道错位，不折射不放大）。 */
         void drawRow(Canvas c);
-        /** 导航条白色描边：不进折射色散层，1:1 高清盖在滑块玻璃之上（window 坐标）。 */
+        /** 导航条白色描边/高光边框：不进折射色散层，1:1 高清盖在滑块玻璃之上。 */
         void drawBarStroke(Canvas c);
     }
 
@@ -140,8 +138,7 @@ public class GlassThumb extends FrameLayout {
     private Bitmap bgBmp, barBmp, rowBmp;
     private Canvas bgCv, barCv, rowCv;
     private int[] blurA, blurB;
-    private float winL, winT, winR, winB;   // 窗口矩形（window 坐标系）
-    private float locX, locY;               // 滑块本地 (0,0) 在 window 坐标系里的位置
+    private float winL, winT, winR, winB;
 
     /** 只在 API 33+ 才会被加载的 AGSL 容器。 */
     private static final class Gl {
@@ -520,25 +517,17 @@ public class GlassThumb extends FrameLayout {
      */
     private boolean capture(float cx, float cy) {
         try {
-            // 1) 滑块本地 (0,0) 在当前 window 坐标系里的真实位置（含 translationX / 形变后的实际绘制位置）
-            int[] loc = new int[2];
-            getLocationInWindow(loc);
-            locX = loc[0];
-            locY = loc[1];
             float margin = dp(18f);
             float maxHW = getWidth() / 2f * SCALE_PRESS * (1f + ST_MAX);
             float maxHH = getHeight() / 2f * SCALE_PRESS;
-            int rw = Math.max(1, Math.round(2f * (maxHW + margin)));
-            int rh = Math.max(1, Math.round(2f * (maxHH + margin)));
+            winL = (float) Math.floor(cx - maxHW - margin);
+            winT = (float) Math.floor(cy - maxHH - margin);
+            winR = (float) Math.ceil(cx + maxHW + margin);
+            winB = (float) Math.ceil(cy + maxHH + margin);
+            int rw = Math.max(1, Math.round(winR - winL));
+            int rh = Math.max(1, Math.round(winB - winT));
             int bw = Math.max(1, Math.round(rw * DS_BG));
             int bh = Math.max(1, Math.round(rh * DS_BG));
-            // 2) 窗口在 window 坐标系里的实时矩形（跟随滑块中心每帧重算，1 缓冲像素 = 1 屏幕像素 × DS_BG）
-            winL = locX + cx - rw / 2f;
-            winT = locY + cy - rh / 2f;
-            winR = winL + rw;
-            winB = winT + rh;
-            // 软件降级用的目标矩形（换算回滑块本地坐标）
-            winDst.set(winL - locX, winT - locY, winR - locX, winB - locY);
 
             boolean recreated = false;
             if (bgBmp == null || bgBmp.getWidth() != bw || bgBmp.getHeight() != bh
@@ -554,6 +543,7 @@ public class GlassThumb extends FrameLayout {
                 rowCv = new Canvas(rowBmp);
                 bgSrc.set(0, 0, bw, bh);
                 fullSrc.set(0, 0, rw, rh);
+                winDst.set(winL, winT, winR, winB);
                 blurA = new int[bw * bh];
                 blurB = new int[bw * bh];
                 recreated = true;
@@ -562,46 +552,40 @@ public class GlassThumb extends FrameLayout {
                 gl.bgShader = new BitmapShader(bgBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 gl.barShader = new BitmapShader(barBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 gl.rowShader = new BitmapShader(rowBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
-            }
-            if (gl != null && gl.bgShader != null) {
-                // 3) 位图 → 滑块本地坐标映射：本地 (x,y) → 位图 (x + rw/2 - cx, y + rh/2 - cy)（等比 1:1，不挤压）
-                float ax = rw / 2f - cx;
-                float ay = rh / 2f - cy;
                 gl.bgM.setScale(1f / DS_BG, 1f / DS_BG);
-                gl.bgM.postTranslate(ax * DS_BG, ay * DS_BG);
+                gl.bgM.postTranslate(winL, winT);
                 gl.bgShader.setLocalMatrix(gl.bgM);
-                gl.hiM.setTranslate(ax, ay);
+                gl.hiM.setTranslate(winL, winT);
                 gl.barShader.setLocalMatrix(gl.hiM);
                 gl.rowShader.setLocalMatrix(gl.hiM);
             }
 
-            // ---- 每帧清空缓冲，严格 clipRect 后只画窗口覆盖的那一块（window 坐标，1px=1px） ----
-            // ① 背景层：页面底 + 滚动内容
+            float ox = getLeft() + getTranslationX();   // 滑块原点在导航条里的位置
+            float oy = getTop() + getTranslationY();
+
+            // ① 背景层：每帧清空后实时重画（页面底 + 滚动内容 + 当前滚动偏移），不沿用上一帧/旧截图
             bgBmp.eraseColor(sDarkBake ? 0xFF0A0D12 : 0xFFDCE7F5);
             int s1 = bgCv.save();
-            bgCv.clipRect(0, 0, bw, bh);
             bgCv.scale(DS_BG, DS_BG);
-            bgCv.translate(-winL, -winT);
+            bgCv.translate(-(ox + winL), -(oy + winT));
             boolean okBg;
             try { okBg = source.drawBackdrop(bgCv); } catch (Throwable t) { okBg = false; }
             bgCv.restoreToCount(s1);
-            if (!okBg) return false;      // 新页未布局/重建中：整块不画，回退干净玻璃（绝不画旧帧）
-            // 4) 折射前先做足量平滑模糊（覆盖文字高度），再交给 SDF 折射与 RGB 色散
-            blurBox(bw, bh, Math.max(2, Math.round(dp(4.6f))));
+            if (!okBg) return false;      // 新页未布局完：本轮整块不画，回退 clean glass（不读旧位图）
+            // GL 路径：原生清晰背板直接进 Shader，模糊在 Shader 内做（不在这里降清预模糊）
+            if (gl == null) blurBox(bw, bh, Math.max(1, Math.round(dp(3.0f))));
 
-            // ② 导航条胶囊填充底（1:1，window 坐标）
+            // ② 导航条胶囊底（1:1 高清）
             barBmp.eraseColor(0);
             int sb = barCv.save();
-            barCv.clipRect(0, 0, rw, rh);
-            barCv.translate(-winL, -winT);
+            barCv.translate(-(ox + winL), -(oy + winT));
             try { source.drawBar(barCv); } catch (Throwable ignored) {}
             barCv.restoreToCount(sb);
 
-            // ③ 图标/文字（1:1，window 坐标，透明底）
+            // ③ 图标/文字（1:1 高清，透明底）
             rowBmp.eraseColor(0);
             int s3 = rowCv.save();
-            rowCv.clipRect(0, 0, rw, rh);
-            rowCv.translate(-winL, -winT);
+            rowCv.translate(-(ox + winL), -(oy + winT));
             try { source.drawRow(rowCv); } catch (Throwable ignored) {}
             rowCv.restoreToCount(s3);
             return true;
@@ -614,9 +598,10 @@ public class GlassThumb extends FrameLayout {
     private void blurBox(int w, int h, int r) {
         if (r <= 0 || blurA == null || blurA.length != w * h) return;
         bgBmp.getPixels(blurA, 0, w, 0, 0, w, h);
-        // 一遍横 + 一遍纵（盒式，半径足够覆盖文字高度；Shader 内 13 抽再平滑一次）
-        blurH(blurA, blurB, w, h, r);
-        blurV(blurB, blurA, w, h, r);
+        for (int pass = 0; pass < 2; pass++) {
+            blurH(blurA, blurB, w, h, r);
+            blurV(blurB, blurA, w, h, r);
+        }
         bgBmp.setPixels(blurA, 0, w, 0, 0, w, h);
     }
 
@@ -764,7 +749,7 @@ public class GlassThumb extends FrameLayout {
         pillPath.addRoundRect(rr, r, r, Path.Direction.CW);
         int s = c.save();
         c.clipPath(pillPath);
-        c.translate(-locX, -locY);   // 源层按 window 坐标画；滑块本地 (0,0) 在 window (locX, locY)
+        c.translate(-(getLeft() + getTranslationX()), -(getTop() + getTranslationY()));
         try { source.drawBarStroke(c); } catch (Throwable ignored) {}
         c.restoreToCount(s);
     }
