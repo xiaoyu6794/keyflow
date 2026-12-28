@@ -774,9 +774,17 @@ public class MainActivity extends Activity {
         t.setBackground(null);
         t.installRim();
         t.setSource(new GlassThumb.Source() {
-            /** 背景层：页面柔光底 + 滚动内容（延伸到导航栏下方）。1/2 捕获 + 预模糊后做平滑折射。不含图标/滑块自身。 */
-            @Override public void drawBackdrop(android.graphics.Canvas c) {
-                if (navBox == null) return;
+            /**
+             * 背景层：每帧实时重画页面柔光底 + 滚动内容（按当前滚动值），绝不复用旧截图。
+             * 新页尚未完成布局（pageScroll / content 高度为 0）时返回 false → 滑块回退干净玻璃。
+             */
+            @Override public boolean drawBackdrop(android.graphics.Canvas c) {
+                if (navBox == null || navBox.getWidth() <= 0) return false;
+                if (pageScroll == null || pageScroll.getWidth() <= 0 || pageScroll.getHeight() <= 0
+                        || pageScroll.getChildCount() <= 0 || pageScroll.getChildAt(0).getHeight() <= 0
+                        || content == null || content.getHeight() <= 0) {
+                    return false;
+                }
                 float bx = navBox.getLeft(), by = navBox.getTop();
                 // ① 页面底（柔光场）
                 android.graphics.drawable.Drawable bg = stage != null ? stage.getBackground() : null;
@@ -787,14 +795,14 @@ public class MainActivity extends Activity {
                     c.restoreToCount(s);
                 }
                 // ② 滚动内容（卡片/文字等真实页面内容，滚到导航条下方时也参与磨砂模糊与提饱和）
-                if (pageScroll != null && pageScroll.getWidth() > 0 && pageScroll.getHeight() > 0) {
-                    int s = c.save();
-                    float sx = (stage != null ? stage.getLeft() : 0f) + pageScroll.getLeft();
-                    float sy = (stage != null ? stage.getTop() : 0f) + pageScroll.getTop();
-                    c.translate(sx - bx, sy - by);
-                    try { pageScroll.draw(c); } catch (Throwable ignored) {}
-                    c.restoreToCount(s);
-                }
+                int s = c.save();
+                float sx = (stage != null ? stage.getLeft() : 0f) + pageScroll.getLeft();
+                float sy = (stage != null ? stage.getTop() : 0f) + pageScroll.getTop();
+                c.translate(sx - bx, sy - by);
+                boolean ok = true;
+                try { pageScroll.draw(c); } catch (Throwable t) { ok = false; }
+                c.restoreToCount(s);
+                return ok;
             }
             /** 导航条胶囊填充底（无描边）：1:1 高清单独捕获，原位叠加、不折射不色散 → 圆角放大不出块、也不出 RGB 横条。 */
             @Override public void drawBar(android.graphics.Canvas c) {
@@ -1054,10 +1062,14 @@ public class MainActivity extends Activity {
                     }
                 };
             }
-            final boolean animate = navPlaced;
-            nav.post(new Runnable() {
-                @Override public void run() { placeThumb(animate); }
-            });
+            if (navKeepPress) {
+                // 点击换页：等 render 后的布局/滚动归位完成，再由 scheduleClickSlide 启动滑行
+            } else {
+                final boolean animate = navPlaced;
+                nav.post(new Runnable() {
+                    @Override public void run() { placeThumb(animate); }
+                });
+            }
         }
     }
 
@@ -1116,9 +1128,8 @@ public class MainActivity extends Activity {
                 if (navVt != null) { navVt.recycle(); navVt = null; }
                 t = Math.max(0, Math.min(navItems.size() - 1, t));
                 boolean changed = t != tab;
-                boolean keepPress = !wasDrag && changed;   // 点击换页：滑行期间保持放大+色散，落位再回落
-                if (keepPress) navThumb.deferRelease();
-                else navThumb.press(false);
+                boolean keepPress = !wasDrag && changed;   // 点击换页：先完成切页布局，滑行期间保持放大+色散，落位再回落
+                if (!keepPress) navThumb.press(false);
                 shrinkUnderLens(false);
                 // 滑块实际位置会有滞后，取它当前的真实位置当重启点，动量才接得上
                 navSlideFromP = navItemW <= 0 ? navP : navThumb.getTranslationX() / navItemW;
@@ -1126,7 +1137,9 @@ public class MainActivity extends Activity {
                 lastTab = t;
                 if (changed) {
                     navKeepPress = keepPress;
-                    Accordion.forget(); render();           // render -> updateNav 会带着动量弹过去
+                    Accordion.forget();
+                    render();                               // 先 render/布局/滚动归位；
+                    if (keepPress) scheduleClickSlide();    // 布局完成后再开始滑向目标 tab
                 } else {
                     settleThumb();                          // 轻点当前 tab：原地放大回落
                 }
@@ -1172,6 +1185,35 @@ public class MainActivity extends Activity {
      * （等于一次低成本高斯模糊），垫在玻璃色层下面。
      * 内容从胶囊底下滚过时，就不再是「蓝按钮和胶囊糊在一起」而是被磨成一片柔和色块。
      */
+    /**
+     * 点击换页滑行：等目标 tab 的 render / 布局 / 滚动归位都完成后再启动弹簧滑行，
+     * 避免新页还没量完就滑、或者重建打断后状态卡死（超时兜底）。
+     * 滑行期间保持放大 + 色散，到格由 GlassThumb.deferRelease 自动回落 1.0 并淡出色散。
+     */
+    private void scheduleClickSlide() {
+        if (nav == null || navThumb == null) { navKeepPress = false; return; }
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        nav.postOnAnimation(new Runnable() {
+            @Override public void run() {
+                if (nav == null || navThumb == null || navItems.isEmpty()) { navKeepPress = false; return; }
+                boolean laid = nav.getWidth() > 0
+                        && (content == null || (!content.isLayoutRequested() && content.getHeight() > 0))
+                        && (pageScroll == null || (!pageScroll.isLayoutRequested()
+                            && pageScroll.getWidth() > 0 && pageScroll.getHeight() > 0
+                            && pageScroll.getChildCount() > 0 && pageScroll.getChildAt(0).getHeight() > 0));
+                boolean timeout = android.os.SystemClock.uptimeMillis() - t0 > 600;
+                if (!laid && !timeout) {
+                    nav.postOnAnimation(this);
+                    return;
+                }
+                if (!navKeepPress) return;
+                navKeepPress = false;
+                navThumb.deferRelease();      // 保持放大+色散直到落位
+                placeThumb(true);             // 从当前实际位置起步 → 弹簧滑到目标 tab
+            }
+        });
+    }
+
     /** 把滑块摆到当前页签；animate=false 用于重建/首次布局，直接归位不滑动。 */
     private void placeThumb(boolean animate) {
         if (nav == null || navThumb == null) return;
@@ -1185,20 +1227,21 @@ public class MainActivity extends Activity {
             navThumb.setLayoutParams(lp);
         }
         navThumb.setItemW(navItemW);
-        if (animate && navKeepPress) {
-            navKeepPress = false;
-            navThumb.deferRelease();         // 点击换页：滑行中保持放大+色散，到格后自己回落
+        navKeepPress = false;
+        if (animate) {
+            navThumb.deferRelease();         // 滑行结束后再回落 1.0 + 色散淡出（拖拽落位由 press(false) 立刻回落）
         } else {
-            navKeepPress = false;
-            navThumb.press(false);           // 落位前先确保扩张收回到常态
+            navThumb.press(false);           // 重建/首次布局：直接归位到常态
         }
         navP = tab;
         float target = tab * (float) navItemW;
         if (animate) {
-            // 液态感：从上一格的位置起步，交给欠阻尼弹簧一路弹过去（会轻微过冲再回落）
-            navThumb.springFrom(navSlideFromP * (float) navItemW, navVelX);
+            // 液态感：从滑块当前真实位置起步，弹簧一路甩过去（落位后 deferRelease 回落）
+            float fromX = navThumb.getTranslationX();   // 当前真实位置（每帧随滑块走）
+            navThumb.springFrom(fromX, navVelX);
             navThumb.springTo(target, Math.abs(navVelX) > 1200f);
             navVelX = 0f;
+            navP = tab;
         } else {
             navThumb.jumpTo(target);         // 重建第一帧直接归位，不滑动
         }

@@ -85,6 +85,7 @@ public class GlassThumb extends FrameLayout {
     private float fingerV = 0f;
     private float cX = C_SNAP_SLOW;
     private boolean pendingRelease;    // 点击换页：滑到目标格后才回落 1.0 + 色散淡出
+    private long pendingNs;            // 进入待释放的时刻（超时兜底，防状态卡死）
     private long lastNs;
     private boolean looping;
     private boolean dragging;
@@ -98,8 +99,11 @@ public class GlassThumb extends FrameLayout {
 
     /** 采样源（都在「导航条坐标系 navBox 本地坐标」里画，且都不含滑块自身）。 */
     public interface Source {
-        /** 页面柔光底 + 滚动内容（会被 1/2 捕获 + 预模糊 + 折射色散）。 */
-        void drawBackdrop(Canvas c);
+        /**
+         * 页面柔光底 + 滚动内容（每帧实时重画，绝不复用旧截图）。
+         * @return false 表示当前帧新页尚未布局/无内容 → 回退干净玻璃，不折射
+         */
+        boolean drawBackdrop(Canvas c);
         /** 导航条胶囊底 nav_glass_*（1:1 高清捕获，单独参与平滑折射）。 */
         void drawBar(Canvas c);
         /** 导航图标/文字，透明底（1:1 高清；只做 RGB 通道错位，不折射不放大）。 */
@@ -352,6 +356,8 @@ public class GlassThumb extends FrameLayout {
 
     /** 点击换页：保持放大与色散，等弹簧滑到目标格后再走回落弹簧。 */
     public void deferRelease() {
+        if (base <= 1.02f) return;       // 已经是回落/常态（如拖拽松手 press(false) 后）就不用等落位
+        if (!pendingRelease) pendingNs = System.nanoTime();
         pendingRelease = true;
         startLoop();
     }
@@ -399,8 +405,11 @@ public class GlassThumb extends FrameLayout {
             if (x > maxX) { x = maxX; if (vx > 0f) vx = 0f; }
 
             // 点击滑行落位后才释放：到格、速度接近 0 时再放大→1.0
-            if (pendingRelease && !dragging && Math.abs(x - targetX) < 0.6f && Math.abs(vx) < 24f) {
+            if (pendingRelease && !dragging
+                    && ((Math.abs(x - targetX) < 0.6f && Math.abs(vx) < 24f)
+                        || now - pendingNs > 1500_000_000L)) {
                 pendingRelease = false;
+                if (Math.abs(x - targetX) < 0.6f && Math.abs(vx) < 24f) { x = targetX; vx = 0f; }
                 base = 1f;
                 vs = 0f;
             }
@@ -554,13 +563,15 @@ public class GlassThumb extends FrameLayout {
             float ox = getLeft() + getTranslationX();   // 滑块原点在导航条里的位置
             float oy = getTop() + getTranslationY();
 
-            // ① 背景层（1/2 分辨率）：页面底 + 滚动内容
+            // ① 背景层：每帧清空后实时重画（页面底 + 滚动内容 + 当前滚动偏移），不沿用上一帧/旧截图
             bgBmp.eraseColor(sDarkBake ? 0xFF0A0D12 : 0xFFDCE7F5);
             int s1 = bgCv.save();
             bgCv.scale(DS_BG, DS_BG);
             bgCv.translate(-(ox + winL), -(oy + winT));
-            try { source.drawBackdrop(bgCv); } catch (Throwable ignored) {}
+            boolean okBg;
+            try { okBg = source.drawBackdrop(bgCv); } catch (Throwable t) { okBg = false; }
             bgCv.restoreToCount(s1);
+            if (!okBg) return false;      // 新页未布局完：本轮整块不画，回退 clean glass（不读旧位图）
             // GL 路径：原生清晰背板直接进 Shader，模糊在 Shader 内做（不在这里降清预模糊）
             if (gl == null) blurBox(bw, bh, Math.max(1, Math.round(dp(3.0f))));
 
@@ -749,7 +760,8 @@ public class GlassThumb extends FrameLayout {
         float r = Math.min(halfW, halfH);
         boolean dark = sDarkBake;
         fbRimPaint.setStyle(Paint.Style.FILL);
-        fbRimPaint.setColor(dark ? 0xC8C6D4EE : 0xDCE4F0FF);
+        // 干净半透明玻璃（不折射、不读任何旧位图）：新页未布局好时也只是一块清透胶囊
+        fbRimPaint.setColor(dark ? 0x40A9C8F2 : 0x59E8F4FF);
         c.drawRoundRect(rr, r, r, fbRimPaint);
         fbRimPaint.setStyle(Paint.Style.STROKE);
         fbRimPaint.setStrokeWidth(Math.max(1f, dp(1.1f)));
