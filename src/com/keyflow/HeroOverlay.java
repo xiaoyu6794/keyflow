@@ -45,16 +45,6 @@ public class HeroOverlay {
             return false;
         }
         ViewGroup viewGroup = (ViewGroup) activity.findViewById(R.id.content);
-        int[] iArr = new int[2];
-        view.getLocationOnScreen(iArr);
-        sx = iArr[0];
-        sy = iArr[1];
-        sw = view.getWidth();
-        sh = view.getHeight();
-        shot = capture(activity, sx, sy, sw, sh);
-        if (shot == null) {
-            return false;
-        }
         FrameLayout frameLayout = new FrameLayout(activity);
         frameLayout.setClipChildren(false);
         frameLayout.setClickable(true);
@@ -91,16 +81,51 @@ public class HeroOverlay {
             remove(false);
             return false;
         }
-        card.setVisibility(4);
+        card.setVisibility(0);
         if (fades != null) {
             for (int i = 0; i < fades.size(); i++) {
                 if (fades.get(i) != null) {
-                    fades.get(i).setAlpha(0.0f);
+                    fades.get(i).setAlpha(1.0f);
                 }
             }
         }
-        enter();
+        frameLayout.setAlpha(0.0f);
+        frameLayout.post(new Runnable() { // from class: com.keyflow.HeroOverlay.9
+            @Override // java.lang.Runnable
+            public void run() {
+                HeroOverlay.fadeIn();
+            }
+        });
         return true;
+    }
+
+    private static void fadeIn() {
+        final FrameLayout frameLayout = root;
+        if (frameLayout == null) {
+            return;
+        }
+        busy = true;
+        ValueAnimator ofFloat = ValueAnimator.ofFloat(0.0f, 1.0f);
+        ofFloat.setDuration(200L);
+        ofFloat.setInterpolator(new DecelerateInterpolator(1.5f));
+        ofFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.HeroOverlay.10
+            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
+            public void onAnimationUpdate(ValueAnimator valueAnimator) {
+                frameLayout.setAlpha(((Float) valueAnimator.getAnimatedValue()).floatValue());
+            }
+        });
+        ofFloat.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.HeroOverlay.11
+            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
+            public void onAnimationEnd(Animator animator) {
+                if (HeroOverlay.anim == animator) {
+                    ValueAnimator unused = HeroOverlay.anim = null;
+                }
+                frameLayout.setAlpha(1.0f);
+                boolean unused2 = HeroOverlay.busy = false;
+            }
+        });
+        anim = ofFloat;
+        ofFloat.start();
     }
 
     public static void refresh() {
@@ -124,62 +149,22 @@ public class HeroOverlay {
             card.removeOnLayoutChangeListener(layoutListener);
             layoutListener = null;
         }
-        if (card == null) {
-            remove();
-            return true;
-        }
-        final float scaleX = card.getScaleX();
-        final float scaleY = card.getScaleY();
-        final float translationX = card.getTranslationX();
-        final float translationY = card.getTranslationY();
-        final float childrenAlphaOf = childrenAlphaOf(card);
         if (fg != null) {
             card.setForeground(null);
             fg.setCallback(null);
             fg = null;
         }
-        card.setClipToOutline(false);
-        card.setAlpha(1.0f);
-        float[] fArr = new float[4];
-        readBox(card, fArr);
-        if (fArr[2] <= 0.0f || fArr[3] <= 0.0f) {
-            remove();
-            return true;
-        }
-        final float f = sw / fArr[2];
-        final float f2 = sh / fArr[3];
-        final float f3 = sx - fArr[0];
-        final float f4 = sy - fArr[1];
-        card.setPivotX(0.0f);
-        card.setPivotY(0.0f);
-        ValueAnimator ofFloat = ValueAnimator.ofFloat(0.0f, 1.0f);
-        ofFloat.setDuration(440L);
+        final FrameLayout frameLayout = root;
+        ValueAnimator ofFloat = ValueAnimator.ofFloat(1.0f, 0.0f);
+        ofFloat.setDuration(180L);
         ofFloat.setInterpolator(new DecelerateInterpolator(1.5f));
-        ofFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.HeroOverlay.2
+        ofFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.HeroOverlay.12
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
-                float floatValue = ((Float) valueAnimator.getAnimatedValue()).floatValue();
-                HeroOverlay.card.setScaleX(scaleX + ((f - scaleX) * floatValue));
-                HeroOverlay.card.setScaleY(scaleY + ((f2 - scaleY) * floatValue));
-                HeroOverlay.card.setTranslationX(translationX + ((f3 - translationX) * floatValue));
-                HeroOverlay.card.setTranslationY(translationY + ((f4 - translationY) * floatValue));
-                float part = childrenAlphaOf * (1.0f - HeroOverlay.part(floatValue, 0.0f, 0.5f));
-                HeroOverlay.setChildrenAlpha(HeroOverlay.card, part);
-                if (HeroOverlay.fades != null) {
-                    for (int i = 0; i < HeroOverlay.fades.size(); i++) {
-                        if (HeroOverlay.fades.get(i) != null) {
-                            ((View) HeroOverlay.fades.get(i)).setAlpha(part);
-                        }
-                    }
-                }
-                float part2 = 1.0f - HeroOverlay.part(floatValue, 0.5f, 1.0f);
-                HeroOverlay.card.setAlpha(part2);
-                if (HeroOverlay.backdropView != null) {
-                    HeroOverlay.backdropView.setAlpha(part2);
-                }
+                frameLayout.setAlpha(((Float) valueAnimator.getAnimatedValue()).floatValue());
             }
         });
-        ofFloat.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.HeroOverlay.3
+        ofFloat.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.HeroOverlay.13
             @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
             public void onAnimationEnd(Animator animator) {
                 if (HeroOverlay.anim == animator) {
@@ -191,114 +176,6 @@ public class HeroOverlay {
         anim = ofFloat;
         ofFloat.start();
         return true;
-    }
-
-    private static void enter() {
-        card.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() { // from class: com.keyflow.HeroOverlay.4
-            @Override // android.view.ViewTreeObserver.OnPreDrawListener
-            public boolean onPreDraw() {
-                HeroOverlay.card.getViewTreeObserver().removeOnPreDrawListener(this);
-                HeroOverlay.card.post(new Runnable() { // from class: com.keyflow.HeroOverlay.4.1
-                    @Override // java.lang.Runnable
-                    public void run() {
-                        HeroOverlay.begin();
-                    }
-                });
-                return true;
-            }
-        });
-    }
-
-    /* JADX INFO: Access modifiers changed from: private */
-    public static void begin() {
-        if (root == null || card == null) {
-            return;
-        }
-        final float[] fArr = new float[4];
-        readBox(card, fArr);
-        if (fArr[2] <= 0.0f || fArr[3] <= 0.0f) {
-            card.setVisibility(0);
-            return;
-        }
-        unclip(card);
-        card.setPivotX(0.0f);
-        card.setPivotY(0.0f);
-        fg = new BitmapDrawable(host.getResources(), shot);
-        fg.setGravity(119);
-        fg.setAlpha(255);
-        card.setForeground(fg);
-        setChildrenAlpha(card, 0.0f);
-        float f = sw / fArr[2];
-        float f2 = sh / fArr[3];
-        card.setScaleX(f);
-        card.setScaleY(f2);
-        card.setTranslationX(sx - fArr[0]);
-        card.setTranslationY(sy - fArr[1]);
-        card.setVisibility(0);
-        ValueAnimator ofFloat = ValueAnimator.ofFloat(0.0f, 1.0f);
-        ofFloat.setDuration(440L);
-        ofFloat.setInterpolator(new DecelerateInterpolator(1.4f));
-        layoutListener = new View.OnLayoutChangeListener() { // from class: com.keyflow.HeroOverlay.5
-            @Override // android.view.View.OnLayoutChangeListener
-            public void onLayoutChange(View view, int i, int i2, int i3, int i4, int i5, int i6, int i7, int i8) {
-                HeroOverlay.readBox(HeroOverlay.card, fArr);
-            }
-        };
-        card.addOnLayoutChangeListener(layoutListener);
-        ofFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.HeroOverlay.6
-            @Override // android.animation.ValueAnimator.AnimatorUpdateListener
-            public void onAnimationUpdate(ValueAnimator valueAnimator) {
-                float floatValue = ((Float) valueAnimator.getAnimatedValue()).floatValue();
-                float f3 = fArr[2] > 0.0f ? fArr[2] : 1.0f;
-                float f4 = HeroOverlay.sw / f3;
-                float f5 = HeroOverlay.sh / (fArr[3] > 0.0f ? fArr[3] : 1.0f);
-                HeroOverlay.card.setScaleX(f4 + ((1.0f - f4) * floatValue));
-                HeroOverlay.card.setScaleY(f5 + ((1.0f - f5) * floatValue));
-                float f6 = 1.0f - floatValue;
-                HeroOverlay.card.setTranslationX((HeroOverlay.sx - fArr[0]) * f6);
-                HeroOverlay.card.setTranslationY((HeroOverlay.sy - fArr[1]) * f6);
-                float part = HeroOverlay.part(floatValue, 0.0f, 0.7f);
-                HeroOverlay.fg.setAlpha(HeroOverlay.alpha(255, 1.0f - part));
-                HeroOverlay.setChildrenAlpha(HeroOverlay.card, part);
-                if (HeroOverlay.fades != null) {
-                    for (int i = 0; i < HeroOverlay.fades.size(); i++) {
-                        if (HeroOverlay.fades.get(i) != null) {
-                            ((View) HeroOverlay.fades.get(i)).setAlpha(part);
-                        }
-                    }
-                }
-            }
-        });
-        ofFloat.addListener(new AnimatorListenerAdapter() { // from class: com.keyflow.HeroOverlay.7
-            @Override // android.animation.AnimatorListenerAdapter, android.animation.Animator.AnimatorListener
-            public void onAnimationEnd(Animator animator) {
-                if (HeroOverlay.anim == animator) {
-                    ValueAnimator unused = HeroOverlay.anim = null;
-                }
-                boolean unused2 = HeroOverlay.busy = false;
-                if (HeroOverlay.layoutListener != null) {
-                    HeroOverlay.card.removeOnLayoutChangeListener(HeroOverlay.layoutListener);
-                    View.OnLayoutChangeListener unused3 = HeroOverlay.layoutListener = null;
-                }
-                HeroOverlay.card.setScaleX(1.0f);
-                HeroOverlay.card.setScaleY(1.0f);
-                HeroOverlay.card.setTranslationX(0.0f);
-                HeroOverlay.card.setTranslationY(0.0f);
-                HeroOverlay.card.setForeground(null);
-                HeroOverlay.card.setClipToOutline(false);
-                HeroOverlay.setChildrenAlpha(HeroOverlay.card, 1.0f);
-                if (HeroOverlay.fades != null) {
-                    for (int i = 0; i < HeroOverlay.fades.size(); i++) {
-                        if (HeroOverlay.fades.get(i) != null) {
-                            ((View) HeroOverlay.fades.get(i)).setAlpha(1.0f);
-                        }
-                    }
-                }
-            }
-        });
-        anim = ofFloat;
-        busy = true;
-        ofFloat.start();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -347,21 +224,6 @@ public class HeroOverlay {
             return;
         }
         ((MainActivity) activity).heroClosed();
-    }
-
-    private static Bitmap capture(Activity activity, int i, int i2, int i3, int i4) {
-        try {
-            View decorView = activity.getWindow().getDecorView();
-            int[] loc = new int[2];
-            decorView.getLocationOnScreen(loc);
-            Bitmap createBitmap = Bitmap.createBitmap(i3, i4, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(createBitmap);
-            canvas.translate(-(i - loc[0]), -(i2 - loc[1]));
-            decorView.draw(canvas);
-            return createBitmap;
-        } catch (Throwable th) {
-            return null;
-        }
     }
 
     private static int pxSize(Activity activity, String str, int i) {
