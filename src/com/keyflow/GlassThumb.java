@@ -79,6 +79,7 @@ public class GlassThumb extends FrameLayout {
     private final Rect fullSrc;
     private Gl gl;
     private boolean glFailed;
+    private boolean diagFallbackLogged;
     private float itemW;
     private long lastNs;
     private final Paint lensPaint;
@@ -457,6 +458,7 @@ public class GlassThumb extends FrameLayout {
             boolean ensureGl = ensureGl();
             boolean z = this.source != null && capture(f, f2);
             if (!z || !ensureGl || !drawLens(canvas, f, f2, f3, f4)) {
+                diagFallback(!z ? "背板采样失败" : !ensureGl ? "GL 不可用" : "AGSL 绘制失败", canvas.isHardwareAccelerated());
                 if (z) {
                     drawSoftware(canvas, f, f2, f3, f4);
                 } else {
@@ -466,12 +468,24 @@ public class GlassThumb extends FrameLayout {
         } catch (Throwable th) {
             this.glFailed = true;
             this.gl = null;
+            diagFallback("绘制异常 " + th, canvas.isHardwareAccelerated());
             try {
                 drawFlat(canvas, f, f2, f3, f4);
             } catch (Throwable th2) {
             }
         }
         super.dispatchDraw(canvas);
+    }
+
+    private void diagFallback(String str, boolean hw) {
+        if (this.diagFallbackLogged) {
+            return;
+        }
+        this.diagFallbackLogged = true;
+        try {
+            Diag.add("玻璃降级[" + (this.staticGlass ? "条" : "块") + "] " + str + " hw=" + hw + " w=" + getWidth() + " h=" + getHeight());
+        } catch (Throwable th) {
+        }
     }
 
     private boolean ensureGl() {
