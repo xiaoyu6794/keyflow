@@ -775,64 +775,75 @@ public class MainActivity extends Activity {
         t.installRim();
         t.setSource(new GlassThumb.Source() {
             /**
-             * 背景层：每帧实时重画页面柔光底 + 滚动内容（按当前滚动值），绝不复用旧截图。
-             * 新页尚未完成布局（pageScroll / content 高度为 0）时返回 false → 滑块回退干净玻璃。
+             * 背景层：画布已被滑块裁成“当前滑块窗口”并映射到 window 坐标（1px = 1 屏幕像素）。
+             * 这里严格按视图在 window 中的真实位置 + scrollY 精确 translate，只画这一块窗口。
+             * 重建中 / 新页未完成 layout 一律返回 false → 滑块回退干净玻璃，绝不采旧帧。
              */
             @Override public boolean drawBackdrop(android.graphics.Canvas c) {
-                if (navBox == null || navBox.getWidth() <= 0) return false;
-                if (pageScroll == null || pageScroll.getWidth() <= 0 || pageScroll.getHeight() <= 0
-                        || pageScroll.getChildCount() <= 0 || pageScroll.getChildAt(0).getHeight() <= 0
-                        || content == null || content.getHeight() <= 0) {
-                    return false;
-                }
-                float bx = navBox.getLeft(), by = navBox.getTop();
-                // ① 页面底（柔光场）
-                android.graphics.drawable.Drawable bg = stage != null ? stage.getBackground() : null;
+                if (rebuilding || navBox == null || navBox.getWidth() <= 0) return false;
+                if (stage == null || content == null || pageScroll == null) return false;
+                if (renderedTab != tab) return false;                     // 正在换页：旧页还没被替掉
+                if (content.isLayoutRequested() || pageScroll.isLayoutRequested()) return false;
+                if (pageScroll.getWidth() <= 0 || pageScroll.getHeight() <= 0) return false;
+                if (content.getWidth() <= 0 || content.getHeight() <= 0) return false;
+                int[] loc = new int[2];
+                // ① 页面底（柔光场）：按 stage 在 window 里的真实位置画
+                android.graphics.drawable.Drawable bg = stage.getBackground();
                 if (bg != null) {
+                    stage.getLocationInWindow(loc);
                     int s = c.save();
-                    c.translate(-bx, -by);
+                    c.translate(loc[0], loc[1]);
                     bg.draw(c);
                     c.restoreToCount(s);
                 }
-                // ② 滚动内容（卡片/文字等真实页面内容，滚到导航条下方时也参与磨砂模糊与提饱和）
+                // ② 滚动内容：pageScroll 在 window 的位置 + content 相对 pageScroll 的偏移
+                //    − 当前 scrollX/scrollY，逐帧实时；只画滑块窗口覆盖的那一块（画布已 clipRect）
+                pageScroll.getLocationInWindow(loc);
+                float cx0 = loc[0] + content.getLeft() - pageScroll.getScrollX();
+                float cy0 = loc[1] + content.getTop() - pageScroll.getScrollY();
                 int s = c.save();
-                float sx = (stage != null ? stage.getLeft() : 0f) + pageScroll.getLeft();
-                float sy = (stage != null ? stage.getTop() : 0f) + pageScroll.getTop();
-                c.translate(sx - bx, sy - by);
+                c.clipRect(cx0, cy0, cx0 + content.getWidth(), cy0 + content.getHeight());
+                c.translate(cx0, cy0);
                 boolean ok = true;
-                try { pageScroll.draw(c); } catch (Throwable t) { ok = false; }
+                try { content.draw(c); } catch (Throwable t) { ok = false; }
                 c.restoreToCount(s);
                 return ok;
             }
-            /** 导航条胶囊填充底（无描边）：1:1 高清单独捕获，原位叠加、不折射不色散 → 圆角放大不出块、也不出 RGB 横条。 */
+            /** 导航条胶囊填充底（无描边）：window 坐标 1:1 高清捕获，原位叠加，不折射不色散。 */
             @Override public void drawBar(android.graphics.Canvas c) {
-                if (navBox == null) return;
+                if (navBox == null || navBox.getWidth() <= 0 || navBox.getHeight() <= 0) return;
                 android.graphics.drawable.Drawable fill = navFill();
-                if (fill != null && navBox.getWidth() > 0 && navBox.getHeight() > 0) {
-                    int s = c.save();
-                    fill.setBounds(0, 0, navBox.getWidth(), navBox.getHeight());
-                    fill.draw(c);
-                    c.restoreToCount(s);
-                }
+                if (fill == null) return;
+                int[] loc = new int[2];
+                navBox.getLocationInWindow(loc);
+                int s = c.save();
+                c.translate(loc[0], loc[1]);
+                fill.setBounds(0, 0, navBox.getWidth(), navBox.getHeight());
+                fill.draw(c);
+                c.restoreToCount(s);
             }
-            /** 导航条白色描边：不进折射/色散采样，由滑块裁在胶囊内 1:1 高清盖在玻璃上。 */
+            /** 导航条白色描边：不进折射/色散采样，由滑块裁在胶囊内 1:1 高清盖在玻璃上（window 坐标）。 */
             @Override public void drawBarStroke(android.graphics.Canvas c) {
-                if (navBox == null) return;
+                if (navBox == null || navBox.getWidth() <= 0 || navBox.getHeight() <= 0) return;
                 android.graphics.drawable.Drawable st = navStroke();
-                if (st != null && navBox.getWidth() > 0 && navBox.getHeight() > 0) {
-                    int s = c.save();
-                    st.setBounds(0, 0, navBox.getWidth(), navBox.getHeight());
-                    st.draw(c);
-                    c.restoreToCount(s);
-                }
+                if (st == null) return;
+                int[] loc = new int[2];
+                navBox.getLocationInWindow(loc);
+                int s = c.save();
+                c.translate(loc[0], loc[1]);
+                st.setBounds(0, 0, navBox.getWidth(), navBox.getHeight());
+                st.draw(c);
+                c.restoreToCount(s);
             }
-            /** 前景层：导航图标/文字（透明底，1:1 高清）。只做 RGB 通道微小错位，不做任何几何折射/放大。 */
+            /** 前景层：导航图标/文字（window 坐标，透明底 1:1 原件，不拆通道不模糊不位移）。 */
             @Override public void drawRow(android.graphics.Canvas c) {
-                if (nav != null && nav.getWidth() > 0 && nav.getHeight() > 0) {
-                    int s = c.save();
-                    try { nav.draw(c); } catch (Throwable ignored) {}
-                    c.restoreToCount(s);
-                }
+                if (nav == null || nav.getWidth() <= 0 || nav.getHeight() <= 0) return;
+                int[] loc = new int[2];
+                nav.getLocationInWindow(loc);
+                int s = c.save();
+                c.translate(loc[0], loc[1]);
+                try { nav.draw(c); } catch (Throwable ignored) {}
+                c.restoreToCount(s);
             }
         });
         t.invalidate();
@@ -1342,6 +1353,7 @@ public class MainActivity extends Activity {
         Ui.noScrollbars(content);
         lastOv = OverlayService.I != null && Cfg.overlayOn(this);
         renderedTab = tab;
+        if (navThumb != null) navThumb.invalidate();   // tab 变了：立刻作废旧帧，等新页布局好再折射
         scrollGen++;
         Diag.add("render tab=" + tab + " live=" + liveY + " keep=" + keepY
                 + " by=" + caller());
