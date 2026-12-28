@@ -29,6 +29,7 @@ public class HeroOverlay {
     private static Activity host;
     private static View.OnLayoutChangeListener layoutListener;
     private static AppKeysPane pane;
+    private static View pageView;
     private static FrameLayout root;
     private static int sh;
     private static Bitmap shot;
@@ -45,6 +46,7 @@ public class HeroOverlay {
             return false;
         }
         ViewGroup viewGroup = (ViewGroup) activity.findViewById(R.id.content);
+        pageView = viewGroup.getChildCount() > 0 ? viewGroup.getChildAt(0) : null;
         FrameLayout frameLayout = new FrameLayout(activity);
         frameLayout.setClipChildren(false);
         frameLayout.setClickable(true);
@@ -89,7 +91,11 @@ public class HeroOverlay {
                 }
             }
         }
-        frameLayout.setAlpha(0.0f);
+        frameLayout.setAlpha(0.35f);
+        if (pageView != null) {
+            pageView.animate().cancel();
+            pageView.animate().scaleX(0.92f).scaleY(0.92f).translationY(-Ui.dp(activity, 10.0f)).alpha(0.72f).setDuration(200L).setInterpolator(new DecelerateInterpolator(1.4f)).start();
+        }
         frameLayout.post(new Runnable() { // from class: com.keyflow.HeroOverlay.9
             @Override // java.lang.Runnable
             public void run() {
@@ -105,9 +111,9 @@ public class HeroOverlay {
             return;
         }
         busy = true;
-        ValueAnimator ofFloat = ValueAnimator.ofFloat(0.0f, 1.0f);
-        ofFloat.setDuration(200L);
-        ofFloat.setInterpolator(new DecelerateInterpolator(1.5f));
+        ValueAnimator ofFloat = ValueAnimator.ofFloat(0.35f, 1.0f);
+        ofFloat.setDuration(300L);
+        ofFloat.setInterpolator(new DecelerateInterpolator(1.6f));
         ofFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.HeroOverlay.10
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
             public void onAnimationUpdate(ValueAnimator valueAnimator) {
@@ -155,8 +161,13 @@ public class HeroOverlay {
             fg = null;
         }
         final FrameLayout frameLayout = root;
+        final View view2 = pageView;
+        if (view2 != null) {
+            view2.animate().cancel();
+            view2.animate().scaleX(1.0f).scaleY(1.0f).translationY(0.0f).alpha(1.0f).setDuration(200L).setInterpolator(new DecelerateInterpolator(1.5f)).start();
+        }
         ValueAnimator ofFloat = ValueAnimator.ofFloat(1.0f, 0.0f);
-        ofFloat.setDuration(180L);
+        ofFloat.setDuration(200L);
         ofFloat.setInterpolator(new DecelerateInterpolator(1.5f));
         ofFloat.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() { // from class: com.keyflow.HeroOverlay.12
             @Override // android.animation.ValueAnimator.AnimatorUpdateListener
@@ -218,6 +229,7 @@ public class HeroOverlay {
         }
         card = null;
         fades = null;
+        pageView = null;
         Activity activity = host;
         host = null;
         if (!z || !(activity instanceof MainActivity)) {

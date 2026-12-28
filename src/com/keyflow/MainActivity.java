@@ -1244,8 +1244,8 @@ public class MainActivity extends Activity {
         this.navBox.addView(this.nav, new FrameLayout.LayoutParams(-1, -1));
         installThumbGlass(this.navThumb);
         installLiquidNav();
-        if (this.navThumb != null) {
-            this.navBox.bringChildToFront(this.navThumb);
+        if (this.nav != null) {
+            this.navBox.bringChildToFront(this.nav);
         }
         FrameLayout.LayoutParams layoutParams2 = new FrameLayout.LayoutParams(min, Ui.dp(this, 48.0f), 81);
         layoutParams2.bottomMargin = Ui.dp(this, 16.0f) + Ui.navBarH(this);
