@@ -422,9 +422,9 @@ public class GlassThumb extends FrameLayout {
 
             if (!dragging) vS = approach(vS, vx, dt, TAU_V);
 
-            // 形变弹簧（欠阻尼）：速度 → 沿运动方向拉伸 / 垂直压扁；急停/反向过冲回弹
-            float stT = dragging ? clamp(vS / STRETCH_V, ST_MIN, ST_MAX) : 0f;
-            float ash = -K_SHAPE * (shapeS - stT) - (dragging ? C_SHAPE_DRAG : C_SHAPE_REST) * shapeVS;
+            // 尺寸统一：拖动与点击滑行保持同一放大尺寸（1.4 倍），不做按速度的拉伸/压扁
+            // （此前拖动时 vS 驱动 shapeS 宽拉 20%/高压 11%，导致拖动与点击的滑块大小不一致）
+            float ash = -K_SHAPE * shapeS - C_SHAPE_REST * shapeVS;
             shapeVS += ash * dt;
             shapeS += shapeVS * dt;
 
